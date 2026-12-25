@@ -1,0 +1,43 @@
+{
+  "steps": [
+    {
+      "name": "36-inspector-metrics-business",
+      "state": {
+        "viewMode": "业务视角",
+        "activeTab": "指标",
+        "visiblePanels": 1,
+        "text": "搬运距离（后端回执）\n实际总距 · 工艺\n5,840.0 m/日\n直线总距 · 工艺\n3,574.2 m/日\n实际总距 · 频次\n250.0 m/日\n实际总距 · 主观\n99.0 m/日\n通道有效性\n工艺路线\n61.20%\n起止频次\n72.22%\n主观关系\n71.00%\n搬运工时与车队\n工时 · 2 吨电动叉车\n3.31 h\n工时 · 人工手推周转车\n1.37 h\n车队 · 2 吨电动叉车\n1.00 台\n车队 · 人工手推周转车\n1.00 台\n年化运行成本\n年化 OPEX\n103,204.86 元/年",
+        "idTokens": [],
+        "hashCount": 0
+      }
+    },
+    {
+      "name": "37-inspector-metrics-engineering",
+      "state": {
+        "viewMode": "工程视角",
+        "activeTab": "指标",
+        "visiblePanels": 1,
+        "text": "搬运距离（后端回执）\n实际总距 · 工艺\n5,840.0 m/日\n直线总距 · 工艺\n3,574.2 m/日\n实际总距 · 频次\n250.0 m/日\n实际总距 · 主观\n99.0 m/日\n通道有效性\n工艺路线\n61.20%\n起止频次\n72.22%\n主观关系\n71.00%\n搬运工时与车队\n工时 · 2 吨电动叉车（eqp-forklift-2t）\n3.31 h\n工时 · 人工手推周转车（eqp-cart-manual）\n1.37 h\n车队 · 2 吨电动叉车（eqp-forklift-2t）\n1.00 台\n车队 · 人工手推周转车（eqp-cart-manual）\n1.00 台\n年化运行成本\n年化 OPEX\n103,204.86 元/年",
+        "idTokens": [
+          "eqp-forklift-2t",
+          "eqp-cart-manual"
+        ],
+        "hashCount": 0
+      }
+    },
+    {
+      "name": "40-inspector-eng-tab-business",
+      "state": {
+        "viewMode": "业务视角",
+        "activeTab": "工程",
+        "visiblePanels": 1,
+        "text": "回执标识\n回执编号\nrcpt-20261225-e082d3de94fa\n引擎版本\n0.1.0\n计算时间\n2026-12-25T11:17:16+08:00\n情景 ID\ns01_baseline\n数据来源\nbenchmark\n分视图 SHA-256\nanchorSha256: 6cdf741a854c6793a6651298a696922891752f4ee9eddc90d50030c27b603452\nassumptionsSha256: 5fff2a9d60501471255ad5c02fd7501823ce49198aa3018492f492b484cc7b48\nlayout2dViewSha256: ec0651712dc4a84f11cf3b0cd7b1c3c8772528a8c85f78dd7014a2dc3f8034bb\nheatmapViewSha256: 9895fc5249d7637189dd46be063b1c5e21b949390bfe7082429501f287675779\nsolverViewSha256: null\ndesViewSha256: null\nblender3dViewSha256: 3299330b081bf2493fea9f3f045989cb871427e31019398e224e3bab02058b56\n以上为工程视角原始标识，业务视角下默认折叠。",
+        "idTokens": [
+          "rcpt-20261225-e082d3de94fa"
+        ],
+        "hashCount": 5
+      }
+    }
+  ],
+  "consoleErrors": []
+}

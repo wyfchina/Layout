@@ -1,0 +1,377 @@
+{
+  "steps": [
+    {
+      "name": "25-draft-scenario-loaded",
+      "state": {
+        "scenario": "现状基线方案（跨墙绕行 + 净距违约）（草稿）",
+        "status": "草稿 · 已保存",
+        "inspTitle": "情景概览",
+        "inspSub": "未选中元素",
+        "kpis": [
+          {
+            "label": "实际搬运总距离（工艺路线）",
+            "value": "4,770.0",
+            "unit": "m/日",
+            "sub": "较基线 -18.32%",
+            "badge": null
+          },
+          {
+            "label": "通道利用效率",
+            "value": "65.08",
+            "unit": "%",
+            "sub": "直线参考 3,104 m/日",
+            "badge": null
+          },
+          {
+            "label": "日总搬运工时成本口径不完整",
+            "value": "3.69",
+            "unit": "h/日",
+            "sub": "叉车 2.33 · 手推车 1.37 · 年化成本 78,656 元",
+            "badge": "成本口径不完整"
+          },
+          {
+            "label": "硬阻断与断路",
+            "value": "4",
+            "unit": "条",
+            "sub": "硬约束 1 条 · 预警 1 条 · 断路 3 条",
+            "badge": null
+          }
+        ],
+        "svgNodes": 357,
+        "heatmapChildren": 0,
+        "roles": 7,
+        "flows": 10,
+        "paletteOpen": false,
+        "dialog": null,
+        "alertDialog": null,
+        "toasts": [],
+        "pageH2": null
+      }
+    },
+    {
+      "name": "26-new-station-dialog",
+      "state": {
+        "scenario": "现状基线方案（跨墙绕行 + 净距违约）（草稿）",
+        "status": "草稿 · 已保存",
+        "inspTitle": "情景概览",
+        "inspSub": "未选中元素",
+        "kpis": [
+          {
+            "label": "实际搬运总距离（工艺路线）",
+            "value": "4,770.0",
+            "unit": "m/日",
+            "sub": "较基线 -18.32%",
+            "badge": null
+          },
+          {
+            "label": "通道利用效率",
+            "value": "65.08",
+            "unit": "%",
+            "sub": "直线参考 3,104 m/日",
+            "badge": null
+          },
+          {
+            "label": "日总搬运工时成本口径不完整",
+            "value": "3.69",
+            "unit": "h/日",
+            "sub": "叉车 2.33 · 手推车 1.37 · 年化成本 78,656 元",
+            "badge": "成本口径不完整"
+          },
+          {
+            "label": "硬阻断与断路",
+            "value": "4",
+            "unit": "条",
+            "sub": "硬约束 1 条 · 预警 1 条 · 断路 3 条",
+            "badge": null
+          }
+        ],
+        "svgNodes": 357,
+        "heatmapChildren": 0,
+        "roles": 7,
+        "flows": 10,
+        "paletteOpen": true,
+        "dialog": {
+          "text": "新建草稿工位关闭新工位将写入草稿工作区，权威状态强制为「候选未批准」、时间组为「推演建议」，并立即重算评估。工位名称空间类别加工工位货架存储收发月台缓冲暂存检验测试功能区域X 坐标（m）Y 坐标（m）朝向0°90°180°270°位置锁定创",
+          "rect": [
+            500,
+            241,
+            440,
+            418
+          ]
+        },
+        "alertDialog": null,
+        "toasts": [
+          "放置模式：点击画布放置「工位」"
+        ],
+        "pageH2": null
+      }
+    },
+    {
+      "name": "27-new-flow-dialog",
+      "state": {
+        "scenario": "现状基线方案（跨墙绕行 + 净距违约）（草稿）",
+        "status": "草稿 · 已保存",
+        "inspTitle": "情景概览",
+        "inspSub": "未选中元素",
+        "kpis": [
+          {
+            "label": "实际搬运总距离（工艺路线）",
+            "value": "4,770.0",
+            "unit": "m/日",
+            "sub": "较基线 -18.32%",
+            "badge": null
+          },
+          {
+            "label": "通道利用效率",
+            "value": "65.08",
+            "unit": "%",
+            "sub": "直线参考 3,104 m/日",
+            "badge": null
+          },
+          {
+            "label": "日总搬运工时成本口径不完整",
+            "value": "3.69",
+            "unit": "h/日",
+            "sub": "叉车 2.33 · 手推车 1.37 · 年化成本 78,656 元",
+            "badge": "成本口径不完整"
+          },
+          {
+            "label": "硬阻断与断路",
+            "value": "4",
+            "unit": "条",
+            "sub": "硬约束 1 条 · 预警 1 条 · 断路 3 条",
+            "badge": null
+          }
+        ],
+        "svgNodes": 357,
+        "heatmapChildren": 0,
+        "roles": 7,
+        "flows": 10,
+        "paletteOpen": true,
+        "dialog": {
+          "text": "新建草稿流线关闭新流线将写入草稿主锚点（候选未批准 · 推演建议），写前通过锚点校验并立即重算评估。流线名称流线类型起止频次（按周期车次）工艺路线（按产量与流量系数）主观关系（按密切度等级）起点工位收货月台原料货架区CNC 粗加工区CNC ",
+          "rect": [
+            500,
+            188,
+            440,
+            525
+          ]
+        },
+        "alertDialog": null,
+        "toasts": [
+          "放置模式：点击画布放置「工位」",
+          "放置模式：点击画布放置「流线」"
+        ],
+        "pageH2": null
+      }
+    },
+    {
+      "name": "28-flow-selected",
+      "state": {
+        "scenario": "现状基线方案（跨墙绕行 + 净距违约）（草稿）",
+        "status": "草稿 · 已保存",
+        "inspTitle": "流线详情",
+        "inspSub": "流线",
+        "kpis": [
+          {
+            "label": "实际搬运总距离（工艺路线）",
+            "value": "4,770.0",
+            "unit": "m/日",
+            "sub": "较基线 -18.32%",
+            "badge": null
+          },
+          {
+            "label": "通道利用效率",
+            "value": "65.08",
+            "unit": "%",
+            "sub": "直线参考 3,104 m/日",
+            "badge": null
+          },
+          {
+            "label": "日总搬运工时成本口径不完整",
+            "value": "3.69",
+            "unit": "h/日",
+            "sub": "叉车 2.33 · 手推车 1.37 · 年化成本 78,656 元",
+            "badge": "成本口径不完整"
+          },
+          {
+            "label": "硬阻断与断路",
+            "value": "4",
+            "unit": "条",
+            "sub": "硬约束 1 条 · 预警 1 条 · 断路 3 条",
+            "badge": null
+          }
+        ],
+        "svgNodes": 357,
+        "heatmapChildren": 0,
+        "roles": 7,
+        "flows": 10,
+        "paletteOpen": false,
+        "dialog": null,
+        "alertDialog": null,
+        "toasts": [
+          "放置模式：点击画布放置「流线」"
+        ],
+        "pageH2": null
+      }
+    },
+    {
+      "name": "29-flow-delete-confirm",
+      "state": {
+        "scenario": "现状基线方案（跨墙绕行 + 净距违约）（草稿）",
+        "status": "草稿 · 已保存",
+        "inspTitle": "流线详情",
+        "inspSub": "流线",
+        "kpis": [
+          {
+            "label": "实际搬运总距离（工艺路线）",
+            "value": "4,770.0",
+            "unit": "m/日",
+            "sub": "较基线 -18.32%",
+            "badge": null
+          },
+          {
+            "label": "通道利用效率",
+            "value": "65.08",
+            "unit": "%",
+            "sub": "直线参考 3,104 m/日",
+            "badge": null
+          },
+          {
+            "label": "日总搬运工时成本口径不完整",
+            "value": "3.69",
+            "unit": "h/日",
+            "sub": "叉车 2.33 · 手推车 1.37 · 年化成本 78,656 元",
+            "badge": "成本口径不完整"
+          },
+          {
+            "label": "硬阻断与断路",
+            "value": "4",
+            "unit": "条",
+            "sub": "硬约束 1 条 · 预警 1 条 · 断路 3 条",
+            "badge": null
+          }
+        ],
+        "svgNodes": 357,
+        "heatmapChildren": 0,
+        "roles": 7,
+        "flows": 10,
+        "paletteOpen": false,
+        "dialog": null,
+        "alertDialog": {
+          "text": "确认移除搬运流线对象：B端盖原料配送至精加工将从草稿主锚点中移除该流线及其规范关系，移除后立即重算并写入计算回执。取消确认移除",
+          "rect": [
+            500,
+            352,
+            440,
+            196
+          ]
+        },
+        "toasts": [
+          "放置模式：点击画布放置「流线」"
+        ],
+        "pageH2": null
+      }
+    },
+    {
+      "name": "30-flow-deleted",
+      "state": {
+        "scenario": "现状基线方案（跨墙绕行 + 净距违约）（草稿）",
+        "status": "草稿 · 已保存",
+        "inspTitle": "情景概览",
+        "inspSub": "未选中元素",
+        "kpis": [
+          {
+            "label": "实际搬运总距离（工艺路线）",
+            "value": "4,560.0",
+            "unit": "m/日",
+            "sub": "较基线 -21.92%",
+            "badge": null
+          },
+          {
+            "label": "通道利用效率",
+            "value": "64.40",
+            "unit": "%",
+            "sub": "直线参考 2,937 m/日",
+            "badge": null
+          },
+          {
+            "label": "日总搬运工时成本口径不完整",
+            "value": "3.55",
+            "unit": "h/日",
+            "sub": "叉车 2.33 · 手推车 1.22 · 年化成本 76,531 元",
+            "badge": "成本口径不完整"
+          },
+          {
+            "label": "硬阻断与断路",
+            "value": "4",
+            "unit": "条",
+            "sub": "硬约束 1 条 · 预警 1 条 · 断路 3 条",
+            "badge": null
+          }
+        ],
+        "svgNodes": 354,
+        "heatmapChildren": 0,
+        "roles": 7,
+        "flows": 9,
+        "paletteOpen": false,
+        "dialog": null,
+        "alertDialog": null,
+        "toasts": [
+          "已移除流线并重算评估"
+        ],
+        "pageH2": null
+      }
+    },
+    {
+      "name": "31-heatmap-delta-markers",
+      "state": {
+        "scenario": "现状基线方案（跨墙绕行 + 净距违约）（草稿）",
+        "status": "草稿 · 已保存",
+        "inspTitle": "情景概览",
+        "inspSub": "未选中元素",
+        "kpis": [
+          {
+            "label": "实际搬运总距离（工艺路线）",
+            "value": "4,560.0",
+            "unit": "m/日",
+            "sub": "较基线 -21.92%",
+            "badge": null
+          },
+          {
+            "label": "通道利用效率",
+            "value": "64.40",
+            "unit": "%",
+            "sub": "直线参考 2,937 m/日",
+            "badge": null
+          },
+          {
+            "label": "日总搬运工时成本口径不完整",
+            "value": "3.55",
+            "unit": "h/日",
+            "sub": "叉车 2.33 · 手推车 1.22 · 年化成本 76,531 元",
+            "badge": "成本口径不完整"
+          },
+          {
+            "label": "硬阻断与断路",
+            "value": "4",
+            "unit": "条",
+            "sub": "硬约束 1 条 · 预警 1 条 · 断路 3 条",
+            "badge": null
+          }
+        ],
+        "svgNodes": 363,
+        "heatmapChildren": 1,
+        "roles": 7,
+        "flows": 9,
+        "paletteOpen": false,
+        "dialog": null,
+        "alertDialog": null,
+        "toasts": [],
+        "pageH2": null
+      }
+    }
+  ],
+  "draftStatus": "草稿 · 已保存",
+  "consoleErrors": []
+}

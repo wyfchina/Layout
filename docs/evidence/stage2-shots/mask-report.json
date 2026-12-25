@@ -1,0 +1,226 @@
+{
+  "steps": [
+    {
+      "name": "32-diag-drawer-business",
+      "state": {
+        "viewMode": "业务视角",
+        "bodyTexts": [
+          "收货月台、原料货架区",
+          "4.00 m² / 0.00 m²",
+          "“收货月台”与“原料货架区”外轮廓重叠，重叠面积 4.00 平方米。",
+          "在布局画布用红框标出重叠区域，计入硬约束违约，并在方案冻结或导出正式评审报告前阻断。",
+          "移动任一区域直至两者外轮廓不再重叠，并复核周边通道净宽是否仍满足通行要求。",
+          "清洗与热处理区、精密三坐标检验区",
+          "2.00 m / 4.00 m",
+          "清洗与热处理区外轮廓到精密三坐标检验区外轮廓的边缘净距小于 4 米。",
+          "在布局画布用红色虚线标出冲突间距，计入硬约束违约数，并在冻结或导出正式评审报告前触发合规质询门控。",
+          "拉开清洗区与检验区之间的实际间距至 4 米以上；若受厂房面积限制无法拉开，须加装密闭隔断或独立空调并由质量与安全负责人记录豁免说明。",
+          "CNC 精加工区、精密三坐标检验区",
+          "5.10 m / 6.00 m",
+          "CNC 精加工区外轮廓到精密三坐标检验区外轮廓的边缘净距小于 6 米。",
+          "在画布与诊断抽屉发出防振预警提示，提醒评估机床振动对测量精度的潜在影响。",
+          "优先保持 6 米以上间距，或确认三坐标设备已安装独立防振地基后记录核查结论。",
+          "缺少走廊接入",
+          "搬运流线“A壳体成品发货”（总装线边区 → 成品发货区）在可行通道中找不到可通行路径：终点接入节点 “东走廊-发货口（已断连）” 没有连接任何通道边（走廊被切断）。",
+          "系统拒绝静默穿墙画直线回退，将该流线标记为“路径不可达”并高亮提示，且不计入实际搬运距离与搬运工时统计。",
+          "在平面图中为起点或终点补齐接入走廊连接边（例如补上发货口连接通道），再重新计算。"
+        ],
+        "bodyIdTokens": [],
+        "bodyEnums": [],
+        "foldTexts": [
+          "violationType: STATION_OVERLAPseverity: hard_gatemeasuredValueM: 4（单位 m²）requiredValueM: 0affectedRoles: ManufacturingRole/role-dock-in@rev-001, ManufacturingRole/role-wh-raw@rev-001",
+          "violationType: MIN_DISTANCE_VIOLATIONseverity: hard_gatemeasuredValueM: 2（单位 m）requiredValueM: 4affectedRoles: ManufacturingRole/role-wash-01@rev-001, ManufacturingRole/role-qa-01@rev-001ruleRef: SpatialConstraintRule/rule-sep-wash-qa@rev-001",
+          "violationType: MIN_DISTANCE_VIOLATIONseverity: warningmeasuredValueM: 5.0990195135927845（单位 m）requiredValueM: 6affectedRoles: ManufacturingRole/role-cnc-02@rev-001, ManufacturingRole/role-qa-01@rev-001ruleRef: SpatialConstraintRule/rule-sep-cnc-qa@rev-001",
+          "flowRef: MaterialFlowSpec/flow-pr-07@rev-001reasonCode: NO_AISLE_ACCESSbusinessExplanation（原文）: 搬运流线“A壳体成品发货”（总装线边区 → 成品发货区）在可行通道中找不到可通行路径：终点接入节点 n-e-e 没有连接任何通道边（走廊被切断）。 ｜ 系统拒绝静默穿墙画直线回退，将该流线标记为“路径不可达（UNREACHABLE）”并高亮提示，且不计入实际搬运距离与搬运工时统计。"
+        ],
+        "foldHasRawNodeId": true
+      }
+    },
+    {
+      "name": "33-governance-business",
+      "state": {
+        "viewMode": "业务视角",
+        "bodyTexts": [
+          "收货月台、原料货架区",
+          "4.00 m² / 0.00 m²",
+          "“收货月台”与“原料货架区”外轮廓重叠，重叠面积 4.00 平方米。",
+          "在布局画布用红框标出重叠区域，计入硬约束违约，并在方案冻结或导出正式评审报告前阻断。",
+          "移动任一区域直至两者外轮廓不再重叠，并复核周边通道净宽是否仍满足通行要求。",
+          "清洗与热处理区、精密三坐标检验区",
+          "2.00 m / 4.00 m",
+          "清洗与热处理区外轮廓到精密三坐标检验区外轮廓的边缘净距小于 4 米。",
+          "在布局画布用红色虚线标出冲突间距，计入硬约束违约数，并在冻结或导出正式评审报告前触发合规质询门控。",
+          "拉开清洗区与检验区之间的实际间距至 4 米以上；若受厂房面积限制无法拉开，须加装密闭隔断或独立空调并由质量与安全负责人记录豁免说明。",
+          "缺少走廊接入",
+          "搬运流线“A壳体成品发货”（总装线边区 → 成品发货区）在可行通道中找不到可通行路径：终点接入节点 “东走廊-发货口（已断连）” 没有连接任何通道边（走廊被切断）。",
+          "系统拒绝静默穿墙画直线回退，将该流线标记为“路径不可达”并高亮提示，且不计入实际搬运距离与搬运工时统计。",
+          "在平面图中为起点或终点补齐接入走廊连接边（例如补上发货口连接通道），再重新计算。",
+          "CNC 精加工区、精密三坐标检验区",
+          "5.10 m / 6.00 m",
+          "CNC 精加工区外轮廓到精密三坐标检验区外轮廓的边缘净距小于 6 米。",
+          "在画布与诊断抽屉发出防振预警提示，提醒评估机床振动对测量精度的潜在影响。",
+          "优先保持 6 米以上间距，或确认三坐标设备已安装独立防振地基后记录核查结论。"
+        ],
+        "bodyIdTokens": [],
+        "bodyEnums": [],
+        "foldTexts": [
+          "violationType: STATION_OVERLAPseverity: hard_gatemeasuredValueM: 4（单位 m²）requiredValueM: 0affectedRoles: ManufacturingRole/role-dock-in@rev-001, ManufacturingRole/role-wh-raw@rev-001",
+          "violationType: MIN_DISTANCE_VIOLATIONseverity: hard_gatemeasuredValueM: 2（单位 m）requiredValueM: 4affectedRoles: ManufacturingRole/role-wash-01@rev-001, ManufacturingRole/role-qa-01@rev-001ruleRef: SpatialConstraintRule/rule-sep-wash-qa@rev-001",
+          "flowRef: MaterialFlowSpec/flow-pr-07@rev-001reasonCode: NO_AISLE_ACCESSbusinessExplanation（原文）: 搬运流线“A壳体成品发货”（总装线边区 → 成品发货区）在可行通道中找不到可通行路径：终点接入节点 n-e-e 没有连接任何通道边（走廊被切断）。 ｜ 系统拒绝静默穿墙画直线回退，将该流线标记为“路径不可达（UNREACHABLE）”并高亮提示，且不计入实际搬运距离与搬运工时统计。",
+          "violationType: MIN_DISTANCE_VIOLATIONseverity: warningmeasuredValueM: 5.0990195135927845（单位 m）requiredValueM: 6affectedRoles: ManufacturingRole/role-cnc-02@rev-001, ManufacturingRole/role-qa-01@rev-001ruleRef: SpatialConstraintRule/rule-sep-cnc-qa@rev-001"
+        ],
+        "foldHasRawNodeId": true
+      }
+    },
+    {
+      "name": "34-governance-engineering",
+      "state": {
+        "viewMode": "工程视角",
+        "bodyTexts": [
+          "收货月台、原料货架区",
+          "4.00 m² / 0.00 m²",
+          "“收货月台”与“原料货架区”外轮廓重叠，重叠面积 4.00 平方米。",
+          "在布局画布用红框标出重叠区域，计入硬约束违约，并在方案冻结或导出正式评审报告前阻断。",
+          "移动任一区域直至两者外轮廓不再重叠，并复核周边通道净宽是否仍满足通行要求。",
+          "清洗与热处理区、精密三坐标检验区",
+          "2.00 m / 4.00 m",
+          "清洗与热处理区外轮廓到精密三坐标检验区外轮廓的边缘净距小于 4 米。",
+          "在布局画布用红色虚线标出冲突间距，计入硬约束违约数，并在冻结或导出正式评审报告前触发合规质询门控。",
+          "拉开清洗区与检验区之间的实际间距至 4 米以上；若受厂房面积限制无法拉开，须加装密闭隔断或独立空调并由质量与安全负责人记录豁免说明。",
+          "缺少走廊接入",
+          "搬运流线“A壳体成品发货”（总装线边区 → 成品发货区）在可行通道中找不到可通行路径：终点接入节点 “东走廊-发货口（已断连）” 没有连接任何通道边（走廊被切断）。",
+          "系统拒绝静默穿墙画直线回退，将该流线标记为“路径不可达”并高亮提示，且不计入实际搬运距离与搬运工时统计。",
+          "在平面图中为起点或终点补齐接入走廊连接边（例如补上发货口连接通道），再重新计算。",
+          "CNC 精加工区、精密三坐标检验区",
+          "5.10 m / 6.00 m",
+          "CNC 精加工区外轮廓到精密三坐标检验区外轮廓的边缘净距小于 6 米。",
+          "在画布与诊断抽屉发出防振预警提示，提醒评估机床振动对测量精度的潜在影响。",
+          "优先保持 6 米以上间距，或确认三坐标设备已安装独立防振地基后记录核查结论。"
+        ],
+        "bodyIdTokens": [],
+        "bodyEnums": [],
+        "foldTexts": [
+          "violationType: STATION_OVERLAPseverity: hard_gatemeasuredValueM: 4（单位 m²）requiredValueM: 0affectedRoles: ManufacturingRole/role-dock-in@rev-001, ManufacturingRole/role-wh-raw@rev-001",
+          "violationType: MIN_DISTANCE_VIOLATIONseverity: hard_gatemeasuredValueM: 2（单位 m）requiredValueM: 4affectedRoles: ManufacturingRole/role-wash-01@rev-001, ManufacturingRole/role-qa-01@rev-001ruleRef: SpatialConstraintRule/rule-sep-wash-qa@rev-001",
+          "flowRef: MaterialFlowSpec/flow-pr-07@rev-001reasonCode: NO_AISLE_ACCESSbusinessExplanation（原文）: 搬运流线“A壳体成品发货”（总装线边区 → 成品发货区）在可行通道中找不到可通行路径：终点接入节点 n-e-e 没有连接任何通道边（走廊被切断）。 ｜ 系统拒绝静默穿墙画直线回退，将该流线标记为“路径不可达（UNREACHABLE）”并高亮提示，且不计入实际搬运距离与搬运工时统计。",
+          "violationType: MIN_DISTANCE_VIOLATIONseverity: warningmeasuredValueM: 5.0990195135927845（单位 m）requiredValueM: 6affectedRoles: ManufacturingRole/role-cnc-02@rev-001, ManufacturingRole/role-qa-01@rev-001ruleRef: SpatialConstraintRule/rule-sep-cnc-qa@rev-001"
+        ],
+        "foldHasRawNodeId": true
+      }
+    }
+  ],
+  "scans": [
+    {
+      "nav": "canvas",
+      "viewMode": "业务视角",
+      "idTokens": [],
+      "enums": [],
+      "codeish": []
+    },
+    {
+      "nav": "flows",
+      "viewMode": "业务视角",
+      "idTokens": [],
+      "enums": [],
+      "codeish": []
+    },
+    {
+      "nav": "ledger",
+      "viewMode": "业务视角",
+      "idTokens": [],
+      "enums": [],
+      "codeish": []
+    },
+    {
+      "nav": "compare",
+      "viewMode": "业务视角",
+      "idTokens": [],
+      "enums": [],
+      "codeish": []
+    },
+    {
+      "nav": "governance",
+      "viewMode": "业务视角",
+      "idTokens": [],
+      "enums": [],
+      "codeish": []
+    },
+    {
+      "nav": "optimize",
+      "viewMode": "业务视角",
+      "idTokens": [],
+      "enums": [],
+      "codeish": []
+    },
+    {
+      "nav": "ledger-tab-工位",
+      "viewMode": "业务视角",
+      "idTokens": [],
+      "enums": [],
+      "codeish": []
+    },
+    {
+      "nav": "ledger-tab-物料",
+      "viewMode": "业务视角",
+      "idTokens": [],
+      "enums": [],
+      "codeish": []
+    },
+    {
+      "nav": "ledger-tab-搬运设备",
+      "viewMode": "业务视角",
+      "idTokens": [],
+      "enums": [],
+      "codeish": []
+    },
+    {
+      "nav": "ledger-tab-安全间距规则",
+      "viewMode": "业务视角",
+      "idTokens": [],
+      "enums": [],
+      "codeish": []
+    },
+    {
+      "nav": "ledger-tab-未批准假设",
+      "viewMode": "业务视角",
+      "idTokens": [],
+      "enums": [],
+      "codeish": []
+    },
+    {
+      "nav": "canvas+diag",
+      "viewMode": "业务视角",
+      "idTokens": [],
+      "enums": [],
+      "codeish": []
+    },
+    {
+      "nav": "canvas+diag(engineering)",
+      "viewMode": "工程视角",
+      "idTokens": [
+        "n-w-s",
+        "n-w-m",
+        "n-door-l",
+        "n-door-r",
+        "n-e-m",
+        "n-qa-acc",
+        "n-e-e",
+        "n-w-n",
+        "n-m-n1",
+        "n-m-n2",
+        "n-e-n",
+        "role-dock-in",
+        "role-wh-raw",
+        "role-cnc-01",
+        "role-cnc-02",
+        "role-wash-01",
+        "role-qa-01",
+        "role-asm-01",
+        "role-dock-out"
+      ],
+      "enums": [],
+      "codeish": []
+    }
+  ],
+  "consoleErrors": []
+}

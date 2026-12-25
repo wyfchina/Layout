@@ -1,0 +1,142 @@
+/* 设计令牌单一来源：与 assets/layout-workbench-prototype.html :root 保持一致 */
+:root {
+    --color-bg: #F8FAFC;
+    --color-canvas: #F1F5F9;
+    --color-dot: #CBD5E1;
+    --color-surface: #FFFFFF;
+    --color-surface-hover: #F8FAFC;
+    --color-border: #E2E8F0;
+    --color-border-strong: #CBD5E1;
+    --color-text: #0F172A;
+    --color-text-secondary: #334155;
+    --color-text-muted: #64748B;
+    --color-primary: #2563EB;
+    --color-primary-hover: #1D4ED8;
+    --color-primary-soft: #EFF6FF;
+    --color-primary-border: #BFDBFE;
+    --color-ok: #10B981;
+    --color-ok-bg: #ECFDF5;
+    --color-ok-text: #065F46;
+    --color-warn: #F59E0B;
+    --color-warn-bg: #FFFBEB;
+    --color-warn-text: #92400E;
+    --color-bad: #EF4444;
+    --color-bad-bg: #FEF2F2;
+    --color-bad-text: #991B1B;
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 12px;
+    --radius-pill: 999px;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+    --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+    --shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.12);
+    --font-sans: 'Segoe UI Variable', 'Microsoft YaHei UI', 'PingFang SC', system-ui, -apple-system, sans-serif;
+    --font-mono: 'Cascadia Mono', 'JetBrains Mono', Consolas, monospace;
+    --rail-w: 56px;
+    --topbar-h: 48px;
+    --inspector-w: 320px;
+  }
+
+/* ---------------------------------------------------------------------------
+   画布语义令牌（阶段 2A 新增）
+   取值全部来自已审定视觉基准 assets/layout-workbench-prototype.html，
+   组件与 SVG 一律通过 var(--...) 引用，禁止在组件内写死色值。
+   --------------------------------------------------------------------------- */
+:root {
+  /* 厂房与网格 */
+  --canvas-floor-fill: #FFFFFF;
+  --canvas-floor-stroke: #94A3B8;
+  --canvas-grid-major: #E2E8F0;
+  --canvas-grid-minor: #F1F5F9;
+  --canvas-axis-text: #64748B;
+  --canvas-wall-hatch-bg: #E2E8F0;
+  --canvas-wall-hatch-line: #94A3B8;
+  --canvas-overlap-hatch-bg: rgba(239, 68, 68, 0.18);
+  --canvas-overlap-hatch-line: #EF4444;
+
+  /* 工位空间类别 */
+  --space-dock-fill: #CCFBF1;
+  --space-dock-stroke: #0D9488;
+  --space-dock-text: #115E59;
+  --space-storage-fill: #FEF3C7;
+  --space-storage-stroke: #D97706;
+  --space-storage-text: #92400E;
+  --space-machining-fill: #DBEAFE;
+  --space-machining-stroke: #2563EB;
+  --space-machining-text: #1E40AF;
+  --space-washing-fill: #E0E7FF;
+  --space-washing-stroke: #4F46E5;
+  --space-washing-text: #3730A3;
+  --space-assembly-fill: #DBEAFE;
+  --space-assembly-stroke: #1D4ED8;
+  --space-assembly-text: #1E3A8A;
+  --space-inspection-fill: #F3E8FF;
+  --space-inspection-stroke: #7C3AED;
+  --space-inspection-text: #5B21B6;
+  --space-default-fill: #E2E8F0;
+  --space-default-stroke: #475569;
+  --space-default-text: #1E293B;
+
+  /* 通道骨架与负荷着色 */
+  --aisle-band: #E2E8F0;
+  --aisle-center: #94A3B8;
+  --aisle-band-selected: #BFDBFE;
+  --aisle-center-selected: #2563EB;
+  --aisle-door-band: #FEF3C7;
+  --aisle-door-center: #D97706;
+  --aisle-load-zero-band: #E2E8F0;
+  --aisle-load-zero-center: #CBD5E1;
+  --aisle-load-low-band: rgba(16, 185, 129, 0.28);
+  --aisle-load-low-center: #10B981;
+  --aisle-load-mid-band: rgba(245, 158, 11, 0.34);
+  --aisle-load-mid-center: #D97706;
+  --aisle-load-high-band: rgba(239, 68, 68, 0.34);
+  --aisle-load-high-center: #DC2626;
+  --aisle-node-isolated: #EF4444;
+  --aisle-node-isolated-stroke: #991B1B;
+  --door-badge-bg: #FFFBEB;
+  --door-badge-stroke: #F59E0B;
+  --door-badge-text: #92400E;
+
+  /* 障碍与禁行区 */
+  --obstacle-nogo-fill: rgba(245, 158, 11, 0.16);
+  --obstacle-nogo-stroke: #D97706;
+  --obstacle-nogo-text: #92400E;
+  --obstacle-stroke: #64748B;
+  --obstacle-text: #475569;
+
+  /* 搬运流线 */
+  --flow-forklift: #2563EB;
+  --flow-cart: #0D9488;
+  --flow-subjective: #7C3AED;
+  --flow-active: #1D4ED8;
+  --flow-draft: #F59E0B;
+
+  /* 不可达断路警示 */
+  --unreachable-bg: #FEF2F2;
+  --unreachable-stroke: #EF4444;
+  --unreachable-cross: #DC2626;
+  --unreachable-text: #991B1B;
+
+  /* 热力叠加 */
+  --heat-high: #EF4444;
+  --heat-high-stroke: #DC2626;
+  --heat-mid: #F59E0B;
+  --heat-mid-stroke: #D97706;
+  --heat-low: #3B82F6;
+  --heat-low-stroke: #2563EB;
+  --heat-delta-up: #EF4444;
+  --heat-delta-down: #10B981;
+
+  /* 违约标注与标尺 */
+  --violation-hard: #EF4444;
+  --violation-hard-text: #991B1B;
+  --violation-warn: #F59E0B;
+  --violation-warn-text: #92400E;
+  --violation-badge-text: #FFFFFF;
+  --ruler-stroke: #2563EB;
+  --ruler-label-bg: #0F172A;
+  --ruler-label-text: #FFFFFF;
+  --canvas-hit: transparent;
+}
+

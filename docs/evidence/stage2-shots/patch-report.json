@@ -1,0 +1,198 @@
+{
+  "generatedAt": "2026-12-25T03:48:45.589Z",
+  "viewport": "1440x900",
+  "appUrl": "http://127.0.0.1:5173/",
+  "steps": [
+    {
+      "name": "应用加载完成（画布含通道段与工位）",
+      "ok": true,
+      "detail": {
+        "edges": 13,
+        "roles": 8
+      }
+    },
+    {
+      "name": "窄门徽标存在",
+      "ok": true,
+      "detail": {
+        "text": "1.8m 窄门",
+        "inAislesLayer": true,
+        "inObstacles": false,
+        "isLastChildOfAisleRoot": true,
+        "rootParentId": "layer-aisles",
+        "rect": {
+          "x": 560,
+          "y": 482.29998779296875,
+          "width": 56,
+          "height": 16
+        }
+      }
+    },
+    {
+      "name": "窄门徽标位于通道层（#layer-aisles）",
+      "ok": true,
+      "detail": {
+        "inAislesLayer": true,
+        "rootParentId": "layer-aisles"
+      }
+    },
+    {
+      "name": "窄门徽标为通道层根节点最后一个子节点（绘制在走廊灰带之后）",
+      "ok": true
+    },
+    {
+      "name": "障碍层不再绘制窄门徽标",
+      "ok": true
+    },
+    {
+      "name": "业务视角：工程页签默认折叠（details.open=false）",
+      "ok": true,
+      "detail": {
+        "summary": "工程原始标识（业务视角默认折叠）"
+      }
+    },
+    {
+      "name": "业务视角：折叠态不直出回执编号 / 情景 ID / 分视图哈希",
+      "ok": true,
+      "detail": {
+        "rendered": "工程原始标识（业务视角默认折叠）"
+      }
+    },
+    {
+      "name": "业务视角：折叠块摘要为中文（无英文枚举）",
+      "ok": true,
+      "detail": {
+        "summary": "工程原始标识（业务视角默认折叠）"
+      }
+    },
+    {
+      "name": "业务视角：点击摘要可手动展开查看工程标识",
+      "ok": true,
+      "detail": {
+        "open": true,
+        "hasReceiptId": true
+      }
+    },
+    {
+      "name": "业务视角：再次点击摘要可收起",
+      "ok": true,
+      "detail": false
+    },
+    {
+      "name": "工程视角：工程页签默认展开",
+      "ok": true,
+      "detail": {
+        "open": true,
+        "hasReceiptId": true
+      }
+    },
+    {
+      "name": "切回业务视角后重新折叠",
+      "ok": true,
+      "detail": false
+    },
+    {
+      "name": "对比页副标题：业务视角显示「每日」",
+      "ok": true,
+      "detail": "评估周期 每日 · 排名口径：仅当硬约束违约为 0 且不可达流线为 0 时参与排名；存在不可达流线时工时与年化运行成本口径不完整，其回收期与年度节约一律置空。（当前情景：现状基线方案（跨墙绕行 + 净距违约））"
+    },
+    {
+      "name": "对比页副标题：业务视角不含 per_day",
+      "ok": true
+    },
+    {
+      "name": "对比页副标题：业务视角不含 isEligibleForRanking",
+      "ok": true
+    },
+    {
+      "name": "对比页副标题：工程视角保留 per_day 原文",
+      "ok": true,
+      "detail": "评估周期 per_day · 排名口径：仅当硬约束违约为 0 且不可达流线为 0 时参与排名（isEligibleForRanking=true）；存在不可达流线时工时与年化运行成本口径不完整，其回收期与年度节约一律置空。（当前情景：现状基线方案（跨墙绕行 + 净距违约））"
+    },
+    {
+      "name": "对比页副标题：工程视角保留 isEligibleForRanking=true",
+      "ok": true
+    },
+    {
+      "name": "已克隆为草稿（工作区可写）",
+      "ok": true,
+      "detail": {
+        "status": "草稿 · 已保存"
+      }
+    },
+    {
+      "name": "进入禁行区放置模式",
+      "ok": true,
+      "detail": "放置模式：点击画布放置元素取消（Esc）"
+    },
+    {
+      "name": "找到可点击的既有工位",
+      "ok": true,
+      "detail": {
+        "id": "role-wh-raw",
+        "x": 392.8000030517578,
+        "y": 618,
+        "hitTag": "path"
+      }
+    },
+    {
+      "name": "在既有工位上点击直接放置禁行区（新增障碍 1 个）",
+      "ok": true,
+      "detail": {
+        "before": 2,
+        "after": 3,
+        "newId": "obs-draft-01",
+        "clickedRole": "role-wh-raw"
+      }
+    },
+    {
+      "name": "放置后选中新放置的障碍，未选中既有工位",
+      "ok": true,
+      "detail": {
+        "selectedObstacleId": "obs-draft-01",
+        "title": "障碍详情"
+      }
+    },
+    {
+      "name": "放置后退出放置模式",
+      "ok": true
+    },
+    {
+      "name": "进入隔墙放置模式",
+      "ok": true,
+      "detail": "放置模式：点击画布放置元素取消（Esc）"
+    },
+    {
+      "name": "找到可点击的既有走廊",
+      "ok": true,
+      "detail": {
+        "id": "e-mn2-en",
+        "x": 880.8000183105469,
+        "y": 229.5,
+        "hitTag": "line"
+      }
+    },
+    {
+      "name": "在既有走廊上点击直接放置隔墙（新增障碍 1 个）",
+      "ok": true,
+      "detail": {
+        "before": 3,
+        "after": 4,
+        "newId": "obs-draft-02",
+        "clickedEdge": "e-mn2-en"
+      }
+    },
+    {
+      "name": "放置后选中新放置的障碍，未选中既有走廊",
+      "ok": true,
+      "detail": {
+        "selectedObstacleId": "obs-draft-02",
+        "title": "障碍详情"
+      }
+    }
+  ],
+  "consoleErrors": [],
+  "failures": [],
+  "passed": 27,
+  "failed": 0
+}

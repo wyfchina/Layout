@@ -1,0 +1,255 @@
+{
+  "steps": [
+    {
+      "name": "kpi3-toggle",
+      "before": {
+        "label": "日总搬运工时",
+        "value": "4.67",
+        "unit": "h/日",
+        "sub": "叉车 3.31 · 手推车 1.37 · 年化成本 103,205 元",
+        "badge": null,
+        "title": "点击卡片切换主/副展示",
+        "action": "切换为年化运行成本"
+      },
+      "swapped": {
+        "label": "年化运行成本",
+        "value": "103,205",
+        "unit": "元/年",
+        "sub": "日总搬运工时 4.67 h/日 · 叉车 3.31 · 手推车 1.37",
+        "badge": null,
+        "title": "点击卡片切换主/副展示",
+        "action": "切换为日总搬运工时"
+      },
+      "restored": {
+        "label": "日总搬运工时",
+        "value": "4.67",
+        "unit": "h/日",
+        "sub": "叉车 3.31 · 手推车 1.37 · 年化成本 103,205 元",
+        "badge": null,
+        "title": "点击卡片切换主/副展示",
+        "action": "切换为年化运行成本"
+      }
+    },
+    {
+      "name": "36-inspector-metrics-business",
+      "state": {
+        "viewMode": "业务视角",
+        "text": "",
+        "idTokens": []
+      }
+    },
+    {
+      "name": "37-inspector-metrics-engineering",
+      "state": {
+        "viewMode": "工程视角",
+        "text": "",
+        "idTokens": []
+      }
+    },
+    {
+      "name": "38-no-go-zone-placed",
+      "state": {
+        "scenario": "现状基线方案（跨墙绕行 + 净距违约）（草稿）",
+        "status": "草稿 · 有未保存改动",
+        "inspTitle": null,
+        "inspSub": null,
+        "inspText": "障碍属性\n名称\n草稿禁行区\n类型\n禁行区\n阻断搬运路径\n是\n高度\n0.00 m\n轮廓顶点数\n4",
+        "kpis": [
+          {
+            "label": "实际搬运总距离（工艺路线）",
+            "value": "4,560.0",
+            "unit": "m/日",
+            "sub": "草稿预览（未落盘）",
+            "badge": null
+          },
+          {
+            "label": "通道利用效率",
+            "value": "64.40",
+            "unit": "%",
+            "sub": "直线参考 2,937 m/日",
+            "badge": null
+          },
+          {
+            "label": "日总搬运工时成本口径不完整",
+            "value": "3.55",
+            "unit": "h/日",
+            "sub": "叉车 2.33 · 手推车 1.22 · 年化成本 76,531 元",
+            "badge": "成本口径不完整"
+          },
+          {
+            "label": "硬阻断与断路",
+            "value": "4",
+            "unit": "条",
+            "sub": "硬约束 1 条 · 预警 1 条 · 断路 3 条",
+            "badge": null
+          }
+        ],
+        "toasts": [
+          "放置模式：点击画布放置「禁行区」",
+          "放置模式：点击画布放置「禁行区」"
+        ],
+        "obstacles": 3
+      }
+    },
+    {
+      "name": "39-no-go-zone-saved",
+      "state": {
+        "scenario": "现状基线方案（跨墙绕行 + 净距违约）（草稿）",
+        "status": "草稿 · 已保存",
+        "inspTitle": null,
+        "inspSub": null,
+        "inspText": "障碍属性\n名称\n草稿禁行区\n类型\n禁行区\n阻断搬运路径\n是\n高度\n0.00 m\n轮廓顶点数\n4",
+        "kpis": [
+          {
+            "label": "实际搬运总距离（工艺路线）",
+            "value": "4,560.0",
+            "unit": "m/日",
+            "sub": "较基线 -21.92%",
+            "badge": null
+          },
+          {
+            "label": "通道利用效率",
+            "value": "64.40",
+            "unit": "%",
+            "sub": "直线参考 2,937 m/日",
+            "badge": null
+          },
+          {
+            "label": "日总搬运工时成本口径不完整",
+            "value": "3.55",
+            "unit": "h/日",
+            "sub": "叉车 2.33 · 手推车 1.22 · 年化成本 76,531 元",
+            "badge": "成本口径不完整"
+          },
+          {
+            "label": "硬阻断与断路",
+            "value": "4",
+            "unit": "条",
+            "sub": "硬约束 1 条 · 预警 1 条 · 断路 3 条",
+            "badge": null
+          }
+        ],
+        "toasts": [
+          "放置模式：点击画布放置「禁行区」已保存草稿布局并写入计算回执",
+          "放置模式：点击画布放置「禁行区」",
+          "已保存草稿布局并写入计算回执"
+        ],
+        "obstacles": 3
+      }
+    }
+  ],
+  "draft": {
+    "caseId": "bm_mfg_wh_01",
+    "scenarioId": "s01_baseline-draft",
+    "name": "现状基线方案（跨墙绕行 + 净距违约）（草稿）"
+  },
+  "emptyPoint": {
+    "x": 336,
+    "y": 188
+  },
+  "saved": {
+    "obstacles": [
+      {
+        "obstacleId": "obs-wall-south",
+        "displayName": "中央隔墙（南段）",
+        "obstacleType": "wall",
+        "blocksRouting": true,
+        "polygon": [
+          {
+            "x": 19.5,
+            "y": 0
+          },
+          {
+            "x": 20.5,
+            "y": 0
+          },
+          {
+            "x": 20.5,
+            "y": 8.5
+          },
+          {
+            "x": 19.5,
+            "y": 8.5
+          }
+        ]
+      },
+      {
+        "obstacleId": "obs-wall-north",
+        "displayName": "中央隔墙（北段）",
+        "obstacleType": "wall",
+        "blocksRouting": true,
+        "polygon": [
+          {
+            "x": 19.5,
+            "y": 11.5
+          },
+          {
+            "x": 20.5,
+            "y": 11.5
+          },
+          {
+            "x": 20.5,
+            "y": 19.5
+          },
+          {
+            "x": 19.5,
+            "y": 19.5
+          }
+        ]
+      },
+      {
+        "obstacleId": "obs-draft-01",
+        "displayName": "草稿禁行区",
+        "obstacleType": "no_go_zone",
+        "blocksRouting": true,
+        "polygon": [
+          {
+            "x": 8,
+            "y": 22
+          },
+          {
+            "x": 11,
+            "y": 22
+          },
+          {
+            "x": 11,
+            "y": 25
+          },
+          {
+            "x": 8,
+            "y": 25
+          }
+        ]
+      }
+    ],
+    "noGoZones": [
+      {
+        "obstacleId": "obs-draft-01",
+        "displayName": "草稿禁行区",
+        "obstacleType": "no_go_zone",
+        "blocksRouting": true,
+        "polygon": [
+          {
+            "x": 8,
+            "y": 22
+          },
+          {
+            "x": 11,
+            "y": 22
+          },
+          {
+            "x": 11,
+            "y": 25
+          },
+          {
+            "x": 8,
+            "y": 25
+          }
+        ]
+      }
+    ],
+    "unreachableFlows": 3,
+    "tvdActualPr": 4560
+  },
+  "consoleErrors": []
+}

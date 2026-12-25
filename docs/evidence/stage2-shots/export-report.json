@@ -1,0 +1,87 @@
+{
+  "steps": [
+    {
+      "name": "41-export-menu",
+      "menuItems": [
+        "导出多方案对比报告（HTML）",
+        "导出当前画布矢量图（SVG）",
+        "下载当前计算回执（JSON）",
+        "复制多方案摘要（文本）"
+      ]
+    },
+    {
+      "name": "svg-export",
+      "toasts": [
+        "已导出当前画布矢量图（SVG）",
+        "已导出当前画布矢量图（SVG）"
+      ],
+      "downloads": [
+        {
+          "name": "bm_mfg_wh_01-s01_baseline.svg",
+          "size": 77785,
+          "head": "<?xml version=\"1.0\" encoding=\"UTF-8\"?> <svg class=\"layout-svg\" xmlns=\"http://www.w3.org/2000/svg\" width=\"1064\" height=\"819\" viewBox=\"0 0 1064 819\"><style>/* 设计令牌单一来源：与 assets/layout-workbench-prototype.html :root 保持一致 */ :root { --col"
+        }
+      ]
+    },
+    {
+      "name": "html-export",
+      "downloads": [
+        {
+          "name": "bm_mfg_wh_01-comparison.html",
+          "size": 76490,
+          "head": "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>精益壳体机加与仓储配送车间基准算例 · 多方案计算对比报告</title><style> :root{--bg:#F8FAFC;--surface:#FFFFFF;--border:#E2E8F0;--border-strong:#CBD5E1;--text:#0F172A;--muted:#64748B;--primary:#2563EB"
+        },
+        {
+          "name": "bm_mfg_wh_01-s01_baseline.svg",
+          "size": 77785,
+          "head": "<?xml version=\"1.0\" encoding=\"UTF-8\"?> <svg class=\"layout-svg\" xmlns=\"http://www.w3.org/2000/svg\" width=\"1064\" height=\"819\" viewBox=\"0 0 1064 819\"><style>/* 设计令牌单一来源：与 assets/layout-workbench-prototype.html :root 保持一致 */ :root { --col"
+        }
+      ]
+    },
+    {
+      "name": "receipt-export",
+      "downloads": [
+        {
+          "name": "bm_mfg_wh_01-comparison.html",
+          "size": 76490,
+          "head": "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>精益壳体机加与仓储配送车间基准算例 · 多方案计算对比报告</title><style> :root{--bg:#F8FAFC;--surface:#FFFFFF;--border:#E2E8F0;--border-strong:#CBD5E1;--text:#0F172A;--muted:#64748B;--primary:#2563EB"
+        },
+        {
+          "name": "bm_mfg_wh_01-s01_baseline.svg",
+          "size": 77785,
+          "head": "<?xml version=\"1.0\" encoding=\"UTF-8\"?> <svg class=\"layout-svg\" xmlns=\"http://www.w3.org/2000/svg\" width=\"1064\" height=\"819\" viewBox=\"0 0 1064 819\"><style>/* 设计令牌单一来源：与 assets/layout-workbench-prototype.html :root 保持一致 */ :root { --col"
+        },
+        {
+          "name": "s01_baseline-receipt.json",
+          "size": 3507,
+          "head": "{ \"receiptId\": \"rcpt-20261225-e082d3de94fa\", \"caseId\": \"bm_mfg_wh_01\", \"scenarioId\": \"s01_baseline\", \"engineVersion\": \"0.1.0\", \"computedAt\": \"2026-12-25T11:18:33+08:00\", \"inputHashes\": { \"anchorSha256\": \"6cdf741a854c6793a665"
+        }
+      ]
+    },
+    {
+      "name": "compare-export",
+      "compareButtons": [
+        "导出",
+        "导出 HTML 报告"
+      ],
+      "downloads": [
+        {
+          "name": "bm_mfg_wh_01-comparison.html",
+          "size": 76490,
+          "head": "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>精益壳体机加与仓储配送车间基准算例 · 多方案计算对比报告</title><style> :root{--bg:#F8FAFC;--surface:#FFFFFF;--border:#E2E8F0;--border-strong:#CBD5E1;--text:#0F172A;--muted:#64748B;--primary:#2563EB"
+        },
+        {
+          "name": "bm_mfg_wh_01-s01_baseline.svg",
+          "size": 77785,
+          "head": "<?xml version=\"1.0\" encoding=\"UTF-8\"?> <svg class=\"layout-svg\" xmlns=\"http://www.w3.org/2000/svg\" width=\"1064\" height=\"819\" viewBox=\"0 0 1064 819\"><style>/* 设计令牌单一来源：与 assets/layout-workbench-prototype.html :root 保持一致 */ :root { --col"
+        },
+        {
+          "name": "s01_baseline-receipt.json",
+          "size": 3507,
+          "head": "{ \"receiptId\": \"rcpt-20261225-e082d3de94fa\", \"caseId\": \"bm_mfg_wh_01\", \"scenarioId\": \"s01_baseline\", \"engineVersion\": \"0.1.0\", \"computedAt\": \"2026-12-25T11:18:33+08:00\", \"inputHashes\": { \"anchorSha256\": \"6cdf741a854c6793a665"
+        }
+      ]
+    }
+  ],
+  "consoleErrors": []
+}
