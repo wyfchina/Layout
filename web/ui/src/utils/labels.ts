@@ -633,3 +633,171 @@ export function gateBannerText(input: {
   };
 }
 
+// ---------------------------------------------------------------------------
+// 第三方审计闭环（P1-01 / P1-02）：KPI 基线副文案判定 + 业务视角提示脱敏。
+// 全部为纯函数，便于 vitest 直接覆盖；工程视角一律保留原文供实施与审计核对。
+// ---------------------------------------------------------------------------
+
+export interface KpiDistanceSubInput {
+  /** 草稿预览提示（优先展示） */
+  previewNote: string | null;
+  /** 对比结果的基线情景 id（可能尚未加载） */
+  baselineScenarioId: string | null | undefined;
+  /** 当前情景 id */
+  scenarioId: string | null | undefined;
+  /** 对比行中的距离变化百分比；`null` 表示对比表尚未包含该情景 */
+  deltaTvdActualPrPct: number | null | undefined;
+}
+
+/**
+ * 画布「实际搬运总距离」卡片副文案：
+ * 1) 有预览提示 → 预览提示；
+ * 2) 当前情景确为对比基线（`baselineScenarioId === scenarioId`）→ 「当前情景为对比基线」；
+ * 3) 对比表已给出距离变化 → 「较基线 ±X%」；
+ * 4) 其余（对比表尚未包含该行）→ 「对比结果更新中」，**绝不**回退为「当前情景为对比基线」。
+ */
+export function kpiDistanceSub(input: KpiDistanceSubInput): string {
+  if (input.previewNote) return input.previewNote;
+  if (
+    input.baselineScenarioId &&
+    input.scenarioId &&
+    input.baselineScenarioId === input.scenarioId
+  ) {
+    return '当前情景为对比基线';
+  }
+  const pct = input.deltaTvdActualPrPct;
+  if (typeof pct === 'number' && Number.isFinite(pct)) {
+    return `较基线 ${fmtSignedPct(pct)}`;
+  }
+  return '对比结果更新中';
+}
+
+export interface WarningTextContext {
+  /** 工位 id → 中文名 */
+  roleNameById?: Record<string, string> | null;
+  /** 候选槽位 id → 中文标签（如「候选位置 3」） */
+  slotLabelById?: Record<string, string> | null;
+  /** 设备 id → 中文名 */
+  equipmentNameById?: Record<string, string> | null;
+  /** 流线清单（复用 businessText 做流线编号 → 中文名） */
+  flows?: Array<{ flowId: string; displayName: string }> | null;
+}
+
+/** 业务视角必须清零的内部技术标识（第三方审计口径，命中数须为 0） */
+export const TECH_WARNING_TOKENS: readonly string[] = [
+  'role-',
+  'slot-',
+  'rule-',
+  'allowedCapabilities',
+  'hard_gate',
+  'maxWidthM',
+  'maxLengthM',
+  'assumptions.json',
+  'conceptualPeakFactor',
+  'authorityStatus',
+  'views/des_sim.json',
+  'des_sim.json',
+  'case.yaml',
+  'periodWorkHours',
+  'shiftCalendar',
+];
+
+/** 整句替换：先把含技术标识的引擎提示改写为纯中文业务表述 */
+const WARNING_PHRASE_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/旋转后外包框宽度超出槽位\s*maxWidthM/g, '旋转后占地宽度超出该位置允许的宽度'],
+  [/旋转后外包框长度超出槽位\s*maxLengthM/g, '旋转后占地长度超出该位置允许的长度'],
+  [/工位能力标签与槽位\s*allowedCapabilities\s*无交集/g, '工位能力与该位置允许的能力不匹配'],
+  [
+    /违反\s*hard_gate\s*净距规则\s*\S+?\s*（对固定工位\s*(\S+?)\s*）/g,
+    '违反安全净距硬性规则（对固定工位 $1）',
+  ],
+  [/规则\s*\S+?\s*的目标槽位未在平面图中放置/g, '某条净距规则的目标槽位未在平面图中放置'],
+  [
+    /des_sim\.json\s*的\s*shiftCalendar\s*无有效班次工时，已回退到\s*case\.yaml\s*的\s*periodWorkHours。/g,
+    '高峰仿真视图未给出有效班次工时，已回退到案例包的周期工时设置。',
+  ],
+  [
+    /情景缺少\s*views\/des_sim\.json：已回退到\s*case\.yaml\s*的\s*periodWorkHours、assumptions\.json\s*的\s*conceptualPeakFactor\s*与按净宽给出的默认参考通行能力。/g,
+    '当前情景没有高峰仿真视图：已回退到案例包的周期工时、概念性高峰尖峰系数与按净宽给出的默认参考通行能力。',
+  ],
+  [
+    /取自\s*assumptions\.json\s*的\s*conceptualPeakFactor/g,
+    '取自概念性高峰尖峰系数',
+  ],
+  [/设备\s*\S+?\s*未在主锚点中登记，已忽略。/g, '所选设备未在案例主数据中登记，已忽略。'],
+];
+
+/** 兜底替换：任何残留的内部技术标识一律改写为中文口径，保证业务视角 0 泄漏 */
+const TECH_TOKEN_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/views\/des_sim\.json/g, '高峰仿真视图'],
+  [/des_sim\.json/g, '高峰仿真视图'],
+  [/assumptions\.json/g, '案例假设清单'],
+  [/case\.yaml/g, '案例包配置'],
+  [/conceptualPeakFactor/g, '概念性高峰尖峰系数'],
+  [/periodWorkHours/g, '周期工时'],
+  [/shiftCalendar/g, '班次日历'],
+  [/authorityStatus/g, '审批状态'],
+  [/allowedCapabilities/g, '允许的能力'],
+  [/hard_gate/g, '硬约束'],
+  [/maxWidthM/g, '允许宽度'],
+  [/maxLengthM/g, '允许长度'],
+  [/rule-[A-Za-z0-9_-]+/g, '净距规则'],
+  [/role-[A-Za-z0-9_-]+/g, '某工位'],
+  [/slot-[A-Za-z0-9_-]+/g, '某候选位置'],
+  [/eqp-[A-Za-z0-9_-]+/g, '某设备'],
+];
+
+function replaceAllText(text: string, raw: string, label: string): string {
+  if (!raw || !text.includes(raw)) return text;
+  return text.split(raw).join(label);
+}
+
+/**
+ * 寻优 / 敏感性 / 高峰拥堵提示与未批准假设说明 → 业务视角中文表述。
+ * 依次执行：整句改写 → 内部 id 映射（工位 / 槽位 / 设备中文名）→ 流线编号中文名 → 技术标识兜底清零。
+ * 工程视角不调用本函数，直接展示引擎原文。
+ */
+export function businessWarningText(
+  text: string | null | undefined,
+  ctx: WarningTextContext = {},
+): string {
+  if (!text) return text ?? '';
+  let out = text;
+  for (const [pattern, replacement] of WARNING_PHRASE_REPLACEMENTS) {
+    out = out.replace(pattern, replacement);
+  }
+  out = out.replace(/authorityStatus=([A-Za-z_]+)/g, (_match, status: string) => {
+    return `审批状态：${AUTHORITY_LABEL[status] ?? '未登记'}`;
+  });
+  const idMaps: Array<[Record<string, string> | null | undefined, (name: string) => string]> = [
+    [ctx.roleNameById, (name) => `「${name}」`],
+    [ctx.slotLabelById, (label) => label],
+    [ctx.equipmentNameById, (name) => `「${name}」`],
+  ];
+  for (const [map, wrap] of idMaps) {
+    const entries = Object.entries(map ?? {}).sort((a, b) => b[0].length - a[0].length);
+    for (const [id, name] of entries) {
+      out = replaceAllText(out, id, wrap(name));
+    }
+  }
+  if (ctx.flows && ctx.flows.length > 0) {
+    out = businessText(out, { flows: ctx.flows });
+  }
+  for (const [pattern, replacement] of TECH_TOKEN_REPLACEMENTS) {
+    out = out.replace(pattern, replacement);
+  }
+  return out;
+}
+
+/** 提示列表折叠摘要：区分「静态排除的槽位组合」与「其他提示」 */
+export function warningsSummaryText(warnings: readonly string[]): string {
+  const total = warnings.length;
+  const excluded = warnings.filter((item) => item.startsWith('静态排除：')).length;
+  if (total === 0) return '无提示';
+  if (excluded === 0) return `本次推演共 ${total} 条提示（查看明细）`;
+  if (excluded === total) {
+    return `已自动排除 ${excluded} 项不满足尺寸、能力或安全净距要求的槽位组合（查看明细）`;
+  }
+  return `已自动排除 ${excluded} 项不满足尺寸、能力或安全净距要求的槽位组合，另有 ${total - excluded} 条其他提示（查看明细）`;
+}
+

@@ -18,6 +18,7 @@ import {
   type Viewport,
 } from '../utils/coords';
 import { exportCanvasSvgFile } from '../utils/exportSvg';
+import { canSaveState } from '../utils/saveGuard';
 import { create } from 'zustand';
 
 export type NavKey = 'canvas' | 'flows' | 'ledger' | 'compare' | 'governance' | 'optimize';
@@ -93,6 +94,8 @@ export interface WorkbenchState {
   previewError: string | null;
   dirty: boolean;
   saving: boolean;
+  /** 元素异步增删（新增 / 删除工位与流线、克隆情景）进行中 */
+  mutating: boolean;
   savedAt: string | null;
   history: Layout2D[];
   future: Layout2D[];
@@ -256,6 +259,55 @@ async function runEvaluate(
   }
 }
 
+/**
+ * 保存前置守卫：保存按钮、Ctrl+S 与 save() 入口共用同一口径。
+ * 只读基准、无未保存改动、保存中或元素异步增删期间一律返回 false（安静返回，不发 PUT）。
+ */
+export function canSave(state: WorkbenchState): boolean {
+  return canSaveState({
+    caseId: state.caseId,
+    scenarioId: state.scenarioId,
+    hasLayout: Boolean(state.layout),
+    isReadOnly: state.scenario?.isReadOnly ?? true,
+    dirty: state.dirty,
+    saving: state.saving,
+    mutating: state.mutating,
+  });
+}
+
+/** 实际落盘（内部自动保存与用户保存共用）；调用方负责前置守卫 */
+async function persistLayout(
+  get: () => WorkbenchState,
+  set: (partial: Partial<WorkbenchState>) => void,
+): Promise<boolean> {
+  const { caseId, scenarioId, layout } = get();
+  if (!caseId || !scenarioId || !layout) return false;
+  set({ saving: true });
+  try {
+    await api.saveLayout(caseId, scenarioId, layout);
+    const scenario = await api.getScenario(caseId, scenarioId);
+    set({
+      scenario,
+      layout: (scenario.views.layout_2d ?? null) as Layout2D | null,
+      evaluation: scenario.evaluation,
+      isPreview: false,
+      previewError: null,
+      dirty: false,
+      saving: false,
+      history: [],
+      future: [],
+      savedAt: new Date().toISOString(),
+    });
+    await get().refreshComparison();
+    get().pushToast('已保存草稿布局并写入计算回执', 'ok');
+    return true;
+  } catch (error) {
+    set({ saving: false });
+    get().pushToast(`保存失败：${errorMessage(error)}`, 'bad');
+    return false;
+  }
+}
+
 export const useWorkbench = create<WorkbenchState>()((set, get) => ({
   nav: 'canvas',
   viewMode: 'business',
@@ -301,6 +353,7 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
   previewError: null,
   dirty: false,
   saving: false,
+  mutating: false,
   savedAt: null,
   history: [],
   future: [],
@@ -522,38 +575,14 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
   },
 
   async save() {
-    const { caseId, scenarioId, layout } = get();
-    if (!caseId || !scenarioId || !layout) return false;
-    set({ saving: true });
-    try {
-      await api.saveLayout(caseId, scenarioId, layout);
-      const scenario = await api.getScenario(caseId, scenarioId);
-      set({
-        scenario,
-        layout: (scenario.views.layout_2d ?? null) as Layout2D | null,
-        evaluation: scenario.evaluation,
-        isPreview: false,
-        previewError: null,
-        dirty: false,
-        saving: false,
-        history: [],
-        future: [],
-        savedAt: new Date().toISOString(),
-      });
-      await get().refreshComparison();
-      get().pushToast('已保存草稿布局并写入计算回执', 'ok');
-      return true;
-    } catch (error) {
-      set({ saving: false });
-      get().pushToast(`保存失败：${errorMessage(error)}`, 'bad');
-      return false;
-    }
+    if (!canSave(get())) return false;
+    return persistLayout(get, set);
   },
 
   async cloneScenario(newScenarioId, scenarioName, description) {
     const { caseId, scenarioId } = get();
     if (!caseId || !scenarioId) return;
-    set({ loading: true });
+    set({ loading: true, mutating: true });
     try {
       const created = await api.cloneScenario(caseId, scenarioId, {
         newScenarioId,
@@ -567,6 +596,8 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
     } catch (error) {
       set({ loading: false });
       get().pushToast(`克隆失败：${errorMessage(error)}`, 'bad');
+    } finally {
+      set({ mutating: false });
     }
   },
 
@@ -610,9 +641,10 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
   async addStation(request) {
     const { caseId, scenarioId } = get();
     if (!caseId || !scenarioId) return;
+    set({ mutating: true });
     try {
       if (get().dirty) {
-        const saved = await get().save();
+        const saved = await persistLayout(get, set);
         if (!saved) return;
       }
       const created = await api.addStation(caseId, scenarioId, request);
@@ -633,15 +665,18 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
       get().pushToast('已新增草稿工位并重算评估', 'ok');
     } catch (error) {
       get().pushToast(`新增工位失败：${errorMessage(error)}`, 'bad');
+    } finally {
+      set({ mutating: false });
     }
   },
 
   async addFlow(request) {
     const { caseId, scenarioId } = get();
     if (!caseId || !scenarioId) return;
+    set({ mutating: true });
     try {
       if (get().dirty) {
-        const saved = await get().save();
+        const saved = await persistLayout(get, set);
         if (!saved) return;
       }
       const created = await api.addFlow(caseId, scenarioId, request);
@@ -662,6 +697,8 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
       get().pushToast('已新增草稿流线并重算评估', 'ok');
     } catch (error) {
       get().pushToast(`新增流线失败：${errorMessage(error)}`, 'bad');
+    } finally {
+      set({ mutating: false });
     }
   },
 
@@ -831,9 +868,10 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
   async deleteRole(roleId) {
     const { caseId, scenarioId } = get();
     if (!caseId || !scenarioId) return;
+    set({ mutating: true });
     try {
       if (get().dirty) {
-        const saved = await get().save();
+        const saved = await persistLayout(get, set);
         if (!saved) return;
       }
       await api.deleteStation(caseId, scenarioId, roleId);
@@ -856,15 +894,18 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
     } catch (error) {
       set({ pendingDelete: null });
       get().pushToast(`移除工位失败：${errorMessage(error)}`, 'bad');
+    } finally {
+      set({ mutating: false });
     }
   },
 
   async deleteFlow(flowId) {
     const { caseId, scenarioId } = get();
     if (!caseId || !scenarioId) return;
+    set({ mutating: true });
     try {
       if (get().dirty) {
-        const saved = await get().save();
+        const saved = await persistLayout(get, set);
         if (!saved) return;
       }
       await api.deleteFlow(caseId, scenarioId, flowId);
@@ -887,6 +928,8 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
     } catch (error) {
       set({ pendingDelete: null });
       get().pushToast(`移除流线失败：${errorMessage(error)}`, 'bad');
+    } finally {
+      set({ mutating: false });
     }
   },
 

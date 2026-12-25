@@ -2,7 +2,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ChevronDown, Copy, Download, FileDown, ImageDown, Lock, Save } from 'lucide-react';
 import { useMemo } from 'react';
 
-import { useWorkbench } from '../store/useWorkbench';
+import { canSave, useWorkbench } from '../store/useWorkbench';
 import { authorityLabel, fmt, scenarioTypeLabel } from '../utils/labels';
 
 function downloadJson(filename: string, payload: unknown): void {
@@ -29,6 +29,8 @@ export function TopBar() {
   const viewMode = useWorkbench((s) => s.viewMode);
   const dirty = useWorkbench((s) => s.dirty);
   const saving = useWorkbench((s) => s.saving);
+  const mutating = useWorkbench((s) => s.mutating);
+  const saveAllowed = useWorkbench(canSave);
   const previewPending = useWorkbench((s) => s.previewPending);
   const setViewMode = useWorkbench((s) => s.setViewMode);
   const selectScenario = useWorkbench((s) => s.selectScenario);
@@ -224,15 +226,21 @@ export function TopBar() {
       <button
         type="button"
         className="btn btn-primary"
-        disabled={isReadOnly || !dirty || saving}
+        disabled={!saveAllowed}
         title={
           isReadOnly
             ? '基准方案为只读，请先点击“克隆为草稿”后再保存'
-            : dirty
-              ? '保存草稿布局并写入计算回执'
-              : '当前没有未保存改动'
+            : mutating
+              ? '元素增删进行中，请稍候再保存'
+              : saving
+                ? '正在保存草稿布局…'
+                : dirty
+                  ? '保存草稿布局并写入计算回执'
+                  : '当前没有未保存改动'
         }
-        onClick={() => void save()}
+        onClick={() => {
+          if (saveAllowed) void save();
+        }}
       >
         <Save size={14} />
         <span>{saving ? '保存中…' : '保存'}</span>

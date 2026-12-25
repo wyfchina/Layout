@@ -19,6 +19,7 @@ import { SolverSettingsForm } from '../components/SolverSettingsForm';
 import { findRole, useWorkbench } from '../store/useWorkbench';
 import {
   barPercent,
+  businessWarningText,
   capacitySourceLabel,
   conflictTypeLabel,
   fmt,
@@ -29,6 +30,8 @@ import {
   parseMultipliers,
   peakFactorSourceLabel,
   reasonLabel,
+  warningsSummaryText,
+  type WarningTextContext,
 } from '../utils/labels';
 import { PageShell } from './PageShell';
 
@@ -59,6 +62,7 @@ export function OptimizePage() {
   const requestFit = useWorkbench((s) => s.requestFit);
   const pushToast = useWorkbench((s) => s.pushToast);
   const refreshCase = useWorkbench((s) => s.refreshCase);
+  const refreshComparison = useWorkbench((s) => s.refreshComparison);
   const refreshScenarioViews = useWorkbench((s) => s.refreshScenarioViews);
   const selectScenario = useWorkbench((s) => s.selectScenario);
   const setCloneOpen = useWorkbench((s) => s.setCloneOpen);
@@ -107,6 +111,22 @@ export function OptimizePage() {
 
   /** 采纳候选后会自动切到新草稿：跳过那次情景切换的结果清空，保留候选与采纳回执 */
   const skipResetRef = useRef<string | null>(null);
+
+  /** 业务视角提示脱敏上下文：工位 / 槽位 / 设备中文名与流线中文名（工程视角不脱敏） */
+  const warnCtx = useMemo<WarningTextContext>(() => {
+    const roles = caseDetail?.anchors.manufacturingRoles ?? [];
+    const equipments = caseDetail?.anchors.handlingEquipmentProfiles ?? [];
+    const flows = caseDetail?.anchors.materialFlowSpecs ?? [];
+    const slots = (currentView ?? fallbackView)?.candidateSlots ?? [];
+    return {
+      roleNameById: Object.fromEntries(roles.map((item) => [item.id, item.displayName])),
+      slotLabelById: Object.fromEntries(
+        slots.map((item, index) => [item.slotId, `候选位置 ${index + 1}`]),
+      ),
+      equipmentNameById: Object.fromEntries(equipments.map((item) => [item.id, item.displayName])),
+      flows: flows.map((item) => ({ flowId: item.id, displayName: item.displayName })),
+    };
+  }, [caseDetail, currentView, fallbackView]);
 
   useEffect(() => {
     let cancelled = false;
@@ -271,6 +291,8 @@ export function OptimizePage() {
       await refreshCase();
       skipResetRef.current = created.scenarioId;
       await selectScenario(created.scenarioId);
+      // 采纳后立即刷新对比表：画布 KPI 需立刻拿到新草稿的对比行，避免误标「当前情景为对比基线」
+      await refreshComparison();
       setAdopted(created);
       setAdoptOpen(false);
       pushToast(`已采纳候选 ${created.rank} 为未批准草稿「${created.scenarioName}」`, 'ok');
@@ -479,11 +501,14 @@ export function OptimizePage() {
                 {job?.status === 'completed' ? (
                   <>
                     {job.warnings.length > 0 ? (
-                      <ul className="evidence-list">
-                        {job.warnings.map((item, index) => (
-                          <li key={index}>{item}</li>
-                        ))}
-                      </ul>
+                      <details className="tech-fold" open={isEngineering}>
+                        <summary>{warningsSummaryText(job.warnings)}</summary>
+                        <ul className="evidence-list">
+                          {job.warnings.map((item, index) => (
+                            <li key={index}>{isEngineering ? item : businessWarningText(item, warnCtx)}</li>
+                          ))}
+                        </ul>
+                      </details>
                     ) : null}
                     {job.baseline ? (
                       <div className="stat-mini-grid" style={{ marginTop: 8 }}>
@@ -515,6 +540,7 @@ export function OptimizePage() {
                             candidate={candidate}
                             caseDetail={caseDetail}
                             isEngineering={isEngineering}
+                            textCtx={warnCtx}
                             disabled={adoptBusy}
                             onAdopt={() => {
                               setAdoptRank(candidate.rank);
@@ -697,13 +723,24 @@ export function OptimizePage() {
               payload={sensResult}
               caseDetail={caseDetail}
               isEngineering={isEngineering}
+              textCtx={warnCtx}
             />
           ) : null}
           {sensResult?.mode === 'edge_closure' ? (
-            <EdgeClosureResult payload={sensResult} caseDetail={caseDetail} />
+            <EdgeClosureResult
+              payload={sensResult}
+              caseDetail={caseDetail}
+              isEngineering={isEngineering}
+              textCtx={warnCtx}
+            />
           ) : null}
           {sensResult?.mode === 'fleet_reduction' ? (
-            <FleetReductionResult payload={sensResult} caseDetail={caseDetail} />
+            <FleetReductionResult
+              payload={sensResult}
+              caseDetail={caseDetail}
+              isEngineering={isEngineering}
+              textCtx={warnCtx}
+            />
           ) : null}
         </Tabs.Content>
 
@@ -753,6 +790,7 @@ export function OptimizePage() {
             <CongestionResult
               payload={congResult}
               isEngineering={isEngineering}
+              textCtx={warnCtx}
               onLocateEdge={locateEdge}
             />
           ) : null}
@@ -782,12 +820,14 @@ function CandidateCard({
   candidate,
   caseDetail,
   isEngineering,
+  textCtx,
   disabled,
   onAdopt,
 }: {
   candidate: OptimizationCandidate;
   caseDetail: CaseDetail | null;
   isEngineering: boolean;
+  textCtx: WarningTextContext;
   disabled: boolean;
   onAdopt: () => void;
 }) {
@@ -845,7 +885,7 @@ function CandidateCard({
       {candidate.warnings.length > 0 ? (
         <ul className="evidence-list">
           {candidate.warnings.map((item, index) => (
-            <li key={index}>{item}</li>
+            <li key={index}>{isEngineering ? item : businessWarningText(item, textCtx)}</li>
           ))}
         </ul>
       ) : null}
@@ -889,10 +929,12 @@ function VolumeSweepResult({
   payload,
   caseDetail,
   isEngineering,
+  textCtx,
 }: {
   payload: VolumeSweepPayload;
   caseDetail: CaseDetail | null;
   isEngineering: boolean;
+  textCtx: WarningTextContext;
 }) {
   const first = payload.rows[0];
   const last = payload.rows[payload.rows.length - 1];
@@ -1016,7 +1058,7 @@ function VolumeSweepResult({
       {payload.warnings.length > 0 ? (
         <ul className="evidence-list">
           {payload.warnings.map((item, index) => (
-            <li key={index}>{item}</li>
+            <li key={index}>{isEngineering ? item : businessWarningText(item, textCtx)}</li>
           ))}
         </ul>
       ) : null}
@@ -1027,9 +1069,13 @@ function VolumeSweepResult({
 function EdgeClosureResult({
   payload,
   caseDetail,
+  isEngineering,
+  textCtx,
 }: {
   payload: EdgeClosurePayload;
   caseDetail: CaseDetail | null;
+  isEngineering: boolean;
+  textCtx: WarningTextContext;
 }) {
   const hoursDelta = Object.entries(payload.handlingHoursDeltaByEquipment).filter(
     ([, value]) => Math.abs(value) > 1e-9,
@@ -1109,7 +1155,7 @@ function EdgeClosureResult({
       {payload.warnings.length > 0 ? (
         <ul className="evidence-list">
           {payload.warnings.map((item, index) => (
-            <li key={index}>{item}</li>
+            <li key={index}>{isEngineering ? item : businessWarningText(item, textCtx)}</li>
           ))}
         </ul>
       ) : null}
@@ -1120,9 +1166,13 @@ function EdgeClosureResult({
 function FleetReductionResult({
   payload,
   caseDetail,
+  isEngineering,
+  textCtx,
 }: {
   payload: FleetReductionPayload;
   caseDetail: CaseDetail | null;
+  isEngineering: boolean;
+  textCtx: WarningTextContext;
 }) {
   const over = payload.rows.filter((row) => row.grade === 'over').length;
   const approaching = payload.rows.filter((row) => row.grade === 'approaching').length;
@@ -1166,7 +1216,7 @@ function FleetReductionResult({
       {payload.warnings.length > 0 ? (
         <ul className="evidence-list">
           {payload.warnings.map((item, index) => (
-            <li key={index}>{item}</li>
+            <li key={index}>{isEngineering ? item : businessWarningText(item, textCtx)}</li>
           ))}
         </ul>
       ) : null}
@@ -1181,10 +1231,12 @@ function FleetReductionResult({
 function CongestionResult({
   payload,
   isEngineering,
+  textCtx,
   onLocateEdge,
 }: {
   payload: CongestionPayload;
   isEngineering: boolean;
+  textCtx: WarningTextContext;
   onLocateEdge: (edgeId: string) => void;
 }) {
   const { assumptions, summary } = payload;
@@ -1219,7 +1271,11 @@ function CongestionResult({
         {assumptions.unapprovedNote ? (
           <div className="tri-part">
             <div className="k">待确认</div>
-            <div className="v">{assumptions.unapprovedNote}</div>
+            <div className="v">
+              {isEngineering
+                ? assumptions.unapprovedNote
+                : businessWarningText(assumptions.unapprovedNote, textCtx)}
+            </div>
           </div>
         ) : null}
       </div>
@@ -1353,7 +1409,7 @@ function CongestionResult({
           <h3>推演提示</h3>
           <ul className="evidence-list">
             {payload.warnings.map((item, index) => (
-              <li key={index}>{item}</li>
+              <li key={index}>{isEngineering ? item : businessWarningText(item, textCtx)}</li>
             ))}
           </ul>
         </div>

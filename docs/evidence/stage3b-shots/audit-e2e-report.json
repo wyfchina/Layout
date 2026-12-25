@@ -1,0 +1,483 @@
+{
+  "startedAt": "2026-12-25T08:29:41.260Z",
+  "appUrl": "http://127.0.0.1:5173/",
+  "apiUrl": "http://127.0.0.1:8000",
+  "viewport": "1440x900 @1x",
+  "browser": "headless Microsoft Edge (CDP)",
+  "steps": [
+    {
+      "name": "00 打开工作台（1440×900，业务视角，0 控制台错误）",
+      "startedAt": "2026-12-25T08:29:42.489Z",
+      "ok": true,
+      "detail": {
+        "scenario": "现状基线方案（跨墙绕行 + 净距违约）",
+        "viewMode": "业务视角",
+        "icon": [
+          {
+            "rel": "icon",
+            "type": "image/svg+xml",
+            "href": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'"
+          }
+        ],
+        "baselineName": "现状基线方案（跨墙绕行 + 净距违约）"
+      }
+    },
+    {
+      "name": "01 寻优 → 采纳 Top-1 → 画布 KPI 副文案（P1-01）",
+      "startedAt": "2026-12-25T08:29:44.854Z",
+      "ok": true,
+      "detail": {
+        "draftId": "s01_baseline-opt-1",
+        "draftName": "现状基线方案（跨墙绕行 + 净距违约）（自动排布候选 1）",
+        "top1": "候选 1 违约清零 主力工艺总距（实际） 4,218.73 m -27.76% 通道效率（主力工艺） 42.10% -19.10% 个点 年化运行成本 98,995 元 省 4,210 元 混行 / 逆流冲突 7 -3 移动工位 3 个 · 加权目标 5,260.59 采纳为草稿",
+        "kpiDistanceSub": "较基线 -27.76%",
+        "files": [
+          {
+            "file": "audit-01-adopt-canvas-kpi.png",
+            "scrollTop": 0,
+            "scrollMax": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "02 高峰拥堵业务视角脱敏 + 工程视角原文（P1-02 / P2-03 相关）",
+      "startedAt": "2026-12-25T08:29:53.325Z",
+      "ok": true,
+      "detail": {
+        "business": [],
+        "bodyHits": [],
+        "engineeringBodyHits": [
+          "assumptions.json",
+          "conceptualPeakFactor",
+          "authorityStatus",
+          "views/des_sim.json",
+          "des_sim.json",
+          "case.yaml",
+          "periodWorkHours"
+        ],
+        "files": [
+          {
+            "file": "audit-02-congestion-business-1.png",
+            "scrollTop": 0,
+            "scrollMax": 692
+          },
+          {
+            "file": "audit-02-congestion-business-2.png",
+            "scrollTop": 346,
+            "scrollMax": 692
+          },
+          {
+            "file": "audit-02-congestion-business-3.png",
+            "scrollTop": 692,
+            "scrollMax": 692
+          }
+        ],
+        "engShot": [
+          {
+            "file": "audit-02b-congestion-engineering.png",
+            "scrollTop": 0,
+            "scrollMax": 692
+          }
+        ]
+      }
+    },
+    {
+      "name": "03 敏感性压测（产量扫表）业务视角脱敏（P1-02）",
+      "startedAt": "2026-12-25T08:29:57.361Z",
+      "ok": true,
+      "detail": {
+        "auditedHits": [],
+        "bodyHits": [],
+        "sectionHits": [],
+        "files": [
+          {
+            "file": "audit-03-sensitivity-business.png",
+            "scrollTop": 0,
+            "scrollMax": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "04 治理审查工程视角显示 des_sim.json（P2-03）",
+      "startedAt": "2026-12-25T08:29:58.927Z",
+      "ok": true,
+      "detail": {
+        "hasDesSim": true,
+        "hasTypo": false,
+        "lines": [
+          "仿真视图：views/des_sim.json",
+          "des_sim.json：—"
+        ],
+        "files": [
+          {
+            "file": "audit-04-governance-engineering-des-sim.png",
+            "scrollTop": 0,
+            "scrollMax": 4374
+          }
+        ]
+      }
+    },
+    {
+      "name": "05 只读基准 Ctrl+S 0 请求（P2-01/02）",
+      "startedAt": "2026-12-25T08:30:02.094Z",
+      "ok": true,
+      "detail": {
+        "ui": {
+          "saveDisabled": true,
+          "saveTitle": "基准方案为只读，请先点击“克隆为草稿”后再保存",
+          "pill": "只读基准"
+        },
+        "before": {
+          "put": 0,
+          "failed": 0,
+          "errors": 0
+        },
+        "after": {
+          "put": 0,
+          "failed": 0,
+          "errors": 0
+        },
+        "files": [
+          {
+            "file": "audit-05-readonly-ctrl-s.png",
+            "scrollTop": 0,
+            "scrollMax": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "06 删工位后立即 Ctrl+S 0 请求 + 正常保存对照（P2-01/02）",
+      "startedAt": "2026-12-25T08:30:06.174Z",
+      "ok": true,
+      "detail": {
+        "deletedRole": "role-cnc-01",
+        "roleGone": true,
+        "mutatingSamples": 18,
+        "putDuringDelete": 0,
+        "positiveControlPut": 1,
+        "files": [
+          {
+            "file": "audit-06-after-delete.png",
+            "scrollTop": 0,
+            "scrollMax": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "07 收尾核对：控制台 0 error / 0 失败请求 / 0 favicon 请求（P2-04）",
+      "startedAt": "2026-12-25T08:30:16.385Z",
+      "ok": true,
+      "detail": {
+        "consoleErrors": [],
+        "failedRequests": [],
+        "faviconRequests": [],
+        "putLayoutRequests": 1
+      }
+    }
+  ],
+  "observed": {
+    "scenarios": [
+      {
+        "scenarioId": "s01_baseline",
+        "scenarioName": "现状基线方案（跨墙绕行 + 净距违约）",
+        "isReadOnly": true
+      },
+      {
+        "scenarioId": "s02_improved",
+        "scenarioName": "精益重排改进方案（同区成组 + 净距达标）",
+        "isReadOnly": true
+      },
+      {
+        "scenarioId": "s03_fault_injection",
+        "scenarioName": "负例门控验证方案（工位碰撞 + 发货口断路 + 净距违约）",
+        "isReadOnly": true
+      }
+    ],
+    "faviconLink": [
+      {
+        "rel": "icon",
+        "type": "image/svg+xml",
+        "href": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'"
+      }
+    ],
+    "adopt": {
+      "draftId": "s01_baseline-opt-1",
+      "draftName": "现状基线方案（跨墙绕行 + 净距违约）（自动排布候选 1）",
+      "top1": "候选 1 违约清零 主力工艺总距（实际） 4,218.73 m -27.76% 通道效率（主力工艺） 42.10% -19.10% 个点 年化运行成本 98,995 元 省 4,210 元 混行 / 逆流冲突 7 -3 移动工位 3 个 · 加权目标 5,260.59 采纳为草稿",
+      "candidateCount": 3,
+      "kpiDistanceSub": "较基线 -27.76%",
+      "kpi": {
+        "subs": [
+          "较基线 -27.76%",
+          "直线参考 1,776 m/日",
+          "叉车 3.24 · 手推车 1.20 · 年化成本 98,995 元",
+          "硬约束 0 条 · 预警 0 条 · 断路 0 条"
+        ],
+        "labels": [
+          "实际搬运总距离（工艺路线）",
+          "通道利用效率",
+          "日总搬运工时",
+          "硬阻断与断路"
+        ],
+        "scenario": "现状基线方案（跨墙绕行 + 净距违约）（自动排布候选 1）",
+        "pill": "草稿 · 已保存"
+      },
+      "optimizeScan": {
+        "collapsed": {
+          "auditedHits": [],
+          "sectionHits": [
+            {
+              "section": "候选槽位",
+              "hits": [
+                "slot-"
+              ]
+            }
+          ],
+          "bodyHits": [
+            "slot-"
+          ],
+          "details": [
+            {
+              "summary": "已自动排除 18 项不满足尺寸、能力或安全净距要求的槽位组合（查看明细）",
+              "open": false
+            }
+          ],
+          "viewMode": "业务视角"
+        },
+        "expanded": {
+          "auditedHits": [],
+          "sectionHits": [
+            {
+              "section": "候选槽位",
+              "hits": [
+                "slot-"
+              ]
+            }
+          ],
+          "bodyHits": [
+            "slot-"
+          ],
+          "details": [
+            {
+              "summary": "已自动排除 18 项不满足尺寸、能力或安全净距要求的槽位组合（查看明细）",
+              "open": true
+            }
+          ],
+          "viewMode": "业务视角"
+        }
+      }
+    },
+    "congestion": {
+      "business": {
+        "auditedHits": [],
+        "sectionHits": [],
+        "bodyHits": [],
+        "details": [],
+        "viewMode": "业务视角"
+      },
+      "engineering": {
+        "auditedHits": [
+          {
+            "cls": "tri-part",
+            "hits": [
+              "assumptions.json",
+              "conceptualPeakFactor",
+              "authorityStatus"
+            ],
+            "text": "待确认基于未批准假设：尖峰系数 1.25 取自 assumptions.json 的 conceptualPeakFactor（authorityStatus=candidate_not_approved），待实测班次到发曲线确认。"
+          },
+          {
+            "cls": "evidence-list",
+            "hits": [
+              "assumptions.json",
+              "conceptualPeakFactor",
+              "views/des_sim.json",
+              "des_sim.json",
+              "case.yaml",
+              "periodWorkHours"
+            ],
+            "text": "情景缺少 views/des_sim.json：已回退到 case.yaml 的 periodWorkHours、assumptions.json 的 conceptualPeakFactor 与按净宽给出的默认参考通行能力。"
+          }
+        ],
+        "sectionHits": [
+          {
+            "section": "高峰假设与容量口径",
+            "hits": [
+              "assumptions.json",
+              "conceptualPeakFactor",
+              "authorityStatus"
+            ]
+          },
+          {
+            "section": "推演提示",
+            "hits": [
+              "assumptions.json",
+              "conceptualPeakFactor",
+              "views/des_sim.json",
+              "des_sim.json",
+              "case.yaml",
+              "periodWorkHours"
+            ]
+          }
+        ],
+        "bodyHits": [
+          "assumptions.json",
+          "conceptualPeakFactor",
+          "authorityStatus",
+          "views/des_sim.json",
+          "des_sim.json",
+          "case.yaml",
+          "periodWorkHours"
+        ],
+        "details": [],
+        "viewMode": "工程视角"
+      },
+      "afterBack": {
+        "auditedHits": [],
+        "sectionHits": [],
+        "bodyHits": [],
+        "details": [],
+        "viewMode": "业务视角"
+      },
+      "noteText": [
+        "尖峰系数 1.25（来源：概念性高峰尖峰系数（未批准假设））",
+        "容量口径 按净宽默认参考（当前情景没有高峰仿真视图，按净宽默认参考容量推演）",
+        "结论 最高高峰饱和度 59.4%；瓶颈 0 段、逼近上限 0 段、余量充足 13 段；混行/逆流冲突 7 处。",
+        "待确认 基于未批准假设：尖峰系数 1.25 取自概念性高峰尖峰系数（审批状态：候选未批准），待实测班次到发曲线确认。"
+      ]
+    },
+    "sensitivity": {
+      "business": {
+        "auditedHits": [],
+        "sectionHits": [],
+        "bodyHits": [],
+        "details": [
+          {
+            "summary": "按设备负荷率明细",
+            "open": false
+          }
+        ],
+        "viewMode": "业务视角"
+      }
+    },
+    "governance": {
+      "hasDesSim": true,
+      "hasTypo": false,
+      "lines": [
+        "仿真视图：views/des_sim.json",
+        "des_sim.json：—"
+      ]
+    },
+    "readonlyCtrlS": {
+      "ui": {
+        "saveDisabled": true,
+        "saveTitle": "基准方案为只读，请先点击“克隆为草稿”后再保存",
+        "pill": "只读基准"
+      },
+      "before": {
+        "put": 0,
+        "failed": 0,
+        "errors": 0
+      },
+      "after": {
+        "put": 0,
+        "failed": 0,
+        "errors": 0
+      }
+    },
+    "deleteCtrlS": {
+      "target": {
+        "roleId": "role-cnc-01",
+        "x": 370.84000396728516,
+        "y": 386.99000854492186,
+        "w": 146,
+        "h": 101
+      },
+      "pillBefore": "草稿 · 已保存",
+      "window1": {
+        "clicked": true,
+        "label": "确认移除",
+        "sampleCount": 49,
+        "mutatingSamples": [
+          {
+            "t": 51,
+            "disabled": true,
+            "title": "元素增删进行中，请稍候再保存",
+            "pill": "草稿 · 已保存"
+          },
+          {
+            "t": 112,
+            "disabled": true,
+            "title": "元素增删进行中，请稍候再保存",
+            "pill": "草稿 · 已保存"
+          },
+          {
+            "t": 174,
+            "disabled": true,
+            "title": "元素增删进行中，请稍候再保存",
+            "pill": "草稿 · 已保存"
+          },
+          {
+            "t": 236,
+            "disabled": true,
+            "title": "元素增删进行中，请稍候再保存",
+            "pill": "草稿 · 已保存"
+          },
+          {
+            "t": 297,
+            "disabled": true,
+            "title": "元素增删进行中，请稍候再保存",
+            "pill": "草稿 · 已保存"
+          }
+        ]
+      },
+      "roleGone": true,
+      "before": {
+        "put": 0,
+        "failed": 0,
+        "errors": 0
+      },
+      "afterDelete": {
+        "put": 0,
+        "failed": 0,
+        "errors": 0
+      },
+      "positiveControl": {
+        "dirtyPill": "草稿 · 有未保存改动",
+        "beforeSave": {
+          "put": 0,
+          "failed": 0,
+          "errors": 0
+        },
+        "afterSave": {
+          "put": 1,
+          "failed": 0,
+          "errors": 0
+        }
+      }
+    }
+  },
+  "consoleErrors": [],
+  "failedRequests": [],
+  "putLayoutRequests": [
+    {
+      "url": "http://127.0.0.1:5173/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-opt-1/views/layout_2d",
+      "at": "2026-12-25T08:30:15.266Z"
+    }
+  ],
+  "faviconRequests": [],
+  "notes": [],
+  "finishedAt": "2026-12-25T08:30:16.385Z",
+  "summary": {
+    "stepsOk": 8,
+    "stepsTotal": 8,
+    "consoleErrorCount": 0,
+    "failedRequestCount": 0,
+    "faviconRequestCount": 0,
+    "putLayoutRequestCount": 1
+  }
+}

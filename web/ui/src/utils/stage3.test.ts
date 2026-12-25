@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  TECH_WARNING_TOKENS,
   ackActionLabel,
   barPercent,
+  businessWarningText,
   capacitySourceLabel,
   conflictTypeLabel,
   evidenceText,
@@ -11,9 +13,12 @@ import {
   governanceModuleLabel,
   gradeTone,
   jobStatusLabel,
+  kpiDistanceSub,
   parseMultipliers,
   peakFactorSourceLabel,
+  warningsSummaryText,
 } from './labels';
+import { canSaveState } from './saveGuard';
 
 describe('阶段 3B 中文标签映射', () => {
   it('任务状态、门控状态、处置动作与模块名均给出中文口径', () => {
@@ -156,5 +161,146 @@ describe('阶段 3B 治理证据与门控横幅', () => {
     });
     expect(stale.tone).toBe('bad');
     expect(stale.title).toContain('旧签认已过期');
+  });
+});
+
+describe('第三方审计 P1-01：KPI 基线副文案判定', () => {
+  it('对比表尚未包含该行时绝不返回「当前情景为对比基线」', () => {
+    const sub = kpiDistanceSub({
+      previewNote: null,
+      baselineScenarioId: 's01_baseline',
+      scenarioId: 's01_baseline-opt-1',
+      deltaTvdActualPrPct: null,
+    });
+    expect(sub).toBe('对比结果更新中');
+    expect(sub).not.toBe('当前情景为对比基线');
+  });
+
+  it('仅在 baselineScenarioId === scenarioId 时返回「当前情景为对比基线」', () => {
+    expect(
+      kpiDistanceSub({
+        previewNote: null,
+        baselineScenarioId: 's01_baseline',
+        scenarioId: 's01_baseline',
+        deltaTvdActualPrPct: null,
+      }),
+    ).toBe('当前情景为对比基线');
+    expect(
+      kpiDistanceSub({
+        previewNote: null,
+        baselineScenarioId: null,
+        scenarioId: 's01_baseline',
+        deltaTvdActualPrPct: null,
+      }),
+    ).toBe('对比结果更新中');
+  });
+
+  it('预览提示优先；对比行有值时给出「较基线 ±X%」', () => {
+    expect(
+      kpiDistanceSub({
+        previewNote: '草稿预览（未落盘）',
+        baselineScenarioId: 's01_baseline',
+        scenarioId: 's01_baseline',
+        deltaTvdActualPrPct: -27.76,
+      }),
+    ).toBe('草稿预览（未落盘）');
+    const delta = kpiDistanceSub({
+      previewNote: null,
+      baselineScenarioId: 's01_baseline',
+      scenarioId: 's01_baseline-opt-1',
+      deltaTvdActualPrPct: -27.76,
+    });
+    expect(delta.startsWith('较基线')).toBe(true);
+    expect(delta).toContain('27.76');
+  });
+});
+
+describe('第三方审计 P1-02：业务视角提示脱敏', () => {
+  const ctx = {
+    roleNameById: { 'role-cnc-02': 'CNC 铣削 2 号', 'role-asm-01': '总装 1 号' },
+    slotLabelById: { 'slot-e-n2': '候选位置 2' },
+    equipmentNameById: { 'eqp-forklift-01': '叉车 1 号' },
+    flows: [{ flowId: 'flow-pr-02a', displayName: '主轴件工艺路线' }],
+  };
+
+  const RAW = [
+    '静态排除：role-cnc-02 → slot-e-n2 @ 90°（旋转后外包框宽度超出槽位 maxWidthM）。',
+    '静态排除：role-cnc-02 → slot-e-n2 @ 0°（旋转后外包框长度超出槽位 maxLengthM）。',
+    '静态排除：role-asm-01 → slot-e-n2 @ 0°（工位能力标签与槽位 allowedCapabilities 无交集）。',
+    '静态排除：role-cnc-02 → slot-e-n2 @ 180°（违反 hard_gate 净距规则 rule-safe-01（对固定工位 role-asm-01））。',
+    '规则 rule-safe-02 的目标槽位未在平面图中放置，已跳过净距校验。',
+    '基于未批准假设：尖峰系数 1.35 取自 assumptions.json 的 conceptualPeakFactor（authorityStatus=candidate_not_approved），待实测班次到发曲线确认。',
+    '情景缺少 views/des_sim.json：已回退到 case.yaml 的 periodWorkHours、assumptions.json 的 conceptualPeakFactor 与按净宽给出的默认参考通行能力。',
+    'des_sim.json 的 shiftCalendar 无有效班次工时，已回退到 case.yaml 的 periodWorkHours。',
+    '设备 eqp-forklift-09 未在主锚点中登记，已忽略。',
+  ];
+
+  it('业务视角输出对全部审计技术标识命中为 0', () => {
+    for (const raw of RAW) {
+      const out = businessWarningText(raw, ctx);
+      for (const token of TECH_WARNING_TOKENS) {
+        expect(out).not.toContain(token);
+      }
+    }
+  });
+
+  it('业务视角改写为中文业务表述并保留工位 / 槽位中文名', () => {
+    const width = businessWarningText(RAW[0], ctx);
+    expect(width).toContain('「CNC 铣削 2 号」');
+    expect(width).toContain('候选位置 2');
+    expect(width).toContain('旋转后占地宽度超出该位置允许的宽度');
+
+    const gate = businessWarningText(RAW[3], ctx);
+    expect(gate).toContain('违反安全净距硬性规则');
+    expect(gate).toContain('「总装 1 号」');
+
+    const note = businessWarningText(RAW[5], ctx);
+    expect(note).toContain('概念性高峰尖峰系数');
+    expect(note).toContain('审批状态：候选未批准');
+
+    const missingView = businessWarningText(RAW[6], ctx);
+    expect(missingView).toContain('高峰仿真视图');
+    expect(missingView).toContain('周期工时');
+  });
+
+  it('未登记的内部 id 兜底为中文口径，不泄漏英文标识', () => {
+    const out = businessWarningText('静态排除：role-zzz-99 → slot-x-01 @ 0°（外轮廓越出厂房边界）。', ctx);
+    expect(out).not.toContain('role-');
+    expect(out).not.toContain('slot-');
+    expect(out).toContain('某工位');
+    expect(out).toContain('某候选位置');
+  });
+
+  it('折叠摘要区分静态排除与其他提示', () => {
+    expect(warningsSummaryText(['静态排除：a', '静态排除：b'])).toContain('已自动排除 2 项');
+    expect(warningsSummaryText(['其他提示'])).toContain('共 1 条提示');
+    expect(warningsSummaryText(['静态排除：a', '其他提示'])).toContain('另有 1 条其他提示');
+    expect(warningsSummaryText([])).toBe('无提示');
+  });
+});
+
+describe('第三方审计 P2-01/02：保存前置守卫', () => {
+  const base = {
+    caseId: 'bm_mfg_wh_01',
+    scenarioId: 's01_baseline-opt-1',
+    hasLayout: true,
+    isReadOnly: false,
+    dirty: true,
+    saving: false,
+    mutating: false,
+  };
+
+  it('条件齐备时允许保存', () => {
+    expect(canSaveState(base)).toBe(true);
+  });
+
+  it('只读基准、无未保存改动、保存中、元素增删中均不可保存', () => {
+    expect(canSaveState({ ...base, isReadOnly: true })).toBe(false);
+    expect(canSaveState({ ...base, dirty: false })).toBe(false);
+    expect(canSaveState({ ...base, saving: true })).toBe(false);
+    expect(canSaveState({ ...base, mutating: true })).toBe(false);
+    expect(canSaveState({ ...base, hasLayout: false })).toBe(false);
+    expect(canSaveState({ ...base, caseId: null })).toBe(false);
+    expect(canSaveState({ ...base, scenarioId: null })).toBe(false);
   });
 });

@@ -2,7 +2,7 @@ import { AlertCircle, ArrowLeftRight } from 'lucide-react';
 import { useState } from 'react';
 
 import { useWorkbench } from '../store/useWorkbench';
-import { fmt, fmtSignedPct, hoursByTransportMode } from '../utils/labels';
+import { fmt, hoursByTransportMode, kpiDistanceSub } from '../utils/labels';
 
 interface KpiCardProps {
   label: string;
@@ -75,13 +75,14 @@ export function KpiOverlay() {
   const delta = row?.deltaVsBaseline ?? null;
   const previewNote = isPreview ? '草稿预览（未落盘）' : null;
 
-  const distanceSub = previewNote
-    ? previewNote
-    : delta && delta.tvdActualPrPct !== null
-      ? `较基线 ${fmtSignedPct(delta.tvdActualPrPct)}`
-      : '当前情景为对比基线';
+  const distanceSub = kpiDistanceSub({
+    previewNote,
+    baselineScenarioId: comparison?.baselineScenarioId,
+    scenarioId,
+    deltaTvdActualPrPct: delta?.tvdActualPrPct ?? null,
+  });
   const distanceTone =
-    !previewNote && delta && delta.tvdActualPrPct !== null
+    distanceSub.startsWith('较基线') && delta && delta.tvdActualPrPct !== null
       ? delta.tvdActualPrPct <= 0
         ? 'pos'
         : 'neg'

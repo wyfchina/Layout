@@ -28,7 +28,7 @@ const HASH_FIELDS: Array<[keyof InputHashes, string]> = [
   ['layout2dViewSha256', '平面布局视图 layout_2d.json'],
   ['heatmapViewSha256', '热力可视化视图 heatmap_viz.json'],
   ['solverViewSha256', '求解视图 solver_opt.json'],
-  ['desViewSha256', '离散事件仿真视图 des.json'],
+  ['desViewSha256', '离散事件仿真视图 des_sim.json'],
   ['blender3dViewSha256', '三维视图 blender_3d.json'],
 ];
 

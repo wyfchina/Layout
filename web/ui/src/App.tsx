@@ -15,7 +15,7 @@ import { FlowsPage } from './pages/FlowsPage';
 import { GovernancePage } from './pages/GovernancePage';
 import { LedgerPage } from './pages/LedgerPage';
 import { OptimizePage } from './pages/OptimizePage';
-import { useWorkbench, type NavKey } from './store/useWorkbench';
+import { canSave, useWorkbench, type NavKey } from './store/useWorkbench';
 
 function ModuleView({ nav }: { nav: Exclude<NavKey, 'canvas'> }) {
   switch (nav) {
@@ -112,7 +112,8 @@ export default function App() {
       }
       if (mod && key === 's') {
         event.preventDefault();
-        void state.save();
+        // 与保存按钮、save() 入口共用同一守卫：只读基准 / 无未保存改动 / 保存中 / 元素增删中一律安静返回
+        if (canSave(state)) void state.save();
         return;
       }
       if (mod) return;

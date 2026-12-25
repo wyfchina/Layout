@@ -17,6 +17,8 @@
 | 冻结约束 | `profiles/`、`cases/`、`docs/pdf/`、`data/raw/` 与冻结 `profiles/schemas/bundles/calculation_receipt.schema.json` **零改动**；项目 `output/` **本轮未被写入**（最近写入时间 `2026-12-25 07:08:13`，早于本轮；实测改用隔离 `LAYOUT_WORKSPACES_DIR` / `LAYOUT_DB_PATH`） |
 | 验收标准 | **8 条全部通过（8/8）**：标准 1 按 v0.2 双基准口径通过，标准 7 补齐 `stale` 浏览器实测证据 |
 
+> 第三方独立审计闭环（2026-12-25）后：前端单测增至 **30 例**、`favicon.ico` 404 已消除、采纳候选后画布不再误标基线，详见 §6「第三方审计闭环修复记录」。
+
 ## 2. 阶段 3 必过验收标准（设计 §7.1，8 条）对照
 
 | # | 标准要点 | 3B 实测 / 证据 | 结论 |
@@ -81,7 +83,7 @@
 1. **已拍板关闭（不再待拍板）**
    - 只读接口 #27 `GET /api/governance/reviews/{review_id}` **保留**：全系统业务接口总数定案 **27 个**（含 `/api/health` 共 28 条路由）；设计文档已升 `v0.3` 并补登记（`docs/stage3-optimization-and-governance-design.md`，本轮工作区改动 `+6 / -5`）。保留原因：`save_governance_review` 为 `INSERT OR REPLACE` 且 `reviewId` 在输入未变时确定性相同，重复 POST 会覆盖并清空既有签认；列表接口只返回摘要，刷新后无法继续签认。
    - 验收标准 1 按 **双基准** 定案（见 §2 第 1 条），不改求解器。
-   - 阶段 2 遗留 3 项（`pyproject.toml` 未补 `fastapi/uvicorn/pydantic/httpx`、`app.css` 与 `tokens.css` 硬编码色值未收敛、障碍层在工位层之下导致工位上方禁行区视觉被遮挡）与 `favicon.ico` 404 **维持暂不处理**。
+   - 阶段 2 遗留 3 项（`pyproject.toml` 未补 `fastapi/uvicorn/pydantic/httpx`、`app.css` 与 `tokens.css` 硬编码色值未收敛、障碍层在工位层之下导致工位上方禁行区视觉被遮挡）与 `favicon.ico` 404（后者**已由本轮审计闭环 P2-04 消除**，见 §6；其余 3 项仍维持暂不处理）。
 2. **已修复并通过并发回归测试：并发请求下偶发 HTTP 500（SQLite 连接跨线程）**
    现象（修复前）：两轮补丁驱动共出现 `8` 次 `500`（`patch-e2e-report.json` `6` 次 + `patch-s02-report.json` `2` 次，均为 `GET /api/cases/{case}/receipts` 与 `GET …/governance/reviews`），后端日志为 `sqlite3.ProgrammingError: SQLite objects created in a thread can only be used in that same thread`。根因：`web/api/deps.py` 的 `get_store` 是生成器依赖，`LayoutStore(settings.db_path)` 在 `run_in_threadpool(cm.__enter__)` 的工作线程创建、端点函数在另一线程使用、`finally: store.close()` 又在第三线程；而 `engine/storage/sqlite_store.py` 第 27 行 `sqlite3.connect(str(self.db_path))` 未传 `check_same_thread=False`（默认 `True`）。影响：治理页同时发起 `/receipts` 与 `/governance/reviews` 时可能瞬时失败，前端在下一次 effect 重跑时自愈。
    修复（1 行）：`engine/storage/sqlite_store.py:27` 改为 `sqlite3.connect(str(self.db_path), check_same_thread=False)`；每请求仍独占一个短生命周期 `LayoutStore`，后台求解线程仍各自打开连接，`journal_mode=WAL` 与 `busy_timeout=5000` 保持不变。
@@ -113,3 +115,41 @@ cd web/ui; npm test -- --run; npm run build
 回归口径说明：`pyproject.toml` 的 `addopts = "-ra -q"` 已含 `-q`，叠加命令行 `-q` 后等效 `-qq`，原始输出只有进度点阵（`107` 个点、`100%`）与 `exit 0`；需汇总行时用默认 `addopts` 运行（`python -m pytest` → `107 passed in 29.05s`）。
 
 端到端驱动脚本为本轮临时产物（主体 `%TEMP%\layout-3b-e2e\drive.mjs`、补丁 `%TEMP%\layout-3b-patch\drive-patch.mjs` 与 `drive-patch-s02.mjs`，均未入库）；如需长期回归，建议后续将其纳入 `scripts/` 并改为 Playwright。
+
+## 6. 第三方审计闭环修复记录（2 项 P1 + 4 项 P2，仅改 `web/ui/`）
+
+- 记录时间：2026-12-25（本地，UTC+8）
+- 审计结论：阶段 0–3 后端内核、27 个 REST 接口、并发稳定性（48/48，0 次 500）与冻结基准全部「通过」；检出 **2 项 P1 + 4 项 P2 前端问题**，本轮一次性清零
+- 范围：仅 `web/ui/`（另加本留档与 `docs/evidence/stage3b-shots/` 证据）；后端、`engine/`、`profiles/`、`cases/`、`docs/pdf/`、`data/raw/`、冻结 `calculation_receipt.schema.json` 与项目 `output/` **零改动**（实测使用隔离 `LAYOUT_WORKSPACES_DIR` / `LAYOUT_DB_PATH` → `%TEMP%\layout-audit`）
+- 浏览器复测：`docs/evidence/stage3b-shots/audit-e2e-report.json`（**8 步全部 `ok=true`**）+ 8 张 `audit-*.png`；驱动脚本 `%TEMP%\layout-audit\drive-audit.mjs`（临时产物，不入库），headless Edge + CDP，`1440×900 @1x`
+
+### 6.1 六项修复与浏览器实测对照
+
+| 编号 | 缺陷 | 修复（文件） | 浏览器 1440×900 实测 | 结论 |
+| :--- | :--- | :--- | :--- | :--- |
+| P1-01 | 采纳候选后画布误标「当前情景为对比基线」 | `pages/OptimizePage.tsx`（`handleAdopt` 在 `await selectScenario()` 后 `await refreshComparison()`）；`components/KpiOverlay.tsx` + `utils/labels.ts` 新增纯函数 `kpiDistanceSub`（判定顺序：previewNote → `baselineScenarioId === scenarioId` → `较基线 ±X%` → `对比结果更新中`，绝不回退基线文案） | 采纳 Top-1（草稿 `s01_baseline-opt-1`）→ 点「在画布查看」→ 画布第 1 张 KPI 副文案立即为 **「较基线 -27.76%」**（同屏其余卡：「直线参考 1,776 m/日」「叉车 3.24 · 手推车 1.20 · 年化成本 98,995 元」「硬约束 0 条 · 预警 0 条 · 断路 0 条」），未出现基线文案 | 通过 |
+| P1-02 | 寻优 / 高峰拥堵默认业务视角裸露技术标识 | `utils/labels.ts` 新增 `businessWarningText` / `warningsSummaryText` / `TECH_WARNING_TOKENS`（15 个审计关键词）；`pages/OptimizePage.tsx`：`job.warnings` 收进 `<details className="tech-fold" open={isEngineering}>` + 中文摘要，候选卡片与产量扫表 / 封路 / 减配 / 拥堵各结果组件按视角分流 `payload.warnings` 与 `assumptions.unapprovedNote` | 寻优：折叠摘要「已自动排除 18 项不满足尺寸、能力或安全净距要求的槽位组合（查看明细）」，**折叠与展开两态**下审计面（`.tech-fold` / `.evidence-list` / `.tri-part`）对 15 个关键词命中 **0**；拥堵业务视角审计面 **0** 且**整页 0**，待确认行「基于未批准假设：尖峰系数 1.25 取自概念性高峰尖峰系数（审批状态：候选未批准），待实测班次到发曲线确认。」、容量口径「按净宽默认参考（当前情景没有高峰仿真视图，按净宽默认参考容量推演）」；切工程视角原文命中 `assumptions.json` / `conceptualPeakFactor` / `authorityStatus` / `views/des_sim.json` / `des_sim.json` / `case.yaml` / `periodWorkHours`，切回业务视角复扫仍为 0；敏感性（产量扫表）业务视角审计面 0、整页 0 | 通过（残留见 §6.3） |
+| P2-01 / P2-02 | 保存按钮、`Ctrl+S` 与异步增删元素状态门控不一致 | 新增 `utils/saveGuard.ts`（`canSaveState`）；`store/useWorkbench.ts` 新增 `mutating`、导出 `canSave(state)`、模块级 `persistLayout`（内部自动保存不再走带守卫的 `save()`），`addStation` / `addFlow` / `deleteRole` / `deleteFlow` / `cloneScenario` 全程 `mutating` try/finally；`App.tsx` 的 `Ctrl+S` 与 `TopBar.tsx` 保存按钮共用同一守卫 | 只读基准 `s01_baseline` 按 `Ctrl+S`：保存按钮 `disabled`、title「基准方案为只读，请先点击“克隆为草稿”后再保存」，`PUT /views/layout_2d` **0 次**、失败请求 0；草稿删除 `role-cnc-01` 并在确认后同步派发 `Ctrl+S`：删除窗口内保存按钮 `disabled`、title「元素增删进行中，请稍候再保存」，工位节点已从画布移除（`roleGone=true`），`PUT /views/layout_2d` **0 次**、失败请求 0；对照：拖动工位 → 「草稿 · 有未保存改动」→ `Ctrl+S` → 恰好 **1 次** PUT、0 失败，状态回到「草稿 · 已保存」 | 通过 |
+| P2-03 | 工程视角仿真视图文件名笔误 `des.json` | `pages/GovernancePage.tsx` 第 31 行改为 `离散事件仿真视图 des_sim.json` | 草稿发起治理审查 → 工程视角出现「仿真视图：views/des_sim.json」，全文 `des.json` 笔误 **0 命中** | 通过 |
+| P2-04 | `favicon.ico` 404 控制台噪声 | `web/ui/index.html` 新增内联 SVG data URI `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,…">`（色值 `%23` 转义，仅位于 `index.html`，不进入 `.ts/.tsx`） | 页面 `link[rel~="icon"]` 生效；全程 favicon 请求 **0 次**、控制台 error **0 条**、失败请求 **0 条** | 通过 |
+
+### 6.2 测试与全量回归（本轮实跑）
+
+| 项 | 命令 | 结果 |
+| :--- | :--- | :--- |
+| 前端单测 | `cd web/ui; npm test -- --run` | **2 files / 30 tests passed**（`stage3.test.ts` 18 例：新增「KPI 基线副文案判定」「业务视角脱敏」「保存前置守卫」3 组；`coords.test.ts` 12 例） |
+| 前端构建 | `npm run build`（`tsc --noEmit && vite build`） | **零错误**，`2352 modules transformed`、`built in 4.46s`；仅既有 chunk `> 500 kB` 提示 |
+| 静态扫描 | 扫描 `web/ui/src/` | `window.alert/confirm/prompt` **0 处**；`.ts/.tsx` 硬编码 `#hex` **0 处**（内联 SVG favicon 仅在 `index.html`） |
+| 后端回归 | `python -m pytest`（默认 `addopts`） | **107 passed in 21.33s**（exit 0） |
+| 后端静态 | `python -m ruff check engine web scripts tests` | **All checks passed!**（exit 0） |
+
+### 6.3 残留观察与待拍板
+
+- **寻优页「候选槽位」配置表仍直出 `slot-*` 编号**（`components/SolverSettingsForm.tsx` 槽位编号列，如 `slot-e-n2`）。该表属审计 6 项范围外的既有工程配置面：槽位编号是净距规则引用的可编辑主键，业务视角若要一并脱敏需单独拍板（会影响规则编辑与回指）。本轮按「仅清零审计 6 项、改动最小」未改动；审计点名的 warnings / 待确认说明在寻优、拥堵、敏感性三页均为 **0 泄漏**，拥堵与敏感性两页为**整页 0 泄漏**。
+- 本轮**未执行 `git commit` / `git push`**（按约定仅在用户明确要求时执行）；当前 `HEAD = a793cdd`，领先 `origin/main` 2 个提交。
+
+### 6.4 本轮改动清单（未提交）
+
+已跟踪文件（9 个，均在 `web/ui/`，合计 `+488 / -60`）：`web/ui/index.html`、`web/ui/src/App.tsx`、`web/ui/src/components/KpiOverlay.tsx`、`web/ui/src/components/TopBar.tsx`、`web/ui/src/pages/GovernancePage.tsx`、`web/ui/src/pages/OptimizePage.tsx`、`web/ui/src/store/useWorkbench.ts`、`web/ui/src/utils/labels.ts`、`web/ui/src/utils/stage3.test.ts`。
+
+新增文件：`web/ui/src/utils/saveGuard.ts`；证据 `docs/evidence/stage3b-shots/audit-01-adopt-canvas-kpi.png`、`audit-02-congestion-business-1..3.png`、`audit-02b-congestion-engineering.png`、`audit-03-sensitivity-business.png`、`audit-04-governance-engineering-des-sim.png`、`audit-05-readonly-ctrl-s.png`、`audit-06-after-delete.png`、`audit-e2e-report.json`。
