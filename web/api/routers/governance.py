@@ -92,6 +92,26 @@ def list_governance_reviews(
     }
 
 
+@reviews_router.get("/{review_id}")
+def get_governance_review(
+    review_id: str,
+    settings: Settings = Depends(get_settings),
+    store: LayoutStore = Depends(get_store),
+) -> dict[str, Any]:
+    """按 ``reviewId`` 读取完整审查回执（四模块条目 + 签认记录），并动态标注过期。
+
+    阶段 3B 签认台在页面刷新后据此继续逐条签认，避免重复发起审查覆盖既有签认。
+    """
+    validate_identifier(review_id, "review_id")
+    row = store.get_governance_review(review_id)
+    if row is None:
+        raise ApiError(404, "GOVERNANCE_REVIEW_NOT_FOUND", f"治理审查不存在：{review_id}")
+
+    locator = resolve_case(settings, row["caseId"])
+    ref = resolve_scenario(locator, row["scenarioId"])
+    return present(row["payload"], _current_hashes(ref))
+
+
 @reviews_router.post("/{review_id}/acknowledge")
 def acknowledge_finding(
     review_id: str,

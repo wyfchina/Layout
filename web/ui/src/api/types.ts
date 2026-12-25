@@ -528,3 +528,411 @@ export interface FlowElementRequest {
   closenessGrade?: 'A' | 'E' | 'I' | 'O' | 'U' | 'X';
   partName?: string;
 }
+
+// ---------------------------------------------------------------------------
+// 阶段 3A / 3B：显式寻优、敏感性压测、高峰拥堵与分权治理（接口 #17–#27）
+// 字段名与 web/api 返回体、engine 输出保持一致，前端只做展示与格式化。
+// ---------------------------------------------------------------------------
+
+export interface CrossingConflict {
+  edgeId: string;
+  conflictType: string;
+  severity: string;
+  mixedModes: string[];
+  totalTrips: number;
+  flowIds: string[];
+  widthM: number;
+  conflictTrips: number;
+  heavyTrips?: number;
+  lightTrips?: number;
+  forwardTrips?: number;
+  reverseTrips?: number;
+}
+
+export interface CrossingSummary {
+  totalConflicts: number;
+  mixedTrafficEdgeCount: number;
+  counterFlowEdgeCount: number;
+  highSeverityCount: number;
+  mixedTrafficTrips: number;
+  counterFlowTrips: number;
+}
+
+export interface SolverOptSaveResponse {
+  caseId: string;
+  scenarioId: string;
+  isReadOnly: boolean;
+  viewDomain: string;
+  inputHashes: InputHashes;
+}
+
+export interface PlacementAssignment {
+  roleId: string;
+  slotId: string;
+  rotationDeg: number;
+  posX: number;
+  posY: number;
+  isRelocated: boolean;
+}
+
+export interface OptimizationObjective {
+  score: number;
+  terms: {
+    tvdActual: number;
+    handlingHours: number;
+    crossings: number;
+    relocationPenalty: number;
+  };
+  weights: Record<string, number>;
+}
+
+export interface CandidateDelta {
+  tvdActualPrPct: number | null;
+  tvdEuclidPrPct: number | null;
+  tvdActualFtPct: number | null;
+  aisleEffectivenessPrDeltaPct: number | null;
+  annualOpexSaving: number | null;
+  annualOpexDeltaPct: number | null;
+  crossingConflictsDelta: number;
+  hardGateViolationsDelta: number;
+  unreachableFlowsDelta: number;
+}
+
+export interface OptimizationCandidate {
+  rank: number;
+  assignment: PlacementAssignment[];
+  layout: Layout2D;
+  metrics: Metrics;
+  kpiCounts: KpiCounts;
+  crossingConflicts: CrossingConflict[];
+  crossingSummary: CrossingSummary;
+  objective: OptimizationObjective;
+  deltaVsBaseline: CandidateDelta;
+  warnings: string[];
+}
+
+export interface OptimizationBaseline {
+  receiptId: string;
+  metrics: Metrics;
+  kpiCounts: KpiCounts;
+  crossingSummary: CrossingSummary;
+}
+
+export interface JobView {
+  jobId: string;
+  caseId: string;
+  scenarioId: string;
+  solverMethod: string;
+  status: string;
+  progress: number;
+  elapsedSec: number;
+  candidates: OptimizationCandidate[];
+  baseline: OptimizationBaseline | null;
+  warnings: string[];
+  solverStats: Record<string, unknown>;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OptimizeSubmitResponse {
+  jobId: string;
+  status: string;
+  caseId: string;
+  scenarioId: string;
+  solverMethod: string;
+}
+
+export interface AdoptCandidateResponse {
+  caseId: string;
+  scenarioId: string;
+  scenarioName: string;
+  scenarioType: string;
+  authorityStatus: string;
+  temporalGroup: string;
+  dataOrigin: string;
+  parentScenarioId: string;
+  jobId: string;
+  rank: number;
+  isReadOnly: boolean;
+  source: string;
+  workspacePath: string;
+  inputHashes: InputHashes;
+  evaluation: EvaluationPayload;
+}
+
+export interface LoadRatioRow {
+  equipmentId: string;
+  displayName: string;
+  transportMode: string;
+  baselineAvailableQty: number;
+  availableQty: number;
+  requiredFleet: number;
+  handlingHours: number;
+  periodWorkHours: number;
+  utilizationPct: number | null;
+  grade: string;
+  gradeLabel: string;
+  shortfallQty: number;
+}
+
+export interface SensitivityTvdBlock {
+  PR: number;
+  FT: number;
+  SU: number;
+  total: number;
+}
+
+export interface VolumeSweepRow {
+  multiplier: number;
+  tvdActual: SensitivityTvdBlock;
+  handlingHoursByEquipment: Record<string, number>;
+  requiredFleetByEquipment: Record<string, number>;
+  loadRatioByEquipment: LoadRatioRow[];
+  annualOpex: number;
+  unreachableFlowCount: number;
+  warnings: string[];
+}
+
+export interface FleetStepChange {
+  multiplier: number;
+  previousMultiplier: number;
+  equipmentId: string;
+  fromQty: number;
+  toQty: number;
+}
+
+export interface VolumeSweepPayload {
+  mode: 'volume_sweep';
+  caseId: string;
+  scenarioId: string;
+  isHypothetical: boolean;
+  materialIds: string[] | null;
+  multipliers: number[];
+  rows: VolumeSweepRow[];
+  fleetStepChanges: FleetStepChange[];
+  warnings: string[];
+}
+
+export interface SensitivitySide {
+  tvdActual: SensitivityTvdBlock;
+  handlingHoursByEquipment: Record<string, number>;
+  annualOpex: number;
+  unreachableFlowCount: number;
+}
+
+export interface NewlyUnreachableFlow {
+  flowId: string;
+  flowCode: string;
+  displayName: string;
+  fromRoleId: string;
+  toRoleId: string;
+  transportMode: string;
+  intensity: number;
+  reasonCode: string | null;
+  detail: string;
+}
+
+export interface ReroutedFlow {
+  flowId: string;
+  flowCode: string;
+  displayName: string;
+  transportMode: string;
+  baselineDistanceM: number;
+  closedDistanceM: number;
+  deltaM: number;
+}
+
+export interface EdgeClosurePayload {
+  mode: 'edge_closure';
+  caseId: string;
+  scenarioId: string;
+  isHypothetical: boolean;
+  closedEdgeIds: string[];
+  missingEdgeIds: string[];
+  baseline: SensitivitySide;
+  closed: SensitivitySide;
+  tvdActualDelta: SensitivityTvdBlock;
+  tvdActualIncreasePct: number | null;
+  newlyUnreachableFlows: NewlyUnreachableFlow[];
+  reroutedFlows: ReroutedFlow[];
+  handlingHoursDeltaByEquipment: Record<string, number>;
+  warnings: string[];
+}
+
+export interface FleetReductionPayload {
+  mode: 'fleet_reduction';
+  caseId: string;
+  scenarioId: string;
+  isHypothetical: boolean;
+  fleetDelta: Array<{
+    equipmentId: string;
+    deltaQty: number;
+    baselineQty: number;
+    adjustedQty: number;
+  }>;
+  rows: LoadRatioRow[];
+  warnings: string[];
+}
+
+export type SensitivityPayload = VolumeSweepPayload | EdgeClosurePayload | FleetReductionPayload;
+
+export interface EdgeCongestionRow {
+  edgeId: string;
+  widthM: number;
+  periodTrips: number;
+  peakTripsPerHr: number;
+  capacityTripsPerHr: number;
+  capacitySource: string;
+  rhoPeak: number;
+  grade: string;
+  gradeLabel: string;
+  conflictTypes: string[];
+}
+
+export interface CongestionAssumptions {
+  periodWorkHours: number;
+  peakFactor: number;
+  peakFactorSource: string;
+  isUnapprovedAssumption: boolean;
+  unapprovedNote: string | null;
+  capacitySource: string;
+  shiftCalendar: Record<string, unknown> | null;
+}
+
+export interface EquipmentReliabilityRow {
+  equipmentId: string;
+  displayName: string;
+  mtbfSec: number;
+  mttrSec: number;
+  availability: number;
+  baselineAvailableQty: number;
+  effectiveAvailableQty: number;
+  requiredFleet: number;
+  handlingHours: number;
+  effectiveUtilizationPct: number | null;
+  grade: string;
+  gradeLabel: string;
+}
+
+export interface CongestionPayload {
+  caseId: string;
+  scenarioId: string;
+  isHypothetical: boolean;
+  hasDesSim: boolean;
+  assumptions: CongestionAssumptions;
+  edgeCongestion: EdgeCongestionRow[];
+  summary: {
+    maxRhoPeak: number;
+    redCount: number;
+    amberCount: number;
+    greenCount: number;
+    bottleneckEdgeIds: string[];
+    approachingEdgeIds: string[];
+  };
+  crossingConflicts: CrossingConflict[];
+  crossingSummary: CrossingSummary;
+  equipmentReliability: EquipmentReliabilityRow[];
+  warnings: string[];
+}
+
+export interface GovernanceEvidenceItem {
+  label: string;
+  value: number | string;
+  unit: string;
+}
+
+export interface GovernanceAcknowledgment {
+  findingId: string;
+  action: string;
+  actionLabel: string;
+  rationale: string;
+  signerName: string;
+  acknowledgedAt: string;
+}
+
+export interface GovernanceFinding {
+  findingId: string;
+  module: string;
+  isMandatory: boolean;
+  ruleCode?: string | null;
+  severity?: string;
+  category?: string;
+  cardId?: string;
+  reference?: string;
+  applicability?: string;
+  title: string;
+  businessExplanation: BusinessExplanation;
+  evidence: GovernanceEvidenceItem[];
+  acknowledgment: GovernanceAcknowledgment | null;
+}
+
+export interface GovernanceModuleResult {
+  module: string;
+  isMandatory: boolean;
+  findings: GovernanceFinding[];
+  llmSupplement?: string;
+}
+
+export interface GovernanceBoundHashes {
+  anchorSha256: string | null;
+  assumptionsSha256: string | null;
+  layout2dViewSha256: string | null;
+}
+
+export interface GovernanceReview {
+  reviewId: string;
+  caseId: string;
+  scenarioId: string;
+  scenarioName: string;
+  receiptId: string;
+  createdAt: string;
+  updatedAt: string;
+  reviewMode: string;
+  gateStatus: string;
+  isStale: boolean;
+  boundHashes: GovernanceBoundHashes;
+  modules: Record<string, GovernanceModuleResult>;
+  mandatoryFindingIds: string[];
+  acknowledgments: Record<string, GovernanceAcknowledgment>;
+  llm: {
+    mode: string;
+    used: boolean;
+    fallbackReason: string | null;
+    modules?: Record<string, { used: boolean; fallbackReason: string | null }>;
+  };
+  summary: {
+    tvdActualPr: number;
+    annualOpex: number;
+    hardGateViolations: number;
+    warningViolations: number;
+    unreachableFlows: number;
+    crossingConflicts: number;
+  };
+}
+
+export interface GovernanceReviewSummary {
+  reviewId: string;
+  caseId: string;
+  scenarioId: string;
+  receiptId: string;
+  createdAt: string;
+  updatedAt: string;
+  reviewMode: string;
+  gateStatus: string;
+  isStale: boolean;
+  boundHashes: GovernanceBoundHashes;
+  mandatoryCount: number;
+  acknowledgedCount: number;
+  pendingFindingIds: string[];
+  moduleFindingCounts: Record<string, number>;
+  llm: { mode: string; used: boolean; fallbackReason: string | null };
+}
+
+export interface GovernanceReviewList {
+  caseId: string;
+  scenarioId: string;
+  currentHashes: GovernanceBoundHashes;
+  reviews: GovernanceReviewSummary[];
+}
+

@@ -1,26 +1,112 @@
-import { useEffect, useState } from 'react';
+import * as Tabs from '@radix-ui/react-tabs';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { api, ApiError } from '../api/client';
-import type { SolverOptView } from '../api/types';
+import type {
+  AdoptCandidateResponse,
+  CaseDetail,
+  CongestionPayload,
+  EdgeClosurePayload,
+  FleetReductionPayload,
+  JobView,
+  OptimizationCandidate,
+  SensitivityPayload,
+  SolverOptView,
+  VolumeSweepPayload,
+} from '../api/types';
+import { AdoptCandidateDialog } from '../components/AdoptCandidateDialog';
+import { SolverSettingsForm } from '../components/SolverSettingsForm';
 import { findRole, useWorkbench } from '../store/useWorkbench';
-import { capabilityLabel, fmt, objectiveWeightLabel, solverMethodLabel } from '../utils/labels';
+import {
+  barPercent,
+  capacitySourceLabel,
+  conflictTypeLabel,
+  fmt,
+  fmtSignedPct,
+  gradeTone,
+  jobStatusLabel,
+  modeLabel,
+  parseMultipliers,
+  peakFactorSourceLabel,
+  reasonLabel,
+} from '../utils/labels';
 import { PageShell } from './PageShell';
 
 /** 当前情景没有求解视图时的回退情景（基准算例中仅该情景带 solver_opt.json） */
 const FALLBACK_SCENARIO_ID = 's02_improved';
+const DEFAULT_MULTIPLIERS = '0.8, 1.0, 1.2, 1.5';
+const POLL_INTERVAL_MS = 700;
+const TERMINAL_STATUS = ['completed', 'failed', 'cancelled'];
+
+function errorText(error: unknown): string {
+  if (error instanceof ApiError) return error.message;
+  return error instanceof Error ? error.message : String(error);
+}
+
+function equipmentName(caseDetail: CaseDetail | null, id: string): string {
+  return caseDetail?.anchors.handlingEquipmentProfiles.find((item) => item.id === id)?.displayName ?? id;
+}
 
 export function OptimizePage() {
   const caseId = useWorkbench((s) => s.caseId);
   const caseDetail = useWorkbench((s) => s.caseDetail);
   const scenario = useWorkbench((s) => s.scenario);
+  const scenarioId = useWorkbench((s) => s.scenarioId);
+  const layout = useWorkbench((s) => s.layout);
   const viewMode = useWorkbench((s) => s.viewMode);
-
-  const [fallbackView, setFallbackView] = useState<SolverOptView | null>(null);
-  const [fallbackScenarioId, setFallbackScenarioId] = useState<string | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const select = useWorkbench((s) => s.select);
+  const setNav = useWorkbench((s) => s.setNav);
+  const requestFit = useWorkbench((s) => s.requestFit);
+  const pushToast = useWorkbench((s) => s.pushToast);
+  const refreshCase = useWorkbench((s) => s.refreshCase);
+  const refreshScenarioViews = useWorkbench((s) => s.refreshScenarioViews);
+  const selectScenario = useWorkbench((s) => s.selectScenario);
+  const setCloneOpen = useWorkbench((s) => s.setCloneOpen);
 
   const isEngineering = viewMode === 'engineering';
   const currentView = (scenario?.views?.solver_opt ?? null) as SolverOptView | null;
+  const isReadOnly = scenario?.isReadOnly ?? true;
+
+  const [tab, setTab] = useState('optimize');
+
+  // ---- 求解视图（当前情景优先，缺失时回退到带 solver_opt 的情景，仅作只读预览 / 本次运行约束） ----
+  const [fallbackView, setFallbackView] = useState<SolverOptView | null>(null);
+  const [fallbackScenarioId, setFallbackScenarioId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [useOverride, setUseOverride] = useState(true);
+  const [saveBusy, setSaveBusy] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  // ---- 寻优任务 ----
+  const [job, setJob] = useState<JobView | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [jobError, setJobError] = useState<string | null>(null);
+  const [adoptOpen, setAdoptOpen] = useState(false);
+  const [adoptRank, setAdoptRank] = useState<number | null>(null);
+  const [adoptBusy, setAdoptBusy] = useState(false);
+  const [adoptError, setAdoptError] = useState<string | null>(null);
+  const [adopted, setAdopted] = useState<AdoptCandidateResponse | null>(null);
+
+  // ---- 敏感性压测 ----
+  const [sensMode, setSensMode] = useState<'volume_sweep' | 'edge_closure' | 'fleet_reduction'>(
+    'volume_sweep',
+  );
+  const [multiplierText, setMultiplierText] = useState(DEFAULT_MULTIPLIERS);
+  const [closedEdgeIds, setClosedEdgeIds] = useState<string[]>([]);
+  const [fleetEquipmentId, setFleetEquipmentId] = useState('');
+  const [fleetDeltaQty, setFleetDeltaQty] = useState(-1);
+  const [sensResult, setSensResult] = useState<SensitivityPayload | null>(null);
+  const [sensBusy, setSensBusy] = useState(false);
+  const [sensError, setSensError] = useState<string | null>(null);
+
+  // ---- 高峰拥堵 ----
+  const [congResult, setCongResult] = useState<CongestionPayload | null>(null);
+  const [congBusy, setCongBusy] = useState(false);
+  const [congError, setCongError] = useState<string | null>(null);
+  const [peakOverrideText, setPeakOverrideText] = useState('');
+
+  /** 采纳候选后会自动切到新草稿：跳过那次情景切换的结果清空，保留候选与采纳回执 */
+  const skipResetRef = useRef<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -50,151 +136,1228 @@ export function OptimizePage() {
     };
   }, [caseId, currentView]);
 
+  // 切换情景即清空上一情景的推演结果，避免跨情景误读
+  useEffect(() => {
+    if (skipResetRef.current && skipResetRef.current === scenarioId) {
+      skipResetRef.current = null;
+      return;
+    }
+    setJob(null);
+    setJobError(null);
+    setAdopted(null);
+    setAdoptOpen(false);
+    setSensResult(null);
+    setSensError(null);
+    setCongResult(null);
+    setCongError(null);
+    setClosedEdgeIds([]);
+    setSaveError(null);
+  }, [scenarioId]);
+
+  useEffect(() => {
+    if (fleetEquipmentId) return;
+    const first = caseDetail?.anchors.handlingEquipmentProfiles[0];
+    if (first) setFleetEquipmentId(first.id);
+  }, [caseDetail, fleetEquipmentId]);
+
+  // 任务轮询：排队 / 运行中每 700ms 取一次状态，完成后停止
+  useEffect(() => {
+    const jobId = job?.jobId;
+    if (!jobId || !job || TERMINAL_STATUS.includes(job.status)) return;
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      api
+        .getJob(jobId)
+        .then((next) => {
+          if (!cancelled) setJob(next);
+        })
+        .catch((error: unknown) => {
+          if (cancelled) return;
+          setJobError(errorText(error));
+          window.clearInterval(timer);
+        });
+    }, POLL_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [job?.jobId, job?.status]);
+
   const view = currentView ?? fallbackView;
-  const sourceName = currentView
-    ? (scenario?.scenarioMeta.scenarioName ?? '当前情景')
-    : (caseDetail?.scenarios.find((item) => item.scenarioId === fallbackScenarioId)?.scenarioName ??
-      fallbackScenarioId);
+  const fallbackName =
+    caseDetail?.scenarios.find((item) => item.scenarioId === fallbackScenarioId)?.scenarioName ??
+    fallbackScenarioId ??
+    FALLBACK_SCENARIO_ID;
+  const sourceLabel = currentView
+    ? `来源：当前情景「${scenario?.scenarioMeta.scenarioName ?? scenarioId}」`
+    : `当前情景没有求解视图，以下内容取自「${fallbackName}」（只读预览）`;
+
+  const isRunning = Boolean(job && !TERMINAL_STATUS.includes(job.status));
+  const canRun = Boolean(caseId && scenarioId && (currentView || (fallbackView && useOverride)));
+
+  const existingScenarioIds = useMemo(
+    () => (caseDetail?.scenarios ?? []).map((item) => item.scenarioId),
+    [caseDetail],
+  );
+
+  const handleSaveView = async (next: SolverOptView) => {
+    if (!caseId || !scenarioId) return;
+    setSaveBusy(true);
+    setSaveError(null);
+    try {
+      await api.saveSolverOpt(caseId, scenarioId, next);
+      await refreshScenarioViews();
+      pushToast('已保存求解设置（仅写入当前草稿）', 'ok');
+    } catch (error) {
+      setSaveError(errorText(error));
+    } finally {
+      setSaveBusy(false);
+    }
+  };
+
+  const handleSubmitOptimize = async () => {
+    if (!caseId || !scenarioId) return;
+    setSubmitting(true);
+    setJobError(null);
+    setAdopted(null);
+    try {
+      const payload = currentView
+        ? {}
+        : { solverOptOverride: (fallbackView ?? undefined) as SolverOptView | undefined };
+      const created = await api.submitOptimize(caseId, scenarioId, payload);
+      setJob({
+        jobId: created.jobId,
+        caseId: created.caseId,
+        scenarioId: created.scenarioId,
+        solverMethod: created.solverMethod,
+        status: created.status,
+        progress: 0,
+        elapsedSec: 0,
+        candidates: [],
+        baseline: null,
+        warnings: [],
+        solverStats: {},
+        error: null,
+        createdAt: '',
+        updatedAt: '',
+      });
+    } catch (error) {
+      setJobError(errorText(error));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCancelJob = async () => {
+    if (!job) return;
+    setJobError(null);
+    try {
+      setJob(await api.cancelJob(job.jobId));
+    } catch (error) {
+      setJobError(errorText(error));
+    }
+  };
+
+  const handleAdopt = async (payload: {
+    newScenarioId: string;
+    scenarioName: string;
+    description?: string;
+  }) => {
+    if (!job || adoptRank === null) return;
+    setAdoptBusy(true);
+    setAdoptError(null);
+    try {
+      const created = await api.adoptCandidate(job.jobId, adoptRank, payload);
+      await refreshCase();
+      skipResetRef.current = created.scenarioId;
+      await selectScenario(created.scenarioId);
+      setAdopted(created);
+      setAdoptOpen(false);
+      pushToast(`已采纳候选 ${created.rank} 为未批准草稿「${created.scenarioName}」`, 'ok');
+    } catch (error) {
+      setAdoptError(errorText(error));
+    } finally {
+      setAdoptBusy(false);
+    }
+  };
+
+  const handleRunSensitivity = async () => {
+    if (!caseId || !scenarioId) return;
+    setSensBusy(true);
+    setSensError(null);
+    try {
+      if (sensMode === 'volume_sweep') {
+        const parsed = parseMultipliers(multiplierText);
+        if (parsed.error) {
+          setSensError(parsed.error);
+          return;
+        }
+        setSensResult(await api.runSensitivity(caseId, scenarioId, { mode: 'volume_sweep', multipliers: parsed.values }));
+      } else if (sensMode === 'edge_closure') {
+        if (closedEdgeIds.length === 0) {
+          setSensError('请至少勾选一条要封闭的通道段。');
+          return;
+        }
+        setSensResult(
+          await api.runSensitivity(caseId, scenarioId, { mode: 'edge_closure', closedEdgeIds }),
+        );
+      } else {
+        if (!fleetEquipmentId) {
+          setSensError('请选择要减配的设备。');
+          return;
+        }
+        if (!Number.isInteger(fleetDeltaQty) || fleetDeltaQty >= 0) {
+          setSensError('减配数量须为负整数（例如 -1）。');
+          return;
+        }
+        setSensResult(
+          await api.runSensitivity(caseId, scenarioId, {
+            mode: 'fleet_reduction',
+            fleetDelta: [{ equipmentId: fleetEquipmentId, deltaQty: fleetDeltaQty }],
+          }),
+        );
+      }
+    } catch (error) {
+      setSensError(errorText(error));
+    } finally {
+      setSensBusy(false);
+    }
+  };
+
+  const handleRunCongestion = async (withOverride: boolean) => {
+    if (!caseId || !scenarioId) return;
+    setCongBusy(true);
+    setCongError(null);
+    try {
+      const payload: { peakFactorOverride?: number } = {};
+      if (withOverride) {
+        const parsed = Number(peakOverrideText);
+        if (!Number.isFinite(parsed) || parsed <= 0) {
+          setCongError('覆盖尖峰系数须为大于 0 的数字。');
+          return;
+        }
+        payload.peakFactorOverride = parsed;
+      }
+      setCongResult(await api.runCongestion(caseId, scenarioId, payload));
+    } catch (error) {
+      setCongError(errorText(error));
+    } finally {
+      setCongBusy(false);
+    }
+  };
+
+  const locateEdge = (edgeId: string) => {
+    select({ type: 'edge', id: edgeId });
+    requestFit();
+    setNav('canvas');
+  };
 
   return (
     <PageShell
-      title="自动排布预览"
-      lead="只读预览求解视图：可移动工位、候选槽位、允许旋转角、目标权重与求解限时"
+      title="自动排布寻优"
+      lead="显式寻优（QAP / CP-SAT）、敏感性压测与高峰拥堵推演；推演均不修改当前情景"
     >
-      <div className="rule-card warning">
-        <div className="rule-card-head">
-          <span>阶段 3 接入求解器后启用执行</span>
-          <span className="mini-pill pill-warn">当前仅预览</span>
-        </div>
-        <div className="tri-part">
-          <div className="k">说明</div>
-          <div className="v">
-            本页只读展示情景的求解视图；自动排布执行需在阶段 3 接入显式求解器（QAP / CP-SAT）后开放。
-          </div>
-        </div>
-      </div>
+      <Tabs.Root value={tab} onValueChange={setTab}>
+        <Tabs.List className="page-tabs" aria-label="寻优与推演页签">
+          <Tabs.Trigger className="page-tab" value="optimize">
+            自动排布寻优
+          </Tabs.Trigger>
+          <Tabs.Trigger className="page-tab" value="sensitivity">
+            敏感性压测
+          </Tabs.Trigger>
+          <Tabs.Trigger className="page-tab" value="congestion">
+            高峰拥堵与交叉冲突
+          </Tabs.Trigger>
+        </Tabs.List>
 
-      {loadError ? <p className="page-note">{loadError}</p> : null}
+        {/* ============================ 页签 1：自动排布寻优 ============================ */}
+        <Tabs.Content className="tab-body" value="optimize">
+          {loadError ? <p className="page-note">{loadError}</p> : null}
 
-      {!view ? (
-        <div className="panel-card">
-          <p className="panel-lead">当前案例没有可预览的求解视图。</p>
-        </div>
-      ) : (
-        <>
-          <div className="panel-card">
-            <h3>求解设置</h3>
-            <p className="panel-lead">
-              {currentView
-                ? `来源：当前情景「${sourceName}」`
-                : `当前情景没有求解视图，以下内容取自「${sourceName}」`}
-            </p>
-            <div className="stat-mini-grid">
-              <div className="stat-mini">
-                <div className="l">求解方法</div>
-                <div className="v" style={{ fontSize: 13 }}>
-                  {solverMethodLabel(view.solverMethod)}
-                </div>
-              </div>
-              <div className="stat-mini">
-                <div className="l">求解限时</div>
-                <div className="v num">{`${fmt(view.timeLimitSec, 0)} 秒`}</div>
-              </div>
-              <div className="stat-mini">
-                <div className="l">输出方案数</div>
-                <div className="v num">{`${fmt(view.topN, 0)} 个`}</div>
-              </div>
-              <div className="stat-mini">
-                <div className="l">允许旋转角</div>
-                <div className="v num">
-                  {view.allowedRotationsDeg.map((deg) => `${deg}°`).join(' / ') || '—'}
-                </div>
-              </div>
+          {!view ? (
+            <div className="panel-card">
+              <p className="panel-lead">当前案例没有可用的求解视图，无法执行自动排布。</p>
             </div>
-            {isEngineering ? (
-              <div className="code-block">{`solverMethod: ${view.solverMethod}`}</div>
+          ) : (
+            <>
+              {currentView || !fallbackView ? null : (
+                <div className="rule-card warning">
+                  <div className="rule-card-head">
+                    <span>当前情景没有求解视图</span>
+                    <span className="mini-pill pill-warn">只读预览</span>
+                  </div>
+                  <div className="tri-part">
+                    <div className="k">说明</div>
+                    <div className="v">
+                      下方求解设置取自「{fallbackName}」。勾选后可用它作为本次寻优约束（仅本次运行有效，不写入当前情景，也不修改基准）；如需长期使用，请复制到当前草稿后编辑保存。
+                    </div>
+                  </div>
+                  <label className="rot-check" style={{ marginTop: 8 }}>
+                    <input
+                      type="checkbox"
+                      checked={useOverride}
+                      onChange={(event) => setUseOverride(event.target.checked)}
+                    />
+                    使用「{fallbackName}」的求解视图作为本次寻优约束
+                  </label>
+                  {isReadOnly ? null : (
+                    <div className="finding-foot">
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={saveBusy}
+                        onClick={() => void handleSaveView(fallbackView)}
+                      >
+                        {saveBusy ? '复制中…' : '复制到当前草稿并编辑'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <SolverSettingsForm
+                view={view}
+                sourceLabel={sourceLabel}
+                isReadOnly={isReadOnly || !currentView}
+                busy={saveBusy}
+                error={saveError}
+                onSave={(next) => void handleSaveView(next)}
+                onCloneRequest={() => setCloneOpen(true)}
+              />
+
+              <div className="panel-card">
+                <h3>自动排布执行</h3>
+                <p className="panel-lead">
+                  提交后异步求解，不阻塞也不修改当前情景；每个候选都经阶段 1 权威复核（含硬约束与不可达检查）。
+                </p>
+                <div className="inline-form">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={!canRun || submitting || isRunning}
+                    onClick={() => void handleSubmitOptimize()}
+                  >
+                    {submitting ? '提交中…' : isRunning ? '求解中…' : '开始自动排布'}
+                  </button>
+                  {isRunning ? (
+                    <button type="button" className="btn btn-ghost" onClick={() => void handleCancelJob()}>
+                      取消
+                    </button>
+                  ) : null}
+                  {job ? (
+                    <span className="mini-pill pill-muted">
+                      {jobStatusLabel(job.status)} · 已用 {fmt(job.elapsedSec, 2)} 秒
+                    </span>
+                  ) : null}
+                </div>
+
+                {job && !TERMINAL_STATUS.includes(job.status) ? (
+                  <div className="progress-line">
+                    <div className="bar-track">
+                      <div className="bar-fill" style={{ width: `${barPercent(job.progress, 1)}%` }} />
+                    </div>
+                    <span className="num page-note">{`${fmt(job.progress * 100, 0)}%`}</span>
+                  </div>
+                ) : null}
+
+                {jobError ? (
+                  <div style={{ marginTop: 8, color: 'var(--color-bad)', fontSize: 12 }}>{jobError}</div>
+                ) : null}
+                {job?.status === 'failed' ? (
+                  <div className="rule-card" style={{ marginTop: 8 }}>
+                    <div className="rule-card-head">
+                      <span>未找到可行解</span>
+                      <span className="mini-pill pill-bad">失败</span>
+                    </div>
+                    <div className="tri-part">
+                      <div className="k">原因</div>
+                      <div className="v">{job.error ?? '求解器未返回可行方案。'}</div>
+                    </div>
+                  </div>
+                ) : null}
+
+                {job?.status === 'completed' ? (
+                  <>
+                    {job.warnings.length > 0 ? (
+                      <ul className="evidence-list">
+                        {job.warnings.map((item, index) => (
+                          <li key={index}>{item}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {job.baseline ? (
+                      <div className="stat-mini-grid" style={{ marginTop: 8 }}>
+                        <div className="stat-mini">
+                          <div className="l">起点 · 主力工艺总距</div>
+                          <div className="v num">{`${fmt(job.baseline.metrics.tvdActualPr, 2)} m`}</div>
+                        </div>
+                        <div className="stat-mini">
+                          <div className="l">起点 · 年化运行成本</div>
+                          <div className="v num">{`${fmt(job.baseline.metrics.annualOpex, 0)} 元`}</div>
+                        </div>
+                        <div className="stat-mini">
+                          <div className="l">起点 · 硬约束违约</div>
+                          <div className="v num">{job.baseline.kpiCounts.hardGateViolations}</div>
+                        </div>
+                        <div className="stat-mini">
+                          <div className="l">起点 · 混行/逆流冲突</div>
+                          <div className="v num">{job.baseline.crossingSummary.totalConflicts}</div>
+                        </div>
+                      </div>
+                    ) : null}
+                    {job.candidates.length === 0 ? (
+                      <p className="page-note">本次求解没有返回候选方案。</p>
+                    ) : (
+                      <div className="candidate-grid" style={{ marginTop: 10 }}>
+                        {job.candidates.map((candidate) => (
+                          <CandidateCard
+                            key={candidate.rank}
+                            candidate={candidate}
+                            caseDetail={caseDetail}
+                            isEngineering={isEngineering}
+                            disabled={adoptBusy}
+                            onAdopt={() => {
+                              setAdoptRank(candidate.rank);
+                              setAdoptError(null);
+                              setAdoptOpen(true);
+                            }}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </>
+                ) : null}
+
+                {adopted ? (
+                  <div className="rule-card ok" style={{ marginTop: 10 }}>
+                    <div className="rule-card-head">
+                      <span>已采纳为未批准草稿</span>
+                      <span className="mini-pill pill-ok">候选未批准 · 推演建议</span>
+                    </div>
+                    <div className="tri-part">
+                      <div className="k">草稿</div>
+                      <div className="v">
+                        「{adopted.scenarioName}」（来源情景 {adopted.parentScenarioId}，任务 {adopted.jobId}）
+                      </div>
+                    </div>
+                    <div className="finding-foot">
+                      <button type="button" className="btn btn-sm" onClick={() => setNav('canvas')}>
+                        在画布查看
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            </>
+          )}
+        </Tabs.Content>
+
+        {/* ============================ 页签 2：敏感性压测 ============================ */}
+        <Tabs.Content className="tab-body" value="sensitivity">
+          <div className="panel-card">
+            <h3>敏感性压测</h3>
+            <p className="panel-lead">
+              无副作用推演：不写盘、不写库、不改动当前情景；结论用于评审时说明方案对产量、通道与设备变化的敏感度。
+            </p>
+            <div className="chip-row">
+              <button
+                type="button"
+                className={`chip${sensMode === 'volume_sweep' ? ' active' : ''}`}
+                onClick={() => setSensMode('volume_sweep')}
+              >
+                产量扫表
+              </button>
+              <button
+                type="button"
+                className={`chip${sensMode === 'edge_closure' ? ' active' : ''}`}
+                onClick={() => setSensMode('edge_closure')}
+              >
+                主干道封路
+              </button>
+              <button
+                type="button"
+                className={`chip${sensMode === 'fleet_reduction' ? ' active' : ''}`}
+                onClick={() => setSensMode('fleet_reduction')}
+              >
+                设备减配
+              </button>
+            </div>
+
+            {sensMode === 'volume_sweep' ? (
+              <div className="inline-form">
+                <div className="field">
+                  <label htmlFor="sens-multipliers">产量倍率（逗号分隔）</label>
+                  <input
+                    id="sens-multipliers"
+                    type="text"
+                    className="cell-input wide"
+                    style={{ width: 220, textAlign: 'left' }}
+                    value={multiplierText}
+                    onChange={(event) => setMultiplierText(event.target.value)}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={sensBusy}
+                  onClick={() => void handleRunSensitivity()}
+                >
+                  {sensBusy ? '推演中…' : '运行产量扫表'}
+                </button>
+              </div>
+            ) : null}
+
+            {sensMode === 'edge_closure' ? (
+              <>
+                <p className="page-note">勾选要封闭的通道段（封路后不可达或绕行的流线会在结论中标出）：</p>
+                <div className="chip-row">
+                  {(layout?.aisleGraph.edges ?? []).map((edge) => {
+                    const active = closedEdgeIds.includes(edge.edgeId);
+                    return (
+                      <button
+                        key={edge.edgeId}
+                        type="button"
+                        className={`chip${active ? ' active' : ''}`}
+                        onClick={() =>
+                          setClosedEdgeIds((prev) =>
+                            prev.includes(edge.edgeId)
+                              ? prev.filter((item) => item !== edge.edgeId)
+                              : [...prev, edge.edgeId],
+                          )
+                        }
+                      >
+                        {edge.label ?? edge.edgeId}
+                        {isEngineering ? `（${edge.edgeId}）` : ''}
+                        {` · 净宽 ${fmt(edge.widthM, 1)} m`}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="inline-form">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={sensBusy}
+                    onClick={() => void handleRunSensitivity()}
+                  >
+                    {sensBusy ? '推演中…' : '运行封路推演'}
+                  </button>
+                  <button type="button" className="btn btn-ghost" onClick={() => setClosedEdgeIds([])}>
+                    清空勾选
+                  </button>
+                </div>
+              </>
+            ) : null}
+
+            {sensMode === 'fleet_reduction' ? (
+              <div className="inline-form">
+                <div className="field">
+                  <label htmlFor="sens-equipment">减配设备</label>
+                  <select
+                    id="sens-equipment"
+                    value={fleetEquipmentId}
+                    onChange={(event) => setFleetEquipmentId(event.target.value)}
+                  >
+                    {(caseDetail?.anchors.handlingEquipmentProfiles ?? []).map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.displayName}（{modeLabel(item.transportMode)}）
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="sens-delta">台数变化（负数）</label>
+                  <input
+                    id="sens-delta"
+                    type="number"
+                    step={1}
+                    max={-1}
+                    value={fleetDeltaQty}
+                    onChange={(event) => setFleetDeltaQty(Math.round(Number(event.target.value) || 0))}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={sensBusy}
+                  onClick={() => void handleRunSensitivity()}
+                >
+                  {sensBusy ? '推演中…' : '运行减配演练'}
+                </button>
+              </div>
+            ) : null}
+
+            {sensError ? (
+              <div style={{ marginTop: 8, color: 'var(--color-bad)', fontSize: 12 }}>{sensError}</div>
             ) : null}
           </div>
 
+          {sensResult?.mode === 'volume_sweep' ? (
+            <VolumeSweepResult
+              payload={sensResult}
+              caseDetail={caseDetail}
+              isEngineering={isEngineering}
+            />
+          ) : null}
+          {sensResult?.mode === 'edge_closure' ? (
+            <EdgeClosureResult payload={sensResult} caseDetail={caseDetail} />
+          ) : null}
+          {sensResult?.mode === 'fleet_reduction' ? (
+            <FleetReductionResult payload={sensResult} caseDetail={caseDetail} />
+          ) : null}
+        </Tabs.Content>
+
+        {/* ============================ 页签 3：高峰拥堵与交叉冲突 ============================ */}
+        <Tabs.Content className="tab-body" value="congestion">
           <div className="panel-card">
-            <h3>可移动工位</h3>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>工位</th>
-                  <th className="r">搬迁惩罚</th>
-                  {isEngineering ? <th>工位编号</th> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {view.movableRoles.map((item) => (
-                  <tr key={item.targetRef.id}>
-                    <td>{findRole(caseDetail, item.targetRef.id)?.displayName ?? item.targetRef.id}</td>
-                    <td className="r num">{fmt(item.relocationPenalty, 2)}</td>
-                    {isEngineering ? <td className="mono">{item.targetRef.id}</td> : null}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <h3>高峰拥堵与交叉冲突</h3>
+            <p className="panel-lead">
+              无副作用推演：按周期车次 × 高峰尖峰系数折算各段通道的高峰饱和度，并列出混行与逆流冲突；点击表格行可跳回画布定位该通道段。
+            </p>
+            <div className="inline-form">
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={congBusy}
+                onClick={() => void handleRunCongestion(false)}
+              >
+                {congBusy ? '推演中…' : '运行高峰拥堵推演'}
+              </button>
+              <div className="field">
+                <label htmlFor="cong-peak">覆盖尖峰系数（可选）</label>
+                <input
+                  id="cong-peak"
+                  type="number"
+                  step={0.05}
+                  min={0.1}
+                  placeholder="例如 2.0"
+                  value={peakOverrideText}
+                  onChange={(event) => setPeakOverrideText(event.target.value)}
+                />
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={congBusy}
+                onClick={() => void handleRunCongestion(true)}
+              >
+                按覆盖系数重算
+              </button>
+            </div>
+            {congError ? (
+              <div style={{ marginTop: 8, color: 'var(--color-bad)', fontSize: 12 }}>{congError}</div>
+            ) : null}
           </div>
 
-          <div className="panel-card">
-            <h3>候选槽位</h3>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>槽位</th>
-                  <th className="r">中心 X m</th>
-                  <th className="r">中心 Y m</th>
-                  <th className="r">最大宽 m</th>
-                  <th className="r">最大长 m</th>
-                  <th>允许能力</th>
-                </tr>
-              </thead>
-              <tbody>
-                {view.candidateSlots.map((slot, index) => (
-                  <tr key={slot.slotId}>
-                    <td>
-                      {isEngineering ? (
-                        <span className="mono">{slot.slotId}</span>
-                      ) : (
-                        `候选槽位 ${index + 1}`
-                      )}
-                    </td>
-                    <td className="r num">{fmt(slot.x, 2)}</td>
-                    <td className="r num">{fmt(slot.y, 2)}</td>
-                    <td className="r num">{fmt(slot.maxWidthM, 2)}</td>
-                    <td className="r num">{fmt(slot.maxLengthM, 2)}</td>
-                    <td>{slot.allowedCapabilities.map(capabilityLabel).join('、') || '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {congResult ? (
+            <CongestionResult
+              payload={congResult}
+              isEngineering={isEngineering}
+              onLocateEdge={locateEdge}
+            />
+          ) : null}
+        </Tabs.Content>
+      </Tabs.Root>
 
-          <div className="panel-card">
-            <h3>目标权重</h3>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>目标项</th>
-                  <th className="r">权重</th>
-                  {isEngineering ? <th>权重键名</th> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {Object.entries(view.objectiveWeights).map(([key, weight]) => (
-                  <tr key={key}>
-                    <td>{objectiveWeightLabel(key)}</td>
-                    <td className="r num">{fmt(weight, 2)}</td>
-                    {isEngineering ? <td className="mono">{key}</td> : null}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
+      <AdoptCandidateDialog
+        open={adoptOpen}
+        onOpenChange={setAdoptOpen}
+        rank={adoptRank}
+        baseScenarioId={scenarioId ?? 'draft'}
+        baseScenarioName={scenario?.scenarioMeta.scenarioName ?? '当前情景'}
+        existingIds={existingScenarioIds}
+        busy={adoptBusy}
+        error={adoptError}
+        onSubmit={(payload) => void handleAdopt(payload)}
+      />
     </PageShell>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 候选卡片
+// ---------------------------------------------------------------------------
+
+function CandidateCard({
+  candidate,
+  caseDetail,
+  isEngineering,
+  disabled,
+  onAdopt,
+}: {
+  candidate: OptimizationCandidate;
+  caseDetail: CaseDetail | null;
+  isEngineering: boolean;
+  disabled: boolean;
+  onAdopt: () => void;
+}) {
+  const moved = candidate.assignment.filter((item) => item.isRelocated);
+  const cleared =
+    candidate.kpiCounts.hardGateViolations === 0 && candidate.kpiCounts.unreachableFlows === 0;
+  const delta = candidate.deltaVsBaseline;
+
+  return (
+    <div className={`candidate-card${candidate.rank === 1 ? ' top1' : ''}`}>
+      <h4>
+        <span>{`候选 ${candidate.rank}`}</span>
+        <span className={`mini-pill ${cleared ? 'pill-ok' : 'pill-bad'}`}>
+          {cleared
+            ? '违约清零'
+            : `违约 ${candidate.kpiCounts.hardGateViolations} · 不可达 ${candidate.kpiCounts.unreachableFlows}`}
+        </span>
+      </h4>
+      <table className="data-table">
+        <tbody>
+          <tr>
+            <td>主力工艺总距（实际）</td>
+            <td className="r num">{`${fmt(candidate.metrics.tvdActualPr, 2)} m`}</td>
+            <td className="r num">{fmtSignedPct(delta.tvdActualPrPct)}</td>
+          </tr>
+          <tr>
+            <td>通道效率（主力工艺）</td>
+            <td className="r num">{`${fmt(candidate.metrics.aisleEffectivenessPrPct, 2)}%`}</td>
+            <td className="r num">
+              {delta.aisleEffectivenessPrDeltaPct === null
+                ? '—'
+                : `${fmtSignedPct(delta.aisleEffectivenessPrDeltaPct)} 个点`}
+            </td>
+          </tr>
+          <tr>
+            <td>年化运行成本</td>
+            <td className="r num">{`${fmt(candidate.metrics.annualOpex, 0)} 元`}</td>
+            <td className="r num">
+              {delta.annualOpexSaving === null
+                ? '—'
+                : `${delta.annualOpexSaving >= 0 ? '省' : '增'} ${fmt(Math.abs(delta.annualOpexSaving), 0)} 元`}
+            </td>
+          </tr>
+          <tr>
+            <td>混行 / 逆流冲突</td>
+            <td className="r num">{candidate.crossingSummary.totalConflicts}</td>
+            <td className="r num">{delta.crossingConflictsDelta}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p className="page-note">
+        {`移动工位 ${moved.length} 个 · 加权目标 ${fmt(candidate.objective.score, 2)}`}
+        {candidate.warnings.length > 0 ? ` · 提示 ${candidate.warnings.length} 条` : ''}
+      </p>
+      {candidate.warnings.length > 0 ? (
+        <ul className="evidence-list">
+          {candidate.warnings.map((item, index) => (
+            <li key={index}>{item}</li>
+          ))}
+        </ul>
+      ) : null}
+      {isEngineering && moved.length > 0 ? (
+        <details className="tech-fold">
+          <summary>工程视角：落位明细</summary>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>工位</th>
+                <th>槽位</th>
+                <th className="r">旋转</th>
+              </tr>
+            </thead>
+            <tbody>
+              {moved.map((item) => (
+                <tr key={item.roleId}>
+                  <td>{findRole(caseDetail, item.roleId)?.displayName ?? item.roleId}</td>
+                  <td className="mono">{item.slotId}</td>
+                  <td className="r num">{`${item.rotationDeg}°`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      ) : null}
+      <div className="candidate-foot">
+        <button type="button" className="btn btn-sm btn-primary" disabled={disabled} onClick={onAdopt}>
+          采纳为草稿
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 敏感性压测结果
+// ---------------------------------------------------------------------------
+
+function VolumeSweepResult({
+  payload,
+  caseDetail,
+  isEngineering,
+}: {
+  payload: VolumeSweepPayload;
+  caseDetail: CaseDetail | null;
+  isEngineering: boolean;
+}) {
+  const first = payload.rows[0];
+  const last = payload.rows[payload.rows.length - 1];
+  const totalPct = first && last && first.tvdActual.total > 0
+    ? ((last.tvdActual.total - first.tvdActual.total) / first.tvdActual.total) * 100
+    : null;
+  const stepRows = payload.fleetStepChanges;
+
+  return (
+    <div className="panel-card">
+      <h3>产量扫表结论</h3>
+      {first && last ? (
+        <p className="result-lead">
+          {`倍率 ${fmt(first.multiplier, 1)}× → ${fmt(last.multiplier, 1)}× 时，实际搬运总距离由 ${fmt(first.tvdActual.total, 0)} m 增至 ${fmt(last.tvdActual.total, 0)} m（${fmtSignedPct(totalPct)}），年化运行成本由 ${fmt(first.annualOpex, 0)} 元增至 ${fmt(last.annualOpex, 0)} 元。`}
+          {stepRows.length > 0
+            ? `期间出现 ${stepRows.length} 处需求台数跳变（见下表），需评估设备增配或班次安排。`
+            : '期间未出现需求台数跳变。'}
+          {payload.rows.some((row) => row.unreachableFlowCount > 0)
+            ? '部分倍率下存在不可达流线，方案在该倍率下不成立。'
+            : ''}
+        </p>
+      ) : null}
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th className="r">倍率</th>
+            <th className="r">总距离 m</th>
+            <th className="r">主力工艺 m</th>
+            <th className="r">年化成本 元</th>
+            <th className="r">不可达流线</th>
+            <th>需求台数</th>
+          </tr>
+        </thead>
+        <tbody>
+          {payload.rows.map((row) => (
+            <tr key={row.multiplier}>
+              <td className="r num">{`${fmt(row.multiplier, 2)}×`}</td>
+              <td className="r num">{fmt(row.tvdActual.total, 1)}</td>
+              <td className="r num">{fmt(row.tvdActual.PR, 1)}</td>
+              <td className="r num">{fmt(row.annualOpex, 0)}</td>
+              <td className="r num">
+                {row.unreachableFlowCount > 0 ? (
+                  <span className="mini-pill pill-bad">{row.unreachableFlowCount}</span>
+                ) : (
+                  '0'
+                )}
+              </td>
+              <td>
+                {Object.entries(row.requiredFleetByEquipment)
+                  .map(([id, qty]) => `${equipmentName(caseDetail, id)} ${qty} 台`)
+                  .join('、') || '—'}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {stepRows.length > 0 ? (
+        <>
+          <h3 style={{ marginTop: 12 }}>需求台数跳变</h3>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>设备</th>
+                <th className="r">跳变倍率</th>
+                <th className="r">台数变化</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stepRows.map((item, index) => (
+                <tr key={`${item.equipmentId}-${item.multiplier}-${index}`}>
+                  <td>{equipmentName(caseDetail, item.equipmentId)}</td>
+                  <td className="r num">{`${fmt(item.previousMultiplier, 2)}× → ${fmt(item.multiplier, 2)}×`}</td>
+                  <td className="r num">
+                    <span className="mini-pill pill-warn">{`${item.fromQty} → ${item.toQty} 台`}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      ) : null}
+
+      <details className="tech-fold">
+        <summary>按设备负荷率明细</summary>
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th className="r">倍率</th>
+              <th>设备</th>
+              <th className="r">可用台数</th>
+              <th className="r">需求台数</th>
+              <th className="r">负荷率</th>
+              <th>分级</th>
+            </tr>
+          </thead>
+          <tbody>
+            {payload.rows.flatMap((row) =>
+              row.loadRatioByEquipment.map((item) => (
+                <tr key={`${row.multiplier}-${item.equipmentId}`}>
+                  <td className="r num">{`${fmt(row.multiplier, 2)}×`}</td>
+                  <td>{item.displayName}</td>
+                  <td className="r num">{item.availableQty}</td>
+                  <td className="r num">{item.requiredFleet}</td>
+                  <td className="r num">
+                    {item.utilizationPct === null ? '—' : `${fmt(item.utilizationPct, 1)}%`}
+                  </td>
+                  <td>
+                    <span className={`mini-pill pill-${gradeTone(item.grade)}`}>{item.gradeLabel}</span>
+                  </td>
+                </tr>
+              )),
+            )}
+          </tbody>
+        </table>
+        {isEngineering ? (
+          <div className="code-block">{`materialIds: ${JSON.stringify(payload.materialIds)}`}</div>
+        ) : null}
+      </details>
+
+      {payload.warnings.length > 0 ? (
+        <ul className="evidence-list">
+          {payload.warnings.map((item, index) => (
+            <li key={index}>{item}</li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function EdgeClosureResult({
+  payload,
+  caseDetail,
+}: {
+  payload: EdgeClosurePayload;
+  caseDetail: CaseDetail | null;
+}) {
+  const hoursDelta = Object.entries(payload.handlingHoursDeltaByEquipment).filter(
+    ([, value]) => Math.abs(value) > 1e-9,
+  );
+  return (
+    <div className="panel-card">
+      <h3>主干道封路结论</h3>
+      <p className="result-lead">
+        {`封闭 ${payload.closedEdgeIds.length} 条通道段后，实际搬运总距离由 ${fmt(payload.baseline.tvdActual.total, 0)} m 变为 ${fmt(payload.closed.tvdActual.total, 0)} m（${fmtSignedPct(payload.tvdActualIncreasePct)}），`}
+        {`新增不可达流线 ${payload.newlyUnreachableFlows.length} 条、改道绕行 ${payload.reroutedFlows.length} 条，`}
+        {`不可达流线总数 ${payload.baseline.unreachableFlowCount} → ${payload.closed.unreachableFlowCount}。`}
+        {hoursDelta.length > 0
+          ? `搬运工时变化：${hoursDelta
+              .map(([id, value]) => `${equipmentName(caseDetail, id)} ${value >= 0 ? '+' : ''}${fmt(value, 2)} 小时`)
+              .join('、')}。`
+          : '各设备搬运工时无变化。'}
+      </p>
+
+      {payload.missingEdgeIds.length > 0 ? (
+        <p className="page-note" style={{ color: 'var(--color-bad)' }}>
+          {`以下通道段在当前情景中不存在，已忽略：${payload.missingEdgeIds.join('、')}`}
+        </p>
+      ) : null}
+
+      {payload.newlyUnreachableFlows.length > 0 ? (
+        <>
+          <h3>新增不可达流线</h3>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>流线</th>
+                <th>方式</th>
+                <th>原因</th>
+              </tr>
+            </thead>
+            <tbody>
+              {payload.newlyUnreachableFlows.map((item) => (
+                <tr key={item.flowId}>
+                  <td>{item.displayName}</td>
+                  <td>{modeLabel(item.transportMode)}</td>
+                  <td>{item.detail || reasonLabel(item.reasonCode)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      ) : null}
+
+      {payload.reroutedFlows.length > 0 ? (
+        <>
+          <h3 style={{ marginTop: 12 }}>改道绕行流线</h3>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>流线</th>
+                <th>方式</th>
+                <th className="r">封路前 m</th>
+                <th className="r">封路后 m</th>
+                <th className="r">增量 m</th>
+              </tr>
+            </thead>
+            <tbody>
+              {payload.reroutedFlows.map((item) => (
+                <tr key={item.flowId}>
+                  <td>{item.displayName}</td>
+                  <td>{modeLabel(item.transportMode)}</td>
+                  <td className="r num">{fmt(item.baselineDistanceM, 1)}</td>
+                  <td className="r num">{fmt(item.closedDistanceM, 1)}</td>
+                  <td className="r num">{`${item.deltaM >= 0 ? '+' : ''}${fmt(item.deltaM, 1)}`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      ) : null}
+
+      {payload.warnings.length > 0 ? (
+        <ul className="evidence-list">
+          {payload.warnings.map((item, index) => (
+            <li key={index}>{item}</li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function FleetReductionResult({
+  payload,
+  caseDetail,
+}: {
+  payload: FleetReductionPayload;
+  caseDetail: CaseDetail | null;
+}) {
+  const over = payload.rows.filter((row) => row.grade === 'over').length;
+  const approaching = payload.rows.filter((row) => row.grade === 'approaching').length;
+  return (
+    <div className="panel-card">
+      <h3>设备减配结论</h3>
+      <p className="result-lead">
+        {`减配后共评估 ${payload.rows.length} 台设备：超限 ${over} 台、逼近上限 ${approaching} 台。`}
+        {over > 0 ? '超限设备需补台或调整班次，否则搬运任务无法在周期内完成。' : '未出现超限设备。'}
+      </p>
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th>设备</th>
+            <th className="r">基线台数</th>
+            <th className="r">调整后台数</th>
+            <th className="r">需求台数</th>
+            <th className="r">负荷率</th>
+            <th className="r">缺口</th>
+            <th>分级</th>
+          </tr>
+        </thead>
+        <tbody>
+          {payload.rows.map((row) => (
+            <tr key={row.equipmentId}>
+              <td>{row.displayName || equipmentName(caseDetail, row.equipmentId)}</td>
+              <td className="r num">{row.baselineAvailableQty}</td>
+              <td className="r num">{row.availableQty}</td>
+              <td className="r num">{row.requiredFleet}</td>
+              <td className="r num">
+                {row.utilizationPct === null ? '—' : `${fmt(row.utilizationPct, 1)}%`}
+              </td>
+              <td className="r num">{row.shortfallQty > 0 ? row.shortfallQty : '—'}</td>
+              <td>
+                <span className={`mini-pill pill-${gradeTone(row.grade)}`}>{row.gradeLabel}</span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {payload.warnings.length > 0 ? (
+        <ul className="evidence-list">
+          {payload.warnings.map((item, index) => (
+            <li key={index}>{item}</li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 高峰拥堵与交叉冲突结果
+// ---------------------------------------------------------------------------
+
+function CongestionResult({
+  payload,
+  isEngineering,
+  onLocateEdge,
+}: {
+  payload: CongestionPayload;
+  isEngineering: boolean;
+  onLocateEdge: (edgeId: string) => void;
+}) {
+  const { assumptions, summary } = payload;
+  return (
+    <>
+      <div className={`rule-card${assumptions.isUnapprovedAssumption ? ' warning' : ' ok'}`}>
+        <div className="rule-card-head">
+          <span>高峰假设与容量口径</span>
+          <span className={`mini-pill ${assumptions.isUnapprovedAssumption ? 'pill-warn' : 'pill-ok'}`}>
+            {assumptions.isUnapprovedAssumption ? '基于未批准假设' : '仿真视图给定'}
+          </span>
+        </div>
+        <div className="tri-part">
+          <div className="k">尖峰系数</div>
+          <div className="v">
+            {`${fmt(assumptions.peakFactor, 2)}（来源：${peakFactorSourceLabel(assumptions.peakFactorSource)}）`}
+          </div>
+        </div>
+        <div className="tri-part">
+          <div className="k">容量口径</div>
+          <div className="v">
+            {capacitySourceLabel(assumptions.capacitySource)}
+            {payload.hasDesSim ? '（已使用高峰仿真视图）' : '（当前情景没有高峰仿真视图，按净宽默认参考容量推演）'}
+          </div>
+        </div>
+        <div className="tri-part">
+          <div className="k">结论</div>
+          <div className="v">
+            {`最高高峰饱和度 ${fmt(summary.maxRhoPeak * 100, 1)}%；瓶颈 ${summary.redCount} 段、逼近上限 ${summary.amberCount} 段、余量充足 ${summary.greenCount} 段；混行/逆流冲突 ${payload.crossingSummary.totalConflicts} 处。`}
+          </div>
+        </div>
+        {assumptions.unapprovedNote ? (
+          <div className="tri-part">
+            <div className="k">待确认</div>
+            <div className="v">{assumptions.unapprovedNote}</div>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="panel-card">
+        <h3>各段通道高峰饱和度</h3>
+        <p className="page-note">点击任意行跳回画布并高亮该通道段。</p>
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>通道段</th>
+              <th className="r">净宽 m</th>
+              <th className="r">高峰车次/h</th>
+              <th className="r">容量/h</th>
+              <th className="bar-cell">高峰饱和度</th>
+              <th>分级</th>
+              <th>冲突</th>
+            </tr>
+          </thead>
+          <tbody>
+            {payload.edgeCongestion.map((row) => (
+              <tr
+                key={row.edgeId}
+                className="clickable-row"
+                onClick={() => onLocateEdge(row.edgeId)}
+                title="跳回画布定位该通道段"
+              >
+                <td>{isEngineering ? <span className="mono">{row.edgeId}</span> : row.edgeId}</td>
+                <td className="r num">{fmt(row.widthM, 2)}</td>
+                <td className="r num">{fmt(row.peakTripsPerHr, 2)}</td>
+                <td className="r num">{fmt(row.capacityTripsPerHr, 2)}</td>
+                <td className="bar-cell">
+                  <div className="bar-track">
+                    <div
+                      className={`bar-fill ${gradeTone(row.grade)}`}
+                      style={{ width: `${barPercent(row.rhoPeak, 1)}%` }}
+                    />
+                  </div>
+                  <span className="num page-note">{`${fmt(row.rhoPeak * 100, 1)}%`}</span>
+                </td>
+                <td>
+                  <span className={`mini-pill pill-${gradeTone(row.grade)}`}>{row.gradeLabel}</span>
+                </td>
+                <td>
+                  {row.conflictTypes.map(conflictTypeLabel).join('、') || '—'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="panel-card">
+        <h3>混行交叉与逆流冲突</h3>
+        {payload.crossingConflicts.length === 0 ? (
+          <p className="panel-lead">当前情景没有混行或逆流冲突。</p>
+        ) : (
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>通道段</th>
+                <th>类型</th>
+                <th>涉及方式</th>
+                <th className="r">周期车次</th>
+                <th className="r">冲突车次</th>
+                <th>严重度</th>
+              </tr>
+            </thead>
+            <tbody>
+              {payload.crossingConflicts.map((item, index) => (
+                <tr
+                  key={`${item.edgeId}-${item.conflictType}-${index}`}
+                  className="clickable-row"
+                  onClick={() => onLocateEdge(item.edgeId)}
+                >
+                  <td>{isEngineering ? <span className="mono">{item.edgeId}</span> : item.edgeId}</td>
+                  <td>{conflictTypeLabel(item.conflictType)}</td>
+                  <td>{item.mixedModes.map(modeLabel).join('、')}</td>
+                  <td className="r num">{fmt(item.totalTrips, 1)}</td>
+                  <td className="r num">{fmt(item.conflictTrips, 1)}</td>
+                  <td>
+                    <span className={`mini-pill ${item.severity === 'high' ? 'pill-bad' : 'pill-warn'}`}>
+                      {item.severity === 'high' ? '高' : '中'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {payload.equipmentReliability.length > 0 ? (
+        <div className="panel-card">
+          <h3>设备可用度折算</h3>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>设备</th>
+                <th className="r">可用度</th>
+                <th className="r">基线台数</th>
+                <th className="r">折算台数</th>
+                <th className="r">需求台数</th>
+                <th className="r">折算负荷率</th>
+                <th>分级</th>
+              </tr>
+            </thead>
+            <tbody>
+              {payload.equipmentReliability.map((row) => (
+                <tr key={row.equipmentId}>
+                  <td>{row.displayName}</td>
+                  <td className="r num">{fmt(row.availability, 4)}</td>
+                  <td className="r num">{row.baselineAvailableQty}</td>
+                  <td className="r num">{fmt(row.effectiveAvailableQty, 2)}</td>
+                  <td className="r num">{row.requiredFleet}</td>
+                  <td className="r num">
+                    {row.effectiveUtilizationPct === null ? '—' : `${fmt(row.effectiveUtilizationPct, 1)}%`}
+                  </td>
+                  <td>
+                    <span className={`mini-pill pill-${gradeTone(row.grade)}`}>{row.gradeLabel}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+
+      {payload.warnings.length > 0 ? (
+        <div className="panel-card">
+          <h3>推演提示</h3>
+          <ul className="evidence-list">
+            {payload.warnings.map((item, index) => (
+              <li key={index}>{item}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </>
   );
 }

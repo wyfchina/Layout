@@ -848,3 +848,75 @@
   .bar-cell { min-width: 120px; }
   .clickable-row { cursor: pointer; }
 
+  /* 阶段 3B：自动排布寻优 / 敏感性压测 / 高峰拥堵 / 治理审查与签认台
+     （只引用语义令牌，不新增硬编码色值） */
+  .bar-fill.ok { background: var(--color-ok); }
+  .bar-fill.warn { background: var(--color-warn); }
+  .bar-fill.bad { background: var(--color-bad); }
+  .bar-fill.muted { background: var(--color-border-strong); }
+
+  .tab-body { padding-top: 2px; }
+  .field select {
+    width: 100%; height: 30px; padding: 0 8px;
+    border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm);
+    background: var(--color-surface); font-size: 12.5px; color: var(--color-text);
+  }
+  .inline-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 10px; }
+  .inline-form .field { min-width: 120px; }
+  .cell-input {
+    width: 74px; height: 24px; padding: 0 6px;
+    border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm);
+    background: var(--color-surface); font-size: 12px; text-align: right;
+  }
+  .cell-input.wide { width: 150px; text-align: left; }
+  .cell-input:disabled { background: var(--color-canvas); color: var(--color-text-muted); }
+  .progress-line { display: flex; align-items: center; gap: 10px; margin: 6px 0 2px; }
+  .progress-line .bar-track { flex: 1; }
+  .rot-check { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; margin-right: 10px; }
+
+  .candidate-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+  .candidate-card {
+    border: 1px solid var(--color-border); border-radius: 10px;
+    background: var(--color-surface); padding: 12px;
+  }
+  .candidate-card.top1 { border-color: var(--color-primary-border); background: var(--color-primary-soft); }
+  .candidate-card h4 { margin: 0 0 6px; font-size: 13px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .candidate-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+  .result-lead { margin: 0 0 10px; font-size: 12.5px; color: var(--color-text-secondary); line-height: 1.6; }
+
+  .gate-banner {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    border: 1px solid var(--color-border); border-radius: 10px;
+    padding: 11px 13px; margin-bottom: 12px; background: var(--color-surface);
+  }
+  .gate-banner .gate-title { font-size: 13.5px; font-weight: 700; }
+  .gate-banner .gate-detail { font-size: 12px; color: var(--color-text-secondary); margin-top: 3px; }
+  .gate-banner .gate-actions { display: flex; gap: 8px; flex-shrink: 0; }
+  .gate-banner.ok { border-color: var(--color-ok); background: var(--color-ok-bg); }
+  .gate-banner.warn { border-color: var(--color-warn); background: var(--color-warn-bg); }
+  .gate-banner.bad { border-color: var(--color-bad); background: var(--color-bad-bg); }
+
+  .module-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+  .module-card {
+    border: 1px solid var(--color-border); border-radius: 10px;
+    background: var(--color-surface); padding: 12px;
+  }
+  .module-card.mandatory { border-left: 3px solid var(--color-bad); }
+  .module-card.reference { border-left: 3px solid var(--color-border-strong); }
+  .module-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .module-card-head h3 { margin: 0; font-size: 13.5px; }
+  .finding-card {
+    border: 1px solid var(--color-border); border-radius: 8px;
+    padding: 9px 10px; margin-bottom: 8px; background: var(--color-bg);
+  }
+  .finding-card.acked { border-color: var(--color-ok); background: var(--color-ok-bg); }
+  .finding-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+  .finding-title { font-weight: 600; font-size: 12.5px; line-height: 1.45; }
+  .finding-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+  .ack-box {
+    border: 1px dashed var(--color-border-strong); border-radius: 7px;
+    padding: 7px 9px; margin-top: 8px; background: var(--color-surface); font-size: 12px;
+  }
+  .evidence-list { margin: 6px 0 0; padding-left: 16px; font-size: 12px; color: var(--color-text-secondary); }
+  .evidence-list li { margin-bottom: 2px; }
+

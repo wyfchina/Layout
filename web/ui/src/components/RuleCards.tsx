@@ -15,7 +15,7 @@ import {
 } from '../utils/labels';
 
 /** 业务视角正文用中文名称替代内部编号；原文保留在工程折叠块 */
-function useBusinessText() {
+export function useBusinessText() {
   const layout = useWorkbench((s) => s.layout);
   const flows = useWorkbench((s) => s.evaluation?.flows ?? null);
   return (text: string) => businessText(text, { layout, flows });

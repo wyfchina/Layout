@@ -1,0 +1,539 @@
+{
+  "startedAt": "2026-12-25T06:31:21.046Z",
+  "appUrl": "http://127.0.0.1:5173/",
+  "apiUrl": "http://127.0.0.1:8000",
+  "viewport": "1440x900 @1x",
+  "browser": "headless Microsoft Edge (CDP)",
+  "steps": [
+    {
+      "name": "00 打开工作台并完成引导加载",
+      "startedAt": "2026-12-25T06:31:22.197Z",
+      "ok": true,
+      "detail": {
+        "files": [
+          {
+            "file": "00-canvas-initial.png",
+            "scrollTop": 0,
+            "scrollMax": 0
+          }
+        ],
+        "scenario": "现状基线方案（跨墙绕行 + 净距违约）"
+      }
+    },
+    {
+      "name": "01 寻优页签：只读情景回退求解视图 + 约束勾选",
+      "startedAt": "2026-12-25T06:31:24.404Z",
+      "ok": true,
+      "detail": {
+        "files": [
+          {
+            "file": "01-optimize-settings-1.png",
+            "scrollTop": 0,
+            "scrollMax": 678
+          },
+          {
+            "file": "01-optimize-settings-2.png",
+            "scrollTop": 339,
+            "scrollMax": 678
+          },
+          {
+            "file": "01-optimize-settings-3.png",
+            "scrollTop": 678,
+            "scrollMax": 678
+          }
+        ],
+        "overrideChecked": true,
+        "source": null
+      }
+    },
+    {
+      "name": "02 提交自动排布并等待候选（异步任务 + 轮询）",
+      "startedAt": "2026-12-25T06:31:26.088Z",
+      "ok": true,
+      "detail": {
+        "files": [
+          {
+            "file": "02-optimize-candidates-1.png",
+            "scrollTop": 0,
+            "scrollMax": 1417
+          },
+          {
+            "file": "02-optimize-candidates-2.png",
+            "scrollTop": 709,
+            "scrollMax": 1417
+          },
+          {
+            "file": "02-optimize-candidates-3.png",
+            "scrollTop": 1417,
+            "scrollMax": 1417
+          }
+        ],
+        "candidateCount": 3,
+        "status": "已完成 · 已用 1.96 秒",
+        "top1": "候选 1 违约清零 主力工艺总距（实际） 4,218.73 m -27.76% 通道效率（主力工艺） 42.10% -19.10% 个点 年化运行成本 98,995 元 省 4,210 元 混行 / 逆流冲突 7 -3 移动工位 3 个 · 加权目标 5,260.59 采纳为草稿"
+      }
+    },
+    {
+      "name": "03 采纳 Top-1 为未批准草稿（仅写隔离工作区）",
+      "startedAt": "2026-12-25T06:31:30.268Z",
+      "ok": true,
+      "detail": {
+        "files": [
+          {
+            "file": "03-adopt-dialog.png",
+            "scrollTop": 0,
+            "scrollMax": 1417
+          },
+          {
+            "file": "04-adopted-1.png",
+            "scrollTop": 0,
+            "scrollMax": 1572
+          },
+          {
+            "file": "04-adopted-2.png",
+            "scrollTop": 786,
+            "scrollMax": 1572
+          },
+          {
+            "file": "04-adopted-3.png",
+            "scrollTop": 1572,
+            "scrollMax": 1572
+          }
+        ],
+        "draftId": "s01_baseline-opt-1",
+        "adopted": "已采纳为未批准草稿 候选未批准 · 推演建议 草稿 「现状基线方案（跨墙绕行 + 净距违约）（自动排布候选 1）」（来源情景 s01_baseline，任务 job-a97936a30b29） 在画布查看",
+        "workspaceEntries": [
+          "bm_mfg_wh_01"
+        ],
+        "scenarios": [
+          {
+            "scenarioId": "s01_baseline",
+            "isReadOnly": true,
+            "authorityStatus": "approved"
+          },
+          {
+            "scenarioId": "s02_improved",
+            "isReadOnly": true,
+            "authorityStatus": "candidate_not_approved"
+          },
+          {
+            "scenarioId": "s03_fault_injection",
+            "isReadOnly": true,
+            "authorityStatus": "candidate_not_approved"
+          },
+          {
+            "scenarioId": "s01_baseline-opt-1",
+            "isReadOnly": false,
+            "authorityStatus": "candidate_not_approved"
+          }
+        ]
+      }
+    },
+    {
+      "name": "04 在画布查看采纳草稿",
+      "startedAt": "2026-12-25T06:31:33.635Z",
+      "ok": true,
+      "detail": {
+        "files": [
+          {
+            "file": "05-canvas-adopted-draft.png",
+            "scrollTop": 0,
+            "scrollMax": 0
+          }
+        ],
+        "scenario": "现状基线方案（跨墙绕行 + 净距违约）（自动排布候选 1）"
+      }
+    },
+    {
+      "name": "05 敏感性压测：产量扫表（默认倍率）",
+      "startedAt": "2026-12-25T06:31:35.202Z",
+      "ok": true,
+      "detail": {
+        "files": [
+          {
+            "file": "06-sensitivity-volume-sweep.png",
+            "scrollTop": 0,
+            "scrollMax": 0
+          }
+        ],
+        "lead": "倍率 0.8× → 1.5× 时，实际搬运总距离由 4,971 m 增至 9,234 m（+85.76%），年化运行成本由 82,564 元增至 154,807 元。期间未出现需求台数跳变。",
+        "rowCount": 12
+      }
+    },
+    {
+      "name": "06 敏感性压测：产量扫表（1.0 / 2.5 触发台数跳变）",
+      "startedAt": "2026-12-25T06:31:38.111Z",
+      "ok": true,
+      "detail": {
+        "files": [
+          {
+            "file": "07-sensitivity-step-change.png",
+            "scrollTop": 0,
+            "scrollMax": 0
+          }
+        ],
+        "lead": "倍率 1.0× → 2.5× 时，实际搬运总距离由 6,189 m 增至 15,324 m（+147.60%），年化运行成本由 103,205 元增至 258,012 元。期间出现 1 处需求台数跳变（见下表），需评估设备增配或班次安排。",
+        "hasStepChangeTable": true
+      }
+    },
+    {
+      "name": "07 敏感性压测：主干道封路（e-door）",
+      "startedAt": "2026-12-25T06:31:39.255Z",
+      "ok": true,
+      "detail": {
+        "files": [
+          {
+            "file": "08-sensitivity-edge-closure.png",
+            "scrollTop": 0,
+            "scrollMax": 0
+          }
+        ],
+        "lead": "封闭 1 条通道段后，实际搬运总距离由 6,189 m 变为 7,389 m（+19.39%），新增不可达流线 0 条、改道绕行 2 条，不可达流线总数 0 → 0。搬运工时变化：人工手推周转车 +0.33 小时。"
+      }
+    },
+    {
+      "name": "08 敏感性压测：设备减配（-1 台）",
+      "startedAt": "2026-12-25T06:31:41.217Z",
+      "ok": true,
+      "detail": {
+        "files": [
+          {
+            "file": "09-sensitivity-fleet-reduction.png",
+            "scrollTop": 0,
+            "scrollMax": 0
+          }
+        ],
+        "lead": "减配后共评估 2 台设备：超限 0 台、逼近上限 0 台。未出现超限设备。"
+      }
+    },
+    {
+      "name": "09 高峰拥堵与交叉冲突（s02 基线口径）",
+      "startedAt": "2026-12-25T06:31:42.504Z",
+      "ok": true,
+      "detail": {
+        "files": [
+          {
+            "file": "10-congestion-baseline-1.png",
+            "scrollTop": 0,
+            "scrollMax": 843
+          },
+          {
+            "file": "10-congestion-baseline-2.png",
+            "scrollTop": 422,
+            "scrollMax": 843
+          },
+          {
+            "file": "10-congestion-baseline-3.png",
+            "scrollTop": 843,
+            "scrollMax": 843
+          }
+        ],
+        "assumptions": "高峰假设与容量口径 基于未批准假设 尖峰系数 1.25（来源：概念性高峰尖峰系数（未批准假设）） 容量口径 按净宽默认参考（当前情景没有高峰仿真视图，按净宽默认参考容量推演） 结论 最高高峰饱和度 59.4%；瓶颈 0 段、逼近上限 0 段、余量充足 15 段；混行/逆流冲突 9 处。 待确认 基于未批准假设：尖峰系数 1.25 取自 assumptions.json 的 conceptualPeakFactor（authorityStatus=candidate_not_approved），待实测班次到发曲线确认。",
+        "edgeRows": 24
+      }
+    },
+    {
+      "name": "10 高峰拥堵：显式覆盖尖峰系数 2.0 重算",
+      "startedAt": "2026-12-25T06:31:45.836Z",
+      "ok": true,
+      "detail": {
+        "files": [
+          {
+            "file": "11-congestion-override-1.png",
+            "scrollTop": 0,
+            "scrollMax": 843
+          },
+          {
+            "file": "11-congestion-override-2.png",
+            "scrollTop": 422,
+            "scrollMax": 843
+          },
+          {
+            "file": "11-congestion-override-3.png",
+            "scrollTop": 843,
+            "scrollMax": 843
+          }
+        ],
+        "assumptions": "高峰假设与容量口径 基于未批准假设 尖峰系数 2.00（来源：本次请求显式覆盖） 容量口径 按净宽默认参考（当前情景没有高峰仿真视图，按净宽默认参考容量推演） 结论 最高高峰饱和度 95.0%；瓶颈 0 段、逼近上限 1 段、余量充足 14 段；混行/逆流冲突 9 处。 待确认 基于未批准假设：尖峰系数 2.0 由请求参数覆盖，未经实测班次到发曲线确认。"
+      }
+    },
+    {
+      "name": "11 拥堵表行点击 → 画布定位通道段",
+      "startedAt": "2026-12-25T06:31:47.552Z",
+      "ok": true,
+      "detail": {
+        "files": [
+          {
+            "file": "12-congestion-locate-edge.png",
+            "scrollTop": 0,
+            "scrollMax": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "12 治理审查：发起四模块审查",
+      "startedAt": "2026-12-25T06:31:49.128Z",
+      "ok": true,
+      "detail": {
+        "files": [
+          {
+            "file": "13-governance-review-created-1.png",
+            "scrollTop": 0,
+            "scrollMax": 4340
+          },
+          {
+            "file": "13-governance-review-created-2.png",
+            "scrollTop": 2170,
+            "scrollMax": 4340
+          },
+          {
+            "file": "13-governance-review-created-3.png",
+            "scrollTop": 4340,
+            "scrollMax": 4340
+          }
+        ],
+        "banner": "待逐条回应必答项（0/5） 每条必答质询须填写处置动作、理由与签认人；未清零前导出的报告仅给出未签认提示。 导出评审报告（未签认）",
+        "modules": [
+          "规则合规 必答 · 0 条",
+          "对抗式前提证伪 必答 · 5 条",
+          "异常诊断 参考 · 14 条",
+          "知识拓展 参考 · 7 条"
+        ],
+        "mandatory": 5,
+        "total": 26,
+        "before": {
+          "text": "发起治理审查",
+          "disabled": false,
+          "rect": {
+            "x": 1086,
+            "y": 144,
+            "w": 99,
+            "h": 30
+          },
+          "topElement": "BUTTON.btn btn-primary"
+        }
+      }
+    },
+    {
+      "name": "13 逐条签认全部必答质询（三种处置动作轮换）",
+      "startedAt": "2026-12-25T06:31:51.637Z",
+      "ok": true,
+      "detail": {
+        "files": [
+          {
+            "file": "14-governance-ack-dialog.png",
+            "scrollTop": 0,
+            "scrollMax": 4340
+          },
+          {
+            "file": "15-governance-cleared-1.png",
+            "scrollTop": 0,
+            "scrollMax": 4730
+          },
+          {
+            "file": "15-governance-cleared-2.png",
+            "scrollTop": 2365,
+            "scrollMax": 4730
+          },
+          {
+            "file": "15-governance-cleared-3.png",
+            "scrollTop": 4730,
+            "scrollMax": 4730
+          }
+        ],
+        "ackedCount": 5,
+        "banner": "已签认放行 必答质询 5 条已全部逐条回应并签认；导出的评审报告将附签认附录。 导出评审报告（含签认附录）",
+        "ackBoxes": 5,
+        "exportLabel": "导出评审报告（含签认附录）"
+      }
+    },
+    {
+      "name": "14 刷新页面后按 reviewId 读回完整审查并保留签认",
+      "startedAt": "2026-12-25T06:32:00.974Z",
+      "ok": true,
+      "detail": {
+        "files": [
+          {
+            "file": "16-governance-after-reload-1.png",
+            "scrollTop": 0,
+            "scrollMax": 4730
+          },
+          {
+            "file": "16-governance-after-reload-2.png",
+            "scrollTop": 2365,
+            "scrollMax": 4730
+          },
+          {
+            "file": "16-governance-after-reload-3.png",
+            "scrollTop": 4730,
+            "scrollMax": 4730
+          }
+        ],
+        "banner": "已签认放行 必答质询 5 条已全部逐条回应并签认；导出的评审报告将附签认附录。 导出评审报告（含签认附录）",
+        "ackBoxes": 5,
+        "historyRows": 1
+      }
+    },
+    {
+      "name": "15 导出报告附录核对（签认留痕 + 去程序化）",
+      "startedAt": "2026-12-25T06:32:06.301Z",
+      "ok": true,
+      "detail": {
+        "hasAckAppendix": true,
+        "hasSigner": true,
+        "hasEngineeringFold": true,
+        "noRuleCodeColumnInBody": true,
+        "noRawReviewIdInBody": true,
+        "noRawReviewModeInBody": true
+      }
+    }
+  ],
+  "observed": {
+    "candidates": [
+      "候选 1 违约清零 主力工艺总距（实际） 4,218.73 m -27.76% 通道效率（主力工艺） 42.10% -19.10% 个点 年化运行成本 98,995 元 省 4,210 元 混行 / 逆流冲突 7 -3 移动工位 3 个 · 加权目标 5,260.59 采纳为草稿",
+      "候选 2 违约清零 主力工艺总距（实际） 4,466.94 m -23.51% 通道效率（主力工艺） 44.03% -17.17% 个点 年化运行成本 99,943 元 省 3,262 元 混行 / 逆流冲突 7 -3 移动工位 3 个 · 加权目标 5,509.32 采纳为草稿",
+      "候选 3 违约清零 主力工艺总距（实际） 4,841.09 m -17.10% 通道效率（主力工艺） 40.54% -20.67% 个点 年化运行成本 101,006 元 省 2,199 元 混行 / 逆流冲突 8 -2 移动工位 3 个 · 加权目标 5,733.07 采纳为草稿"
+    ],
+    "adopted": {
+      "draftId": "s01_baseline-opt-1",
+      "adopted": "已采纳为未批准草稿 候选未批准 · 推演建议 草稿 「现状基线方案（跨墙绕行 + 净距违约）（自动排布候选 1）」（来源情景 s01_baseline，任务 job-a97936a30b29） 在画布查看",
+      "workspaceEntries": [
+        "bm_mfg_wh_01"
+      ],
+      "scenarios": [
+        {
+          "scenarioId": "s01_baseline",
+          "isReadOnly": true,
+          "authorityStatus": "approved"
+        },
+        {
+          "scenarioId": "s02_improved",
+          "isReadOnly": true,
+          "authorityStatus": "candidate_not_approved"
+        },
+        {
+          "scenarioId": "s03_fault_injection",
+          "isReadOnly": true,
+          "authorityStatus": "candidate_not_approved"
+        },
+        {
+          "scenarioId": "s01_baseline-opt-1",
+          "isReadOnly": false,
+          "authorityStatus": "candidate_not_approved"
+        }
+      ]
+    },
+    "volumeSweep": {
+      "lead": "倍率 0.8× → 1.5× 时，实际搬运总距离由 4,971 m 增至 9,234 m（+85.76%），年化运行成本由 82,564 元增至 154,807 元。期间未出现需求台数跳变。",
+      "rows": [
+        "0.80× 4,971.0 4,672.0 82,564 0 2 吨电动叉车 1 台、人工手推周转车 1 台",
+        "1.00× 6,189.0 5,840.0 103,205 0 2 吨电动叉车 1 台、人工手推周转车 1 台",
+        "1.20× 7,407.0 7,008.0 123,846 0 2 吨电动叉车 1 台、人工手推周转车 1 台",
+        "1.50× 9,234.0 8,760.0 154,807 0 2 吨电动叉车 1 台、人工手推周转车 1 台",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ""
+      ]
+    },
+    "volumeSweepStep": {
+      "lead": "倍率 1.0× → 2.5× 时，实际搬运总距离由 6,189 m 增至 15,324 m（+147.60%），年化运行成本由 103,205 元增至 258,012 元。期间出现 1 处需求台数跳变（见下表），需评估设备增配或班次安排。",
+      "stepTable": true
+    },
+    "edgeClosure": {
+      "lead": "封闭 1 条通道段后，实际搬运总距离由 6,189 m 变为 7,389 m（+19.39%），新增不可达流线 0 条、改道绕行 2 条，不可达流线总数 0 → 0。搬运工时变化：人工手推周转车 +0.33 小时。"
+    },
+    "fleetReduction": {
+      "lead": "减配后共评估 2 台设备：超限 0 台、逼近上限 0 台。未出现超限设备。"
+    },
+    "congestion": {
+      "assumptions": "高峰假设与容量口径 基于未批准假设 尖峰系数 1.25（来源：概念性高峰尖峰系数（未批准假设）） 容量口径 按净宽默认参考（当前情景没有高峰仿真视图，按净宽默认参考容量推演） 结论 最高高峰饱和度 59.4%；瓶颈 0 段、逼近上限 0 段、余量充足 15 段；混行/逆流冲突 9 处。 待确认 基于未批准假设：尖峰系数 1.25 取自 assumptions.json 的 conceptualPeakFactor（authorityStatus=candidate_not_approved），待实测班次到发曲线确认。",
+      "edgeRows": 24
+    },
+    "congestionOverride": {
+      "assumptions": "高峰假设与容量口径 基于未批准假设 尖峰系数 2.00（来源：本次请求显式覆盖） 容量口径 按净宽默认参考（当前情景没有高峰仿真视图，按净宽默认参考容量推演） 结论 最高高峰饱和度 95.0%；瓶颈 0 段、逼近上限 1 段、余量充足 14 段；混行/逆流冲突 9 处。 待确认 基于未批准假设：尖峰系数 2.0 由请求参数覆盖，未经实测班次到发曲线确认。"
+    },
+    "governance": {
+      "banner": "待逐条回应必答项（0/5） 每条必答质询须填写处置动作、理由与签认人；未清零前导出的报告仅给出未签认提示。 导出评审报告（未签认）",
+      "modules": [
+        "规则合规 必答 · 0 条",
+        "对抗式前提证伪 必答 · 5 条",
+        "异常诊断 参考 · 14 条",
+        "知识拓展 参考 · 7 条"
+      ],
+      "mandatory": 5,
+      "total": 26,
+      "before": {
+        "text": "发起治理审查",
+        "disabled": false,
+        "rect": {
+          "x": 1086,
+          "y": 144,
+          "w": 99,
+          "h": 30
+        },
+        "topElement": "BUTTON.btn btn-primary"
+      }
+    },
+    "governanceAck": {
+      "acked": [
+        "对抗式前提证伪 · 搬迁投资假设尚未获正式批准",
+        "对抗式前提证伪 · 静态回收期超过参考门槛",
+        "对抗式前提证伪 · 仅用日均强度评估，缺少班次尖峰校核",
+        "对抗式前提证伪 · 搬运工时被固定装卸时间主导",
+        "对抗式前提证伪 · 成本口径不完整或存在人车混行"
+      ],
+      "banner": "已签认放行 必答质询 5 条已全部逐条回应并签认；导出的评审报告将附签认附录。 导出评审报告（含签认附录）",
+      "ackBoxes": 5,
+      "exportLabel": "导出评审报告（含签认附录）"
+    },
+    "governanceReload": {
+      "banner": "已签认放行 必答质询 5 条已全部逐条回应并签认；导出的评审报告将附签认附录。 导出评审报告（含签认附录）",
+      "ackBoxes": 5,
+      "historyRows": 1
+    },
+    "export": {
+      "length": 19889,
+      "checks": {
+        "hasAckAppendix": true,
+        "hasSigner": true,
+        "hasEngineeringFold": true,
+        "noRuleCodeColumnInBody": true,
+        "noRawReviewIdInBody": true,
+        "noRawReviewModeInBody": true
+      }
+    }
+  },
+  "apiCalls": {
+    "POST /optimize": 1,
+    "GET /api/jobs/": 3,
+    "POST /api/jobs/": 1,
+    "POST /sensitivity": 4,
+    "POST /congestion": 2,
+    "GET /governance/review": 11,
+    "GET /governance/reviews": 11,
+    "POST /governance/review": 6,
+    "POST /governance/reviews": 5,
+    "POST /acknowledge": 5
+  },
+  "consoleErrors": [
+    {
+      "kind": "log",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found) http://127.0.0.1:5173/favicon.ico"
+    }
+  ],
+  "failedRequests": [
+    {
+      "status": 404,
+      "url": "http://127.0.0.1:5173/favicon.ico"
+    }
+  ],
+  "notes": [],
+  "finishedAt": "2026-12-25T06:32:06.545Z",
+  "ok": true
+}

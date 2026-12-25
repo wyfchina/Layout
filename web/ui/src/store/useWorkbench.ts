@@ -113,6 +113,8 @@ export interface WorkbenchState {
   selectScenario: (scenarioId: string) => Promise<void>;
   refreshCase: () => Promise<void>;
   refreshComparison: () => Promise<void>;
+  /** 只刷新情景视图（如保存 solver_opt 后），不覆盖画布草稿布局与预览评估 */
+  refreshScenarioViews: () => Promise<void>;
 
   setNav: (nav: NavKey) => void;
   setViewMode: (mode: ViewMode) => void;
@@ -395,6 +397,17 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
     } catch (error) {
       set({ comparison: null });
       get().pushToast(`多方案对比加载失败：${errorMessage(error)}`, 'warn');
+    }
+  },
+
+  async refreshScenarioViews() {
+    const { caseId, scenarioId } = get();
+    if (!caseId || !scenarioId) return;
+    try {
+      const scenario = await api.getScenario(caseId, scenarioId);
+      set({ scenario });
+    } catch (error) {
+      get().pushToast(`情景视图刷新失败：${errorMessage(error)}`, 'warn');
     }
   },
 

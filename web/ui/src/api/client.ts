@@ -1,13 +1,16 @@
 /**
- * 后端 REST 客户端：与 web/api 的路由一一对应（阶段 2A 的 14 个接口 + 阶段 2B 的 2 个删除接口）。
+ * 后端 REST 客户端：与 web/api 的路由一一对应（阶段 2 的 16 个接口 + 阶段 3A 的 10 个接口
+ * + 阶段 3B 新增的 1 个治理只读接口）。
  * 所有业务数值（KPI、违约、路径、工时、成本）都只从后端回执读取。
  */
 
 import type {
+  AdoptCandidateResponse,
   CaseDetail,
   CaseSummary,
   CloneResponse,
   ComparisonPayload,
+  CongestionPayload,
   ContractIssue,
   DraftPreviewPayload,
   ErrorEnvelope,
@@ -15,17 +18,42 @@ import type {
   FlowDeleteResponse,
   FlowElementRequest,
   FlowElementResponse,
+  GovernanceReview,
+  GovernanceReviewList,
   InputHashes,
+  JobView,
   Layout2D,
+  OptimizeSubmitResponse,
   Receipt,
   ReceiptRow,
   SaveLayoutResponse,
   ScenarioPayload,
+  SensitivityPayload,
+  SolverOptSaveResponse,
+  SolverOptView,
   StationDeleteResponse,
   StationElementRequest,
   StationElementResponse,
   ValidateResponse,
 } from './types';
+
+export interface SensitivityRequestPayload {
+  mode: 'volume_sweep' | 'edge_closure' | 'fleet_reduction';
+  multipliers?: number[];
+  materialIds?: string[];
+  closedEdgeIds?: string[];
+  fleetDelta?: Array<{ equipmentId: string; deltaQty: number }>;
+}
+
+export type AcknowledgeAction = 'plan_fix' | 'waive_with_evidence' | 'accepted_risk';
+
+export interface AcknowledgePayload {
+  findingId: string;
+  action: AcknowledgeAction;
+  rationale: string;
+  signerName: string;
+}
+
 
 export class ApiError extends Error {
   readonly status: number;
@@ -172,6 +200,84 @@ export const api = {
       `/api/cases/${caseId}/scenarios/${scenarioId}/elements/flow/${encodeURIComponent(flowId)}`,
       { method: 'DELETE' },
     ),
+
+  /** 17. PUT .../views/solver_opt —— 仅可写草稿（基准 403、契约不通过 422 且不落盘） */
+  saveSolverOpt: (caseId: string, scenarioId: string, view: SolverOptView) =>
+    request<SolverOptSaveResponse>(
+      `/api/cases/${caseId}/scenarios/${scenarioId}/views/solver_opt`,
+      { method: 'PUT', body: jsonBody(view) },
+    ),
+
+  /** 18. POST .../optimize —— 提交异步寻优任务（不修改当前情景） */
+  submitOptimize: (
+    caseId: string,
+    scenarioId: string,
+    payload: { solverOptOverride?: SolverOptView },
+  ) =>
+    request<OptimizeSubmitResponse>(`/api/cases/${caseId}/scenarios/${scenarioId}/optimize`, {
+      method: 'POST',
+      body: jsonBody(payload),
+    }),
+
+  /** 19. GET /api/jobs/{job_id} —— 任务状态、进度与经权威复核的候选列表 */
+  getJob: (jobId: string) => request<JobView>(`/api/jobs/${encodeURIComponent(jobId)}`),
+
+  /** 20. POST /api/jobs/{job_id}/cancel —— 幂等；非本进程运行中 409 */
+  cancelJob: (jobId: string) =>
+    request<JobView>(`/api/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' }),
+
+  /** 21. POST /api/jobs/{job_id}/candidates/{rank}/adopt —— 采纳为未批准草稿（只写 output/workspaces/） */
+  adoptCandidate: (
+    jobId: string,
+    rank: number,
+    payload: { newScenarioId: string; scenarioName: string; description?: string },
+  ) =>
+    request<AdoptCandidateResponse>(
+      `/api/jobs/${encodeURIComponent(jobId)}/candidates/${rank}/adopt`,
+      { method: 'POST', body: jsonBody(payload) },
+    ),
+
+  /** 22. POST .../sensitivity —— 无副作用敏感性压测（不写盘不写库） */
+  runSensitivity: (caseId: string, scenarioId: string, payload: SensitivityRequestPayload) =>
+    request<SensitivityPayload>(`/api/cases/${caseId}/scenarios/${scenarioId}/sensitivity`, {
+      method: 'POST',
+      body: jsonBody(payload),
+    }),
+
+  /** 23. POST .../congestion —— 无副作用高峰拥堵推演（缺 des_sim 时回退未批准假设） */
+  runCongestion: (caseId: string, scenarioId: string, payload: { peakFactorOverride?: number }) =>
+    request<CongestionPayload>(`/api/cases/${caseId}/scenarios/${scenarioId}/congestion`, {
+      method: 'POST',
+      body: jsonBody(payload),
+    }),
+
+  /** 24. POST .../governance/review —— 发起四模块分权治理审查（只质询不否决） */
+  createGovernanceReview: (
+    caseId: string,
+    scenarioId: string,
+    payload: { mode?: 'deterministic_only' | 'llm_assisted' } = {},
+  ) =>
+    request<GovernanceReview>(
+      `/api/cases/${caseId}/scenarios/${scenarioId}/governance/review`,
+      { method: 'POST', body: jsonBody(payload) },
+    ),
+
+  /** 25. GET .../governance/reviews —— 审查摘要列表（动态标注 isStale） */
+  listGovernanceReviews: (caseId: string, scenarioId: string) =>
+    request<GovernanceReviewList>(
+      `/api/cases/${caseId}/scenarios/${scenarioId}/governance/reviews`,
+    ),
+
+  /** 26. POST /api/governance/reviews/{review_id}/acknowledge —— 逐条人工签认 */
+  acknowledgeFinding: (reviewId: string, payload: AcknowledgePayload) =>
+    request<GovernanceReview>(
+      `/api/governance/reviews/${encodeURIComponent(reviewId)}/acknowledge`,
+      { method: 'POST', body: jsonBody(payload) },
+    ),
+
+  /** 27. GET /api/governance/reviews/{review_id} —— 3B 新增：刷新后继续签认（避免重复发起覆盖签认） */
+  getGovernanceReview: (reviewId: string) =>
+    request<GovernanceReview>(`/api/governance/reviews/${encodeURIComponent(reviewId)}`),
 };
 
 export type { EvaluationPayload };

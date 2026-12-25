@@ -914,6 +914,20 @@ def test_governance_review_acknowledge_and_export(client: TestClient) -> None:
     assert listing["reviews"][0]["isStale"] is False
     assert listing["reviews"][0]["gateStatus"] == "pending"
 
+    # 阶段 3B 新增只读接口 #27：按 reviewId 取回完整审查（签认台刷新后继续签认）
+    fetched = client.get(f"/api/governance/reviews/{review_id}")
+    assert fetched.status_code == 200, fetched.text
+    full = fetched.json()
+    assert full["reviewId"] == review_id
+    assert full["isStale"] is False
+    assert full["mandatoryFindingIds"] == mandatory
+    assert set(full["modules"]) == {"knowledge", "diagnosis", "compliance", "adversarial"}
+    assert full["modules"]["adversarial"]["findings"]
+
+    missing_review = client.get("/api/governance/reviews/rev-not-exist")
+    assert missing_review.status_code == 404
+    assert missing_review.json()["errorCode"] == "GOVERNANCE_REVIEW_NOT_FOUND"
+
     unknown_review = client.post(
         "/api/governance/reviews/rev-not-exist/acknowledge",
         json={
@@ -967,6 +981,12 @@ def test_governance_review_acknowledge_and_export(client: TestClient) -> None:
     assert summary["gateStatus"] == "cleared"
     assert summary["acknowledgedCount"] == summary["mandatoryCount"]
 
+    # 签认完成后按 reviewId 重新读取：签认记录随审查一并返回（刷新页面不丢签认）
+    resumed = client.get(f"/api/governance/reviews/{review_id}")
+    assert resumed.status_code == 200
+    assert resumed.json()["gateStatus"] == "cleared"
+    assert len(resumed.json()["acknowledgments"]) == len(mandatory)
+
     exported = client.get(f"/api/cases/{CASE_ID}/export/html")
     assert exported.status_code == 200
     html = exported.text
@@ -1007,6 +1027,11 @@ def test_governance_review_becomes_stale_after_layout_change(
     summary = listed.json()["reviews"][0]
     assert summary["isStale"] is True
     assert summary["gateStatus"] == "stale"
+
+    stale_full = client.get(f"/api/governance/reviews/{review_id}")
+    assert stale_full.status_code == 200
+    assert stale_full.json()["isStale"] is True
+    assert stale_full.json()["gateStatus"] == "stale"
 
     rejected = client.post(
         f"/api/governance/reviews/{review_id}/acknowledge",

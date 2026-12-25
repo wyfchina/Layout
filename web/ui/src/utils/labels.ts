@@ -415,3 +415,192 @@ export function fmtSignedPct(value: number | null | undefined, digits = 2): stri
   const sign = value > 0 ? '+' : '';
   return `${sign}${fmt(value, digits)}%`;
 }
+
+// ---------------------------------------------------------------------------
+// 阶段 3B：寻优任务 / 敏感性压测 / 高峰拥堵 / 治理签认 的中文标签与格式化。
+// 全部为纯函数（便于 vitest 直接覆盖），组件内不写死颜色，进度条与徽标只用语义类名。
+// ---------------------------------------------------------------------------
+
+export const JOB_STATUS_LABEL: Record<string, string> = {
+  queued: '排队中',
+  running: '求解中',
+  completed: '已完成',
+  failed: '未找到可行解',
+  cancelled: '已取消',
+};
+
+export function jobStatusLabel(status: string | null | undefined): string {
+  if (!status) return '—';
+  return JOB_STATUS_LABEL[status] ?? status;
+}
+
+export const GATE_STATUS_LABEL: Record<string, string> = {
+  pending: '待逐条回应必答项',
+  cleared: '已签认放行',
+  stale: '布局已变更，旧签认已过期',
+};
+
+export function gateStatusLabel(gateStatus: string | null | undefined): string {
+  if (!gateStatus) return '未审查';
+  return GATE_STATUS_LABEL[gateStatus] ?? gateStatus;
+}
+
+export const ACK_ACTION_LABEL: Record<string, string> = {
+  plan_fix: '计划整改',
+  waive_with_evidence: '凭依据豁免',
+  accepted_risk: '知悉并接受风险',
+};
+
+export function ackActionLabel(action: string | null | undefined): string {
+  if (!action) return '—';
+  return ACK_ACTION_LABEL[action] ?? action;
+}
+
+export const CONFLICT_TYPE_LABEL: Record<string, string> = {
+  mixed_traffic: '人车混行',
+  counter_flow: '双向对冲',
+};
+
+export function conflictTypeLabel(conflictType: string | null | undefined): string {
+  if (!conflictType) return '—';
+  return CONFLICT_TYPE_LABEL[conflictType] ?? conflictType;
+}
+
+export const CAPACITY_SOURCE_LABEL: Record<string, string> = {
+  des_sim: '仿真视图给定',
+  default_reference: '按净宽默认参考',
+};
+
+export function capacitySourceLabel(source: string | null | undefined): string {
+  if (!source) return '—';
+  return CAPACITY_SOURCE_LABEL[source] ?? source;
+}
+
+export const PEAK_FACTOR_SOURCE_LABEL: Record<string, string> = {
+  'views/des_sim.json': '高峰仿真视图给定',
+  'assumptions.json:conceptualPeakFactor': '概念性高峰尖峰系数（未批准假设）',
+  request_override: '本次请求显式覆盖',
+  default: '引擎默认系数',
+};
+
+export function peakFactorSourceLabel(source: string | null | undefined): string {
+  if (!source) return '—';
+  return PEAK_FACTOR_SOURCE_LABEL[source] ?? source;
+}
+
+export const GOVERNANCE_MODULE_LABEL: Record<string, string> = {
+  compliance: '规则合规',
+  adversarial: '对抗式前提证伪',
+  diagnosis: '异常诊断',
+  knowledge: '知识拓展',
+};
+
+export function governanceModuleLabel(module: string | null | undefined): string {
+  if (!module) return '—';
+  return GOVERNANCE_MODULE_LABEL[module] ?? module;
+}
+
+const UNIT_LABEL: Record<string, string> = {
+  '%': '%',
+  CNY: '元',
+  count: '个',
+  enum: '',
+  h: '小时',
+  m: 'm',
+  ratio: '',
+  'trips/period': '车次/周期',
+  year: '年',
+};
+
+export type Tone = 'ok' | 'warn' | 'bad' | 'muted';
+
+/** 引擎分级 → 语义色调：拥堵 green/amber/red、负荷 normal/approaching/over */
+export function gradeTone(grade: string | null | undefined): Tone {
+  switch (grade) {
+    case 'green':
+    case 'normal':
+      return 'ok';
+    case 'amber':
+    case 'approaching':
+      return 'warn';
+    case 'red':
+    case 'over':
+      return 'bad';
+    default:
+      return 'muted';
+  }
+}
+
+/** 进度条宽度百分比（0–100，裁剪越界值，缺失值按 0 处理） */
+export function barPercent(value: number | null | undefined, max = 1): number {
+  if (value === null || value === undefined || Number.isNaN(value) || max <= 0) return 0;
+  return Math.max(0, Math.min(100, (value / max) * 100));
+}
+
+/** 解析产量倍率输入（逗号 / 空格 / 中文逗号分隔），去重并升序，最多 8 档 */
+export function parseMultipliers(text: string): { values: number[]; error: string | null } {
+  const parts = text
+    .split(/[,，\s]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return { values: [], error: '请至少填写一个产量倍率' };
+  const values: number[] = [];
+  for (const part of parts) {
+    const num = Number(part);
+    if (!Number.isFinite(num) || num <= 0) {
+      return { values: [], error: `倍率「${part}」不是大于 0 的数字` };
+    }
+    values.push(num);
+  }
+  const unique = Array.from(new Set(values)).sort((a, b) => a - b);
+  if (unique.length > 8) return { values: [], error: '倍率最多 8 档' };
+  return { values: unique, error: null };
+}
+
+/** 治理证据项 → 中文一行文本（业务视角；单位按中文口径展示） */
+export function evidenceText(item: { label: string; value: number | string; unit: string }): string {
+  const raw = typeof item.value === 'number' ? item.value : Number(item.value);
+  const value =
+    typeof item.value === 'number' || Number.isFinite(raw)
+      ? fmt(raw, Number.isInteger(raw) ? 0 : 2)
+      : String(item.value);
+  const unit = UNIT_LABEL[item.unit] ?? item.unit;
+  return `${item.label}：${value}${unit ? ` ${unit}` : ''}`;
+}
+
+/** 门控横幅文案：未审查 / 待逐条回应必答项（X/Y）/ 已签认放行 / 布局已变更需复审 */
+export function gateBannerText(input: {
+  hasReview: boolean;
+  gateStatus: string | null | undefined;
+  isStale: boolean;
+  mandatoryCount: number;
+  acknowledgedCount: number;
+}): { tone: Tone; title: string; detail: string } {
+  if (!input.hasReview) {
+    return {
+      tone: 'muted',
+      title: '未审查',
+      detail: '当前情景尚未发起治理审查；发起后需逐条回应必答质询方可放行。',
+    };
+  }
+  if (input.isStale || input.gateStatus === 'stale') {
+    return {
+      tone: 'bad',
+      title: '布局已变更，旧签认已过期需复审',
+      detail: '绑定摘要与当前情景不一致；请重新发起治理审查后再逐条签认。',
+    };
+  }
+  if (input.gateStatus === 'cleared') {
+    return {
+      tone: 'ok',
+      title: '已签认放行',
+      detail: `必答质询 ${input.mandatoryCount} 条已全部逐条回应并签认；导出的评审报告将附签认附录。`,
+    };
+  }
+  return {
+    tone: 'warn',
+    title: `待逐条回应必答项（${input.acknowledgedCount}/${input.mandatoryCount}）`,
+    detail: '每条必答质询须填写处置动作、理由与签认人；未清零前导出的报告仅给出未签认提示。',
+  };
+}
+

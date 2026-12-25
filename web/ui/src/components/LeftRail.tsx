@@ -24,8 +24,8 @@ const NAV_ITEMS: NavItem[] = [
   { key: 'flows', label: '流线与热力分析', icon: <Activity size={19} strokeWidth={1.8} /> },
   { key: 'ledger', label: '基础数据台账', icon: <Database size={19} strokeWidth={1.8} /> },
   { key: 'compare', label: '多方案对比', icon: <BarChart size={19} strokeWidth={1.8} /> },
-  { key: 'governance', label: '合规与安全审查', icon: <Shield size={19} strokeWidth={1.8} /> },
-  { key: 'optimize', label: '自动排布预览（下阶段）', icon: <Target size={19} strokeWidth={1.8} /> },
+  { key: 'governance', label: '治理审查与签认', icon: <Shield size={19} strokeWidth={1.8} /> },
+  { key: 'optimize', label: '自动排布寻优', icon: <Target size={19} strokeWidth={1.8} /> },
 ];
 
 const SHORTCUTS: Array<{ keys: string; label: string }> = [
