@@ -73,6 +73,7 @@ Layout/
 | 基准算例规格与手算期望表 | `docs/benchmark-mfg-wh-01-spec.md` |
 | Web 工作台与 FastAPI 接口设计 | `docs/web-workbench-design.md` |
 | 阶段 3 寻优、推演与 AI 治理设计 | `docs/stage3-optimization-and-governance-design.md` |
+| 阶段 4A 建案、导数与底图建廊设计 | `docs/stage4a-case-authoring-and-import-design.md` |
 | JSON Schema 契约与关系注册表 | `profiles/`（索引见 [profiles/README.md](profiles/README.md)） |
 | 参考 PDF 原件（只读） | `docs/pdf/`（`Layout_iQ_User_Guide.pdf`、`Layout_iQ_Tutorial.pdf`） |
 | 验证证据与评测留档 | `docs/evidence/` |

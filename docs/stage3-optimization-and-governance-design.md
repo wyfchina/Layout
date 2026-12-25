@@ -1,8 +1,8 @@
 # 自动布局寻优、敏感性推演与分权 AI 治理设计（阶段 3）
 
-- 文档版本：`v0.3`
-- 更新日期：`2026-12-25`
-- 修订说明：按阶段 3B 拍板补登记只读审查回查接口 #27（阶段 3 新增 11 个端点，全系统共 27 个业务 REST 接口）；含 v0.2 寻优双基准黄金预期与混行/逆流边实测口径。
+- 文档版本：`v0.4`
+- 更新日期：`2026-12-26`
+- 修订说明：三项历史挂起项全部正式定版（混行边实测口径与案例级导出已闭环；§4.4 `numeric_guard` 升级为仅校验紧跟业务量纲的 `0–9` 个位数）。含 v0.3 接口 #27（共 27 个业务 REST 接口）与 v0.2 寻优双基准口径。
 - 上游依据：[data-contract-and-views.md](data-contract-and-views.md)、[metrics-and-routing-spec.md](metrics-and-routing-spec.md)、[benchmark-mfg-wh-01-spec.md](benchmark-mfg-wh-01-spec.md)、[web-workbench-design.md](web-workbench-design.md)、[stage2-verification.md](evidence/stage2-verification.md)
 - 冻结契约依赖：`profiles/schemas/views/solver_opt.schema.json`、`profiles/schemas/views/des_sim.schema.json`、`profiles/schemas/bundles/calculation_receipt.schema.json`
 
@@ -142,7 +142,7 @@ flowchart LR
 
 - **默认模式（`deterministic_only`）**：零外网请求，保证在企业内网与自动化回归测试中结果逐位可复现。
 - **可选 LLM 增强模式**：仅当环境变量同时提供 `LAYOUT_LLM_BASE_URL`、`LAYOUT_LLM_API_KEY`、`LAYOUT_LLM_MODEL` 时，`llm_adapter.py` 经 `httpx` 调用 OpenAI 兼容接口为 4 个模块生成更自然的中文补充说明，且严格禁止模型自行计算任何数字。
-- **数字一致性护栏（`numeric_guard.py`）**：对 LLM 返回的每一段文本执行正则数值抽取，并与关联 `receipt`、`comparison` 及 `edgeLoads` 中的白名单数值集合比对（容差 `0.05` 或相对误差 `0.5%`）；一旦检测到疑似编造或错引数字，**立即丢弃 LLM 文本并自动回退至确定性模板**，同时在审查回执中记录 `llmFallbackReason: "NUMERIC_MISMATCH"`。
+- **数字一致性护栏（`numeric_guard.py`）**：对 LLM 返回的每一段文本执行正则数值抽取，并与关联 `receipt`、`comparison` 及 `edgeLoads` 中的白名单数值集合比对（容差 `0.05` 或相对误差 `0.5%`）；对于 `0–9` 个位数，放行「第 N 项/步/条」等中文序数与无量纲散文计数（如「分 2 步」），但凡紧跟业务/物理计量单位（`台/处/条/段/个/班/年/天/日/小时/分钟/秒/米/平方米/平米/元/万元/倍/次/车次/件/托/吨/千克/公斤/度/%/°/m/m²/㎡/m2/h/hr/s/sec/kg/CNY`）且无「第」前缀的 `0–9` 个位数均须纳入白名单一致性核验。一旦检测到疑似编造或错引数字，**立即丢弃 LLM 文本并自动回退至确定性模板**，同时在审查回执中记录 `llmFallbackReason: "NUMERIC_MISMATCH"`。
 
 ### 4.5 强制质询门控与哈希绑定失效规则
 
