@@ -223,3 +223,23 @@ class AcknowledgeRequest(BaseModel):
     action: Literal["plan_fix", "waive_with_evidence", "accepted_risk"]
     rationale: str = Field(min_length=1, max_length=2000)
     signerName: str = Field(min_length=1, max_length=120)
+
+
+class CreateCaseRequest(BaseModel):
+    """新建工作区空白案例（阶段 4A-1 #28）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    caseId: str = Field(min_length=1, max_length=64)
+    caseName: str = Field(min_length=1, max_length=120)
+    floorWidthM: float = Field(default=40.0, gt=0)
+    floorLengthM: float = Field(default=24.0, gt=0)
+    evaluationPeriod: Literal["per_shift", "per_day", "per_week", "per_month", "per_year"] = "per_day"
+    periodWorkHours: float = Field(default=8.0, gt=0)
+    periodsPerYear: int = Field(default=250, gt=0)
+    targetUtilization: float = Field(default=0.85, gt=0, le=1)
+    dataOrigin: Literal["production", "synthetic_demo", "simulation"] = "production"
+    description: str | None = Field(default=None, max_length=2000)
+    includeDefaultEquipment: bool = False
+    includePerimeterAisle: bool = False
+    includeDefaultPeakAssumption: bool = False

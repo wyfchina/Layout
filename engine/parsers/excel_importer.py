@@ -1,0 +1,1323 @@
+"""阶段 4A-1：标准化 6 页签 Excel 两阶段预检（Dry-Run）与原子导入器。
+
+- ``dry_run=True``：严格只读零写盘，逐行用中文报清每个填错的单元格，并返回暂存带排布预览；
+- ``dry_run=False``：存在任意 ``error`` 时拒绝落盘；全部通过后经暂存目录 + ``validate_case_package()``
+  门禁原子落盘，并返回确定性初始评估回执摘要。
+
+两种落盘模式：
+
+- ``mode="create_case"``：新建工作区案例（默认生成距四壁内缩 2.0 m 的环形主通道，
+  因为 6 页签台账不含走廊信息）；
+- ``mode="update_anchors"``：仅更新**工作区已有案例**的主锚点，保留既有工位坐标与走廊图，
+  新增工位追加到暂存带，被移除工位从放置表清理。
+
+溯源标记统一为 ``sourceSystem="excel-template-import"``、``sourceRecordId="<sheet>!R<row>"``；
+``authorityStatus`` 只允许 ``candidate_not_approved`` 或 ``field_verified``，严禁 ``approved``。
+"""
+
+from __future__ import annotations
+
+import io
+import re
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from openpyxl import load_workbook
+
+from engine.contracts import validate_anchors, validate_assumptions, validate_view
+from engine.exporters.template_exporter import (
+    CLOSENESS_GRADES,
+    DATA_ORIGIN_LABELS,
+    DISTANCE_BASIS_LABELS,
+    FLOW_TYPE_LABELS,
+    INSTRUCTION_MARKER,
+    MATERIAL_CLASS_LABELS,
+    PERIOD_LABELS,
+    RULE_CATEGORY_LABELS,
+    SEVERITY_LABELS,
+    SHEET_EQUIPMENT,
+    SHEET_FLOWS,
+    SHEET_MATERIALS,
+    SHEET_PROJECT,
+    SHEET_ROLES,
+    SHEET_RULES,
+    SPACE_CLASS_LABELS,
+    TRANSPORT_MODE_LABELS,
+    YES_NO_LABELS,
+    canonical_header,
+    sample_rows_from_workbook,
+    spec_by_name,
+)
+from engine.parsers.case_builder import (
+    BASELINE_SCENARIO_ID,
+    CASE_ID_PATTERN,
+    CLEARANCE_DEFAULTS,
+    DEFAULT_REVISION,
+    DEFAULT_ROLE_HEIGHT_M,
+    DEFAULT_ROLE_LENGTH_M,
+    DEFAULT_ROLE_WIDTH_M,
+    EVALUATION_PERIODS,
+    RULE_EXPLANATION_DEFAULTS,
+    STANDARD_EXTENSION,
+    CaseConflictError,
+    IdRegistry,
+    base_entity,
+    build_case_meta,
+    build_placement,
+    build_scenario_meta,
+    case_files,
+    compose_layout_with_staging,
+    empty_anchors,
+    empty_assumptions,
+    initial_receipt_summary,
+    slugify,
+    update_workspace_case_anchors,
+    write_case_package,
+)
+from engine.solvers import geometry as geo
+
+MAX_FILE_BYTES = 5 * 1024 * 1024
+ALLOWED_EXTENSIONS: tuple[str, ...] = (".xlsx",)
+ALLOWED_AUTHORITY_DEFAULTS: tuple[str, ...] = ("candidate_not_approved", "field_verified")
+SOURCE_SYSTEM = "excel-template-import"
+TEMPORAL_GROUP_DEFAULT = "historical_current_state"
+IMPORT_MODES: tuple[str, ...] = ("create_case", "update_anchors")
+DEFAULT_HIERARCHY_VALUE = "unspecified"
+
+
+class ExcelImportError(Exception):
+    """文件级错误（扩展名 / 大小 / 无法解析），由接口层转 400 或 413。"""
+
+    def __init__(self, message: str, *, error_code: str = "INVALID_FILE"):
+        super().__init__(message)
+        self.error_code = error_code
+
+
+@dataclass(frozen=True)
+class ImportIssue:
+    """一条中文逐行定位问题。"""
+
+    sheet: str
+    row: int
+    column: str
+    severity: str
+    message: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "sheet": self.sheet,
+            "row": self.row,
+            "column": self.column,
+            "severity": self.severity,
+            "message": self.message,
+        }
+
+
+@dataclass
+class _Collector:
+    issues: list[ImportIssue] = field(default_factory=list)
+
+    def error(self, sheet: str, row: int, column: str, message: str) -> None:
+        self.issues.append(ImportIssue(sheet, row, column, "error", message))
+
+    def warning(self, sheet: str, row: int, column: str, message: str) -> None:
+        self.issues.append(ImportIssue(sheet, row, column, "warning", message))
+
+    @property
+    def has_errors(self) -> bool:
+        return any(issue.severity == "error" for issue in self.issues)
+
+    def counts(self) -> dict[str, int]:
+        return {
+            "errorCount": sum(1 for issue in self.issues if issue.severity == "error"),
+            "warningCount": sum(1 for issue in self.issues if issue.severity == "warning"),
+        }
+
+
+def _text(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value.strip()
+    return str(value).strip()
+
+
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    text = _text(value).replace(",", "").replace("，", "")
+    if not text:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def _integer(value: Any) -> int | None:
+    number = _number(value)
+    if number is None or abs(number - round(number)) > 1e-9:
+        return None
+    return int(round(number))
+
+
+def _enum(value: Any, labels: Mapping[str, str], allowed: Sequence[str]) -> str | None:
+    text = _text(value)
+    if not text:
+        return None
+    if text in labels:
+        return labels[text]
+    for candidate in allowed:
+        if candidate.lower() == text.lower():
+            return candidate
+    return None
+
+
+def _bool_label(value: Any) -> bool | None:
+    text = _text(value)
+    if not text:
+        return None
+    if text in YES_NO_LABELS:
+        return YES_NO_LABELS[text]
+    lowered = text.lower()
+    if lowered in ("true", "yes", "y", "1"):
+        return True
+    if lowered in ("false", "no", "n", "0"):
+        return False
+    return None
+
+
+def _split_tags(value: Any) -> list[str]:
+    text = _text(value)
+    if not text:
+        return []
+    return [item.strip() for item in re.split(r"[,，、;；]", text) if item.strip()]
+
+
+def _is_blank_row(values: Mapping[str, Any]) -> bool:
+    return all(not _text(item) for item in values.values())
+
+
+def _read_sheet_rows(
+    worksheet: Any,
+    sheet_name: str,
+    *,
+    skip_rows: Collection[int],
+    collector: _Collector,
+) -> list[tuple[int, dict[str, Any]]]:
+    """读取页签数据行（跳过表头行、说明行、空行与被忽略的示例行）。"""
+    spec = spec_by_name(sheet_name)
+    header_cells = [canonical_header(cell.value) for cell in worksheet[1]]
+    column_by_header: dict[str, int] = {}
+    for index, header in enumerate(header_cells, start=1):
+        if header and header not in column_by_header:
+            column_by_header[header] = index
+
+    missing = [header for header in spec.headers if header not in column_by_header]
+    if missing:
+        collector.error(
+            sheet_name,
+            1,
+            "、".join(missing),
+            f"{sheet_name} 缺少必需表头：{'、'.join(missing)}（请勿删除或改写第 1 行中文表头）。",
+        )
+        return []
+
+    rows: list[tuple[int, dict[str, Any]]] = []
+    for row_index in range(2, int(worksheet.max_row or 1) + 1):
+        values = {
+            header: worksheet.cell(row=row_index, column=column).value
+            for header, column in column_by_header.items()
+        }
+        if not values or _is_blank_row(values):
+            continue
+        first_value = _text(next(iter(values.values())))
+        if first_value.startswith(INSTRUCTION_MARKER):
+            continue
+        if row_index == 2:
+            continue
+        if row_index in skip_rows:
+            continue
+        rows.append((row_index, values))
+    return rows
+
+
+@dataclass
+class _RoleDraft:
+    role: dict[str, Any]
+    width_m: float
+    length_m: float
+    rotation_deg: float
+    height_m: float
+    is_locked: bool
+    pos_x: float | None
+    pos_y: float | None
+    row: int
+    display_name: str
+
+
+def _reference(kind: str, entity_id: str) -> dict[str, str]:
+    return {"kind": kind, "id": entity_id, "revision": DEFAULT_REVISION}
+
+
+class _WorkbookParser:
+    """把 6 页签台账解析成主锚点 + 布局草稿，同时收集中文逐行问题。"""
+
+    def __init__(
+        self,
+        *,
+        authority_status: str,
+        floor_dims: tuple[float, float] | None,
+    ) -> None:
+        self.authority_status = authority_status
+        self.floor_dims = floor_dims
+        self.collector = _Collector()
+        self.registry = IdRegistry()
+        self.anchors = empty_anchors()
+        self.assumptions = empty_assumptions()
+        self.roles: list[_RoleDraft] = []
+        self.role_lookup: dict[str, str] = {}
+        self.material_lookup: dict[str, str] = {}
+        self.equipment_lookup: dict[str, str] = {}
+        self.evaluator_lookup: dict[str, str] = {}
+        self.case_fields: dict[str, Any] = {}
+        self.data_origin = "production"
+        self.evaluation_period = "per_day"
+
+    # -- 项目信息 ---------------------------------------------------------
+
+    def parse_project(self, rows: list[tuple[int, dict[str, Any]]]) -> None:
+        sheet = SHEET_PROJECT
+        if not rows:
+            self.collector.error(sheet, 2, "案例名称", "1_项目信息 没有任何数据行，请至少填写案例名称与厂房宽高。")
+            return
+        row, values = rows[0]
+        if len(rows) > 1:
+            self.collector.warning(sheet, rows[1][0], "案例名称", "1_项目信息 只读取第一行数据，其余行已忽略。")
+
+        case_name = _text(values.get("案例名称"))
+        if not case_name:
+            self.collector.error(sheet, row, "案例名称", "案例名称为必填项，请填写中文业务名称。")
+
+        width = _number(values.get("厂房宽(m)"))
+        length = _number(values.get("厂房长(m)"))
+        if width is None or width <= 0:
+            self.collector.error(sheet, row, "厂房宽(m)", f"厂房宽必须为正数，收到：{_text(values.get('厂房宽(m)')) or '空'}")
+        if length is None or length <= 0:
+            self.collector.error(sheet, row, "厂房长(m)", f"厂房长必须为正数，收到：{_text(values.get('厂房长(m)')) or '空'}")
+
+        raw_case_id = _text(values.get("案例编号"))
+        case_id = raw_case_id or slugify(case_name, fallback="case")
+        if not CASE_ID_PATTERN.fullmatch(case_id):
+            self.collector.error(
+                sheet,
+                row,
+                "案例编号",
+                f"案例编号「{case_id}」不合法，仅允许字母、数字、下划线与连字符（1–64 字符）。",
+            )
+
+        period = _enum(values.get("评价周期"), PERIOD_LABELS, EVALUATION_PERIODS) or "per_day"
+        hours = _number(values.get("周期工时(h)"))
+        if hours is None:
+            hours = 8.0
+        elif hours <= 0:
+            self.collector.error(sheet, row, "周期工时(h)", f"周期工时必须为正数，收到：{hours}")
+        periods_per_year = _integer(values.get("年周期数"))
+        if periods_per_year is None:
+            periods_per_year = 250
+        elif periods_per_year <= 0:
+            self.collector.error(sheet, row, "年周期数", f"年周期数必须为正整数，收到：{periods_per_year}")
+        utilization = _number(values.get("目标利用率"))
+        if utilization is None:
+            utilization = 0.85
+        elif not 0 < utilization <= 1:
+            self.collector.error(sheet, row, "目标利用率", f"目标利用率必须在 0–1 之间，收到：{utilization}")
+
+        raw_origin = _text(values.get("数据来源"))
+        data_origin = _enum(raw_origin, DATA_ORIGIN_LABELS, ("production", "synthetic_demo", "simulation"))
+        if raw_origin and data_origin is None:
+            self.collector.error(
+                sheet,
+                row,
+                "数据来源",
+                f"数据来源「{raw_origin}」不在允许范围内：{'、'.join(DATA_ORIGIN_LABELS)}。",
+            )
+        self.data_origin = data_origin or "production"
+        self.evaluation_period = period
+
+        self.case_fields = {
+            "caseId": case_id,
+            "caseName": case_name or case_id,
+            "floorWidthM": width,
+            "floorLengthM": length,
+            "evaluationPeriod": period,
+            "periodWorkHours": hours,
+            "periodsPerYear": periods_per_year,
+            "targetUtilization": utilization,
+            "dataOrigin": self.data_origin,
+        }
+
+    # -- 工位与区域 -------------------------------------------------------
+
+    def parse_roles(self, rows: list[tuple[int, dict[str, Any]]]) -> None:
+        sheet = SHEET_ROLES
+        for row, values in rows:
+            name = _text(values.get("工位名称"))
+            if not name:
+                self.collector.error(sheet, row, "工位名称", "工位名称为必填项，请填写中文名称。")
+                continue
+
+            raw_space = _text(values.get("空间类型"))
+            space_class = _enum(raw_space, SPACE_CLASS_LABELS, tuple(SPACE_CLASS_LABELS.values()))
+            if not raw_space:
+                self.collector.error(sheet, row, "空间类型", "空间类型为必填项，请从下拉列表选择。")
+            elif space_class is None:
+                self.collector.error(
+                    sheet,
+                    row,
+                    "空间类型",
+                    f"空间类型「{raw_space}」不在允许范围内：{'、'.join(SPACE_CLASS_LABELS)}。",
+                )
+                space_class = "workstation"
+
+            code = _text(values.get("工位编码"))
+            role_code = self.registry.unique(slugify(code or name, fallback="role"))
+            role_id = f"role-{role_code}"
+
+            width = _number(values.get("宽(m)"))
+            length = _number(values.get("长(m)"))
+            width = DEFAULT_ROLE_WIDTH_M if width is None else width
+            length = DEFAULT_ROLE_LENGTH_M if length is None else length
+            if width <= 0:
+                self.collector.error(sheet, row, "宽(m)", f"工位宽度必须为正数，收到：{width}")
+            if length <= 0:
+                self.collector.error(sheet, row, "长(m)", f"工位长度必须为正数，收到：{length}")
+
+            pos_x = _number(values.get("中心X(m)"))
+            pos_y = _number(values.get("中心Y(m)"))
+            if (pos_x is None) != (pos_y is None):
+                self.collector.error(
+                    sheet,
+                    row,
+                    "中心X(m)" if pos_x is None else "中心Y(m)",
+                    "中心X 与 中心Y 必须同时填写或同时留空（留空将自动排入暂存带）。",
+                )
+                pos_x = pos_y = None
+
+            rotation = _number(values.get("旋转角(°)"))
+            rotation = 0.0 if rotation is None else rotation
+            if not -360.0 <= rotation <= 360.0:
+                self.collector.error(sheet, row, "旋转角(°)", f"旋转角必须在 -360–360 度之间，收到：{rotation}")
+                rotation = 0.0
+
+            raw_locked = _text(values.get("是否锁定"))
+            is_locked = _bool_label(raw_locked)
+            if raw_locked and is_locked is None:
+                self.collector.error(sheet, row, "是否锁定", f"是否锁定只能填「是」或「否」，收到：「{raw_locked}」。")
+                is_locked = False
+            is_locked = bool(is_locked)
+
+            height = _number(values.get("高度(m)"))
+            height = DEFAULT_ROLE_HEIGHT_M if height is None else height
+            if height < 0:
+                self.collector.error(sheet, row, "高度(m)", f"工位高度不能为负数，收到：{height}")
+
+            if pos_x is not None and pos_y is not None and self.floor_dims is not None:
+                placement = build_placement(
+                    role_id=role_id,
+                    pos_x=pos_x,
+                    pos_y=pos_y,
+                    width_m=width,
+                    length_m=length,
+                    rotation_deg=rotation,
+                    height_m=height,
+                    is_locked=is_locked,
+                )
+                world = geo.placement_world_polygon(placement)
+                xs = [point[0] for point in world]
+                ys = [point[1] for point in world]
+                floor_width, floor_length = self.floor_dims
+                if min(xs) < -1e-9 or max(xs) > floor_width + 1e-9 or min(ys) < -1e-9 or max(ys) > floor_length + 1e-9:
+                    self.collector.error(
+                        sheet,
+                        row,
+                        "中心X(m)",
+                        f"工位「{name}」的占位超出厂房边界（厂房 {floor_width:g} m × {floor_length:g} m），"
+                        "请调整中心坐标或宽高。",
+                    )
+
+            entity = base_entity(
+                "ManufacturingRole",
+                role_id,
+                data_origin=self.data_origin,
+                authority_status=self.authority_status,
+                temporal_group=TEMPORAL_GROUP_DEFAULT,
+                source_system=SOURCE_SYSTEM,
+                source_record_id=f"{sheet}!R{row}",
+                standard_entity="HierarchyScope / EquipmentRole",
+            )
+            hierarchy = {
+                "enterprise": slugify(_text(values.get("企业")) or DEFAULT_HIERARCHY_VALUE),
+                "site": slugify(_text(values.get("工厂")) or DEFAULT_HIERARCHY_VALUE),
+                "area": slugify(_text(values.get("车间")) or DEFAULT_HIERARCHY_VALUE),
+                "workCenter": slugify(_text(values.get("工段")) or DEFAULT_HIERARCHY_VALUE),
+                "workUnit": role_code,
+            }
+            role = {
+                **entity,
+                "roleCode": role_code,
+                "displayName": name,
+                "hierarchyScope": hierarchy,
+                "spaceClass": space_class or "workstation",
+            }
+            tags = _split_tags(values.get("能力标签"))
+            if tags:
+                role["capabilityTags"] = tags
+
+            self.anchors["manufacturingRoles"].append(role)
+            self.roles.append(
+                _RoleDraft(
+                    role=role,
+                    width_m=width,
+                    length_m=length,
+                    rotation_deg=rotation,
+                    height_m=height,
+                    is_locked=is_locked,
+                    pos_x=pos_x,
+                    pos_y=pos_y,
+                    row=row,
+                    display_name=name,
+                )
+            )
+            for key in {name, name.lower(), role_code, role_id, (code or "").lower()}:
+                if key:
+                    self.role_lookup.setdefault(key, role_id)
+
+    # -- 物料与产量 -------------------------------------------------------
+
+    def parse_materials(self, rows: list[tuple[int, dict[str, Any]]]) -> None:
+        sheet = SHEET_MATERIALS
+        for row, values in rows:
+            name = _text(values.get("物料名称"))
+            if not name:
+                self.collector.error(sheet, row, "物料名称", "物料名称为必填项。")
+                continue
+
+            raw_class = _text(values.get("物料类别"))
+            material_class = _enum(raw_class, MATERIAL_CLASS_LABELS, tuple(MATERIAL_CLASS_LABELS.values()))
+            if not raw_class:
+                self.collector.error(sheet, row, "物料类别", "物料类别为必填项，请从下拉列表选择。")
+            elif material_class is None:
+                self.collector.error(
+                    sheet,
+                    row,
+                    "物料类别",
+                    f"物料类别「{raw_class}」不在允许范围内：{'、'.join(MATERIAL_CLASS_LABELS)}。",
+                )
+                material_class = "wip"
+
+            volume = _number(values.get("计划产量"))
+            if volume is None:
+                self.collector.error(sheet, row, "计划产量", "计划产量为必填项，请填写每周期计划产量（非负数）。")
+                volume = 0.0
+            elif volume < 0:
+                self.collector.error(sheet, row, "计划产量", f"计划产量不能为负数，收到：{volume}")
+
+            raw_period = _text(values.get("产量周期"))
+            period_unit = _enum(raw_period, PERIOD_LABELS, EVALUATION_PERIODS)
+            if raw_period and period_unit is None:
+                self.collector.error(
+                    sheet,
+                    row,
+                    "产量周期",
+                    f"产量周期「{raw_period}」不在允许范围内：{'、'.join(PERIOD_LABELS)}。",
+                )
+            period_unit = period_unit or self.evaluation_period
+
+            unit_weight = _number(values.get("单件重(kg)"))
+            if unit_weight is not None and unit_weight < 0:
+                self.collector.error(sheet, row, "单件重(kg)", f"单件重不能为负数，收到：{unit_weight}")
+                unit_weight = None
+            subjective_weight = _number(values.get("主观权重"))
+            subjective_weight = 1.0 if subjective_weight is None else subjective_weight
+            if subjective_weight < 0:
+                self.collector.error(sheet, row, "主观权重", f"主观权重不能为负数，收到：{subjective_weight}")
+                subjective_weight = 1.0
+
+            code = _text(values.get("物料编码"))
+            material_code = code or slugify(name, fallback="mat")
+            material_id = f"mat-{self.registry.unique(slugify(code or name, fallback='mat'))}"
+
+            entity = base_entity(
+                "MaterialDefinition",
+                material_id,
+                data_origin=self.data_origin,
+                authority_status=self.authority_status,
+                temporal_group=TEMPORAL_GROUP_DEFAULT,
+                source_system=SOURCE_SYSTEM,
+                source_record_id=f"{sheet}!R{row}",
+                standard_entity="MaterialDefinition",
+            )
+            material = {
+                **entity,
+                "materialCode": material_code,
+                "displayName": name,
+                "materialClass": material_class or "wip",
+                "plannedVolumePerPeriod": volume,
+                "periodUnit": period_unit,
+                "subjectiveWeight": subjective_weight,
+            }
+            if unit_weight is not None:
+                material["unitWeightKg"] = unit_weight
+            self.anchors["materialDefinitions"].append(material)
+            for key in {name, name.lower(), material_code.lower(), material_id}:
+                self.material_lookup.setdefault(key, material_id)
+
+    # -- 搬运设备 ---------------------------------------------------------
+
+    def parse_equipment(self, rows: list[tuple[int, dict[str, Any]]]) -> None:
+        sheet = SHEET_EQUIPMENT
+        for row, values in rows:
+            name = _text(values.get("设备名称"))
+            if not name:
+                self.collector.error(sheet, row, "设备名称", "设备名称为必填项。")
+                continue
+
+            raw_mode = _text(values.get("搬运方式"))
+            transport_mode = _enum(raw_mode, TRANSPORT_MODE_LABELS, tuple(TRANSPORT_MODE_LABELS.values()))
+            if not raw_mode:
+                self.collector.error(sheet, row, "搬运方式", "搬运方式为必填项，请从下拉列表选择。")
+            elif transport_mode is None:
+                self.collector.error(
+                    sheet,
+                    row,
+                    "搬运方式",
+                    f"搬运方式「{raw_mode}」不在允许范围内：{'、'.join(TRANSPORT_MODE_LABELS)}。",
+                )
+                transport_mode = "manual_cart"
+            mode = transport_mode or "manual_cart"
+            default_width, default_height, default_turning = CLEARANCE_DEFAULTS.get(mode, (1.5, 2.0, 1.5))
+
+            speed = _number(values.get("额定速度(m/s)"))
+            if speed is None:
+                self.collector.error(sheet, row, "额定速度(m/s)", "额定速度为必填项（必须大于 0）。")
+                speed = 1.0
+            elif speed <= 0:
+                self.collector.error(sheet, row, "额定速度(m/s)", f"额定速度必须大于 0，收到：{speed}")
+
+            handling = _number(values.get("装卸时间(s)"))
+            if handling is None:
+                self.collector.error(sheet, row, "装卸时间(s)", "装卸时间为必填项（不能为负数）。")
+                handling = 0.0
+            elif handling < 0:
+                self.collector.error(sheet, row, "装卸时间(s)", f"装卸时间不能为负数，收到：{handling}")
+
+            unit_load = _number(values.get("默认载量"))
+            if unit_load is None:
+                self.collector.error(sheet, row, "默认载量", "默认载量为必填项（必须大于 0）。")
+                unit_load = 1.0
+            elif unit_load <= 0:
+                self.collector.error(sheet, row, "默认载量", f"默认载量必须大于 0，收到：{unit_load}")
+
+            fleet = _integer(values.get("可用台数"))
+            if fleet is None:
+                self.collector.error(sheet, row, "可用台数", "可用台数为必填项（非负整数）。")
+                fleet = 0
+            elif fleet < 0:
+                self.collector.error(sheet, row, "可用台数", f"可用台数不能为负数，收到：{fleet}")
+
+            effectiveness = _number(values.get("综合效率"))
+            effectiveness = 0.85 if effectiveness is None else effectiveness
+            if not 0 < effectiveness <= 1:
+                self.collector.error(sheet, row, "综合效率", f"综合效率必须在 0–1 之间，收到：{effectiveness}")
+                effectiveness = 0.85
+
+            clearance_width = _number(values.get("净宽要求(m)"))
+            clearance_width = default_width if clearance_width is None else clearance_width
+            if clearance_width <= 0:
+                self.collector.error(sheet, row, "净宽要求(m)", f"净宽要求必须大于 0，收到：{clearance_width}")
+                clearance_width = default_width
+            clearance_height = _number(values.get("净高要求(m)"))
+            clearance_height = default_height if clearance_height is None else clearance_height
+            if clearance_height <= 0:
+                self.collector.error(sheet, row, "净高要求(m)", f"净高要求必须大于 0，收到：{clearance_height}")
+                clearance_height = default_height
+            turning = _number(values.get("转弯半径(m)"))
+            turning = default_turning if turning is None else turning
+            if turning < 0:
+                self.collector.error(sheet, row, "转弯半径(m)", f"转弯半径不能为负数，收到：{turning}")
+                turning = default_turning
+
+            costs: dict[str, float] = {}
+            for column, key in (
+                ("购置成本(元)", "capitalCost"),
+                ("能耗(元/h)", "energyCostPerHr"),
+                ("人工(元/h)", "laborCostPerHr"),
+            ):
+                amount = _number(values.get(column))
+                amount = 0.0 if amount is None else amount
+                if amount < 0:
+                    self.collector.error(sheet, row, column, f"{column} 不能为负数，收到：{amount}")
+                    amount = 0.0
+                costs[key] = amount
+
+            code = _text(values.get("设备编码"))
+            profile_code = self.registry.unique(slugify(code or name, fallback="eqp"))
+            profile_id = f"eqp-{profile_code}"
+
+            entity = base_entity(
+                "HandlingEquipmentProfile",
+                profile_id,
+                data_origin=self.data_origin,
+                authority_status=self.authority_status,
+                temporal_group=TEMPORAL_GROUP_DEFAULT,
+                source_system=SOURCE_SYSTEM,
+                source_record_id=f"{sheet}!R{row}",
+                standard_entity="HandlingEquipmentProfile",
+                source_standard=STANDARD_EXTENSION,
+            )
+            profile = {
+                **entity,
+                "profileCode": profile_code,
+                "displayName": name,
+                "transportMode": mode,
+                "ratedSpeedMps": speed,
+                "pickUpDropOffTimeSec": handling,
+                "defaultUnitLoad": unit_load,
+                "effectivenessFactor": effectiveness,
+                "clearanceWidthM": clearance_width,
+                "clearanceHeightM": clearance_height,
+                "turningRadiusM": turning,
+                "costModel": costs,
+                "fleetAvailableQty": fleet,
+            }
+            self.anchors["handlingEquipmentProfiles"].append(profile)
+            for key in {name, name.lower(), profile_code, profile_id, (code or "").lower()}:
+                if key:
+                    self.equipment_lookup.setdefault(key, profile_id)
+
+    # -- 物料流线 ---------------------------------------------------------
+
+    def _resolve(self, lookup: Mapping[str, str], raw: str) -> str | None:
+        if not raw:
+            return None
+        return lookup.get(raw) or lookup.get(raw.lower())
+
+    def _evaluator(self, name: str, row: int) -> str:
+        display_name = name or "默认评估人"
+        existing = self.evaluator_lookup.get(display_name)
+        if existing:
+            return existing
+        evaluator_code = self.registry.unique(slugify(display_name, fallback="eval"))
+        evaluator_id = f"eval-{evaluator_code}"
+        entity = base_entity(
+            "EvaluatorProfile",
+            evaluator_id,
+            data_origin=self.data_origin,
+            authority_status=self.authority_status,
+            temporal_group=TEMPORAL_GROUP_DEFAULT,
+            source_system=SOURCE_SYSTEM,
+            source_record_id=f"{SHEET_FLOWS}!R{row}",
+            standard_entity="EvaluatorProfile",
+            source_standard=STANDARD_EXTENSION,
+        )
+        self.anchors["evaluatorProfiles"].append(
+            {
+                **entity,
+                "evaluatorCode": evaluator_code,
+                "displayName": display_name,
+                "assignedWeight": 1.0,
+            }
+        )
+        self.evaluator_lookup[display_name] = evaluator_id
+        return evaluator_id
+
+    def parse_flows(self, rows: list[tuple[int, dict[str, Any]]]) -> None:
+        sheet = SHEET_FLOWS
+        for row, values in rows:
+            name = _text(values.get("流线名称"))
+            if not name:
+                self.collector.error(sheet, row, "流线名称", "流线名称为必填项。")
+                continue
+
+            raw_type = _text(values.get("流线类型"))
+            flow_type = _enum(raw_type, FLOW_TYPE_LABELS, tuple(FLOW_TYPE_LABELS.values()))
+            if not raw_type:
+                self.collector.error(sheet, row, "流线类型", "流线类型为必填项，请从下拉列表选择。")
+                continue
+            if flow_type is None:
+                self.collector.error(
+                    sheet,
+                    row,
+                    "流线类型",
+                    f"流线类型「{raw_type}」不在允许范围内：{'、'.join(FLOW_TYPE_LABELS)}。",
+                )
+                continue
+
+            from_raw = _text(values.get("起点工位"))
+            to_raw = _text(values.get("终点工位"))
+            from_id = self._resolve(self.role_lookup, from_raw)
+            to_id = self._resolve(self.role_lookup, to_raw)
+            if not from_raw:
+                self.collector.error(sheet, row, "起点工位", "起点工位为必填项。")
+            elif from_id is None:
+                self.collector.error(
+                    sheet,
+                    row,
+                    "起点工位",
+                    f"找不到名为「{from_raw}」的工位，请先在 {SHEET_ROLES} 登记。",
+                )
+            if not to_raw:
+                self.collector.error(sheet, row, "终点工位", "终点工位为必填项。")
+            elif to_id is None:
+                self.collector.error(
+                    sheet,
+                    row,
+                    "终点工位",
+                    f"找不到名为「{to_raw}」的工位，请先在 {SHEET_ROLES} 登记。",
+                )
+            if from_id and to_id and from_id == to_id:
+                self.collector.error(sheet, row, "终点工位", "起点工位与终点工位不能是同一个工位。")
+
+            material_raw = _text(values.get("物料"))
+            material_id = self._resolve(self.material_lookup, material_raw)
+            if material_raw and material_id is None:
+                self.collector.error(
+                    sheet,
+                    row,
+                    "物料",
+                    f"找不到名为「{material_raw}」的物料，请先在 {SHEET_MATERIALS} 登记。",
+                )
+            equipment_raw = _text(values.get("搬运设备"))
+            equipment_id = self._resolve(self.equipment_lookup, equipment_raw)
+            if equipment_raw and equipment_id is None:
+                self.collector.error(
+                    sheet,
+                    row,
+                    "搬运设备",
+                    f"找不到名为「{equipment_raw}」的搬运设备，请先在 {SHEET_EQUIPMENT} 登记。",
+                )
+
+            needs_material = flow_type in ("process_routing", "subjective_opinion")
+            needs_equipment = flow_type in ("process_routing", "from_to_trip")
+            if needs_material and material_id is None and not material_raw:
+                self.collector.error(sheet, row, "物料", f"{raw_type}流线必须填写物料。")
+            if needs_equipment and equipment_id is None and not equipment_raw:
+                self.collector.error(sheet, row, "搬运设备", f"{raw_type}流线必须填写搬运设备。")
+
+            flow_factor = _number(values.get("流量系数"))
+            if flow_type == "process_routing" and flow_factor is None:
+                self.collector.error(sheet, row, "流量系数", "工艺路线流线必须填写流量系数（大于 0）。")
+            if flow_factor is not None and flow_factor <= 0:
+                self.collector.error(sheet, row, "流量系数", f"流量系数必须大于 0，收到：{flow_factor}")
+                flow_factor = None
+
+            trips = _number(values.get("周期车次"))
+            if flow_type == "from_to_trip" and trips is None:
+                self.collector.error(sheet, row, "周期车次", "起止车次流线必须填写周期车次（不小于 0）。")
+            if trips is not None and trips < 0:
+                self.collector.error(sheet, row, "周期车次", f"周期车次不能为负数，收到：{trips}")
+                trips = None
+
+            unit_load = _number(values.get("单元载量"))
+            if unit_load is not None and unit_load <= 0:
+                self.collector.error(sheet, row, "单元载量", f"单元载量必须大于 0，收到：{unit_load}")
+                unit_load = None
+
+            grade_raw = _text(values.get("密切度等级")).upper()
+            grade = grade_raw if grade_raw in CLOSENESS_GRADES else None
+            if grade_raw and grade is None:
+                self.collector.error(
+                    sheet,
+                    row,
+                    "密切度等级",
+                    f"密切度等级「{grade_raw}」不在允许范围内：{'/'.join(CLOSENESS_GRADES)}。",
+                )
+            if flow_type == "subjective_opinion" and grade is None:
+                self.collector.error(sheet, row, "密切度等级", "主观关系流线必须填写密切度等级（A/E/I/O/U/X）。")
+
+            code = _text(values.get("流线编码"))
+            flow_code = self.registry.unique(slugify(code or name, fallback="flow"))
+            flow_id = f"flow-{flow_code}"
+
+            entity = base_entity(
+                "MaterialFlowSpec",
+                flow_id,
+                data_origin=self.data_origin,
+                authority_status=self.authority_status,
+                temporal_group=TEMPORAL_GROUP_DEFAULT,
+                source_system=SOURCE_SYSTEM,
+                source_record_id=f"{sheet}!R{row}",
+                standard_entity="MaterialFlowSpec",
+                source_standard=STANDARD_EXTENSION,
+            )
+            flow: dict[str, Any] = {
+                **entity,
+                "flowCode": flow_code,
+                "displayName": name,
+                "flowType": flow_type,
+            }
+            if from_id:
+                flow["fromRoleRef"] = _reference("ManufacturingRole", from_id)
+            if to_id:
+                flow["toRoleRef"] = _reference("ManufacturingRole", to_id)
+            if material_id:
+                flow["materialRef"] = _reference("MaterialDefinition", material_id)
+            if equipment_id:
+                flow["equipmentProfileRef"] = _reference("HandlingEquipmentProfile", equipment_id)
+            if flow_factor is not None:
+                flow["flowFactor"] = flow_factor
+            if trips is not None:
+                flow["tripCountPerPeriod"] = trips
+            if unit_load is not None:
+                flow["unitLoad"] = unit_load
+            if grade:
+                flow["closenessGrade"] = grade
+            if flow_type == "subjective_opinion":
+                flow["evaluatorRef"] = _reference(
+                    "EvaluatorProfile",
+                    self._evaluator(_text(values.get("评估人")), row),
+                )
+            self.anchors["materialFlowSpecs"].append(flow)
+
+    # -- 空间约束规则 -----------------------------------------------------
+
+    def parse_rules(self, rows: list[tuple[int, dict[str, Any]]]) -> None:
+        sheet = SHEET_RULES
+        for row, values in rows:
+            name = _text(values.get("规则名称"))
+            if not name:
+                self.collector.error(sheet, row, "规则名称", "规则名称为必填项。")
+                continue
+
+            raw_category = _text(values.get("规则类别"))
+            rule_category = _enum(raw_category, RULE_CATEGORY_LABELS, tuple(RULE_CATEGORY_LABELS.values()))
+            if not raw_category:
+                self.collector.error(sheet, row, "规则类别", "规则类别为必填项，请从下拉列表选择。")
+                rule_category = "safety_separation"
+            elif rule_category is None:
+                self.collector.error(
+                    sheet,
+                    row,
+                    "规则类别",
+                    f"规则类别「{raw_category}」不在允许范围内：{'、'.join(RULE_CATEGORY_LABELS)}。",
+                )
+                rule_category = "safety_separation"
+            category = rule_category or "safety_separation"
+
+            role_a_raw = _text(values.get("工位A"))
+            role_b_raw = _text(values.get("工位B"))
+            role_a = self._resolve(self.role_lookup, role_a_raw)
+            role_b = self._resolve(self.role_lookup, role_b_raw)
+            for column, raw, resolved in (("工位A", role_a_raw, role_a), ("工位B", role_b_raw, role_b)):
+                if not raw:
+                    self.collector.error(sheet, row, column, f"{column} 为必填项。")
+                elif resolved is None:
+                    self.collector.error(
+                        sheet,
+                        row,
+                        column,
+                        f"找不到名为「{raw}」的工位，请先在 {SHEET_ROLES} 登记。",
+                    )
+            if role_a and role_b and role_a == role_b:
+                self.collector.error(sheet, row, "工位B", "工位A 与 工位B 不能是同一个工位。")
+
+            min_distance = _number(values.get("最小距离(m)"))
+            if min_distance is None:
+                self.collector.error(sheet, row, "最小距离(m)", "最小距离为必填项（不小于 0）。")
+                min_distance = 0.0
+            elif min_distance < 0:
+                self.collector.error(sheet, row, "最小距离(m)", f"最小距离不能为负数，收到：{min_distance}")
+
+            raw_severity = _text(values.get("严重级别"))
+            severity = _enum(raw_severity, SEVERITY_LABELS, tuple(SEVERITY_LABELS.values()))
+            if not raw_severity:
+                self.collector.error(sheet, row, "严重级别", "严重级别为必填项，请从下拉列表选择。")
+                severity = "warning"
+            elif severity is None:
+                self.collector.error(
+                    sheet,
+                    row,
+                    "严重级别",
+                    f"严重级别「{raw_severity}」不在允许范围内：{'、'.join(SEVERITY_LABELS)}。",
+                )
+                severity = "warning"
+
+            raw_basis = _text(values.get("测距基准"))
+            distance_basis = _enum(raw_basis, DISTANCE_BASIS_LABELS, tuple(DISTANCE_BASIS_LABELS.values()))
+            if raw_basis and distance_basis is None:
+                self.collector.error(
+                    sheet,
+                    row,
+                    "测距基准",
+                    f"测距基准「{raw_basis}」不在允许范围内：{'、'.join(DISTANCE_BASIS_LABELS)}。",
+                )
+            distance_basis = distance_basis or "edge_to_edge"
+
+            max_distance = _number(values.get("最大距离(m)"))
+            if max_distance is not None and max_distance < 0:
+                self.collector.error(sheet, row, "最大距离(m)", f"最大距离不能为负数，收到：{max_distance}")
+                max_distance = None
+
+            defaults = RULE_EXPLANATION_DEFAULTS[category]
+            explanation = {
+                "trigger": _text(values.get("触发说明")) or defaults["trigger"],
+                "systemAction": _text(values.get("系统动作")) or defaults["systemAction"],
+                "shopfloorHandling": _text(values.get("现场处理")) or defaults["shopfloorHandling"],
+            }
+
+            code = _text(values.get("规则编码"))
+            rule_code = self.registry.unique(slugify(code or name, fallback="rule"))
+            rule_id = f"rule-{rule_code}"
+
+            entity = base_entity(
+                "SpatialConstraintRule",
+                rule_id,
+                data_origin=self.data_origin,
+                authority_status=self.authority_status,
+                temporal_group=TEMPORAL_GROUP_DEFAULT,
+                source_system=SOURCE_SYSTEM,
+                source_record_id=f"{sheet}!R{row}",
+                standard_entity="SpatialConstraintRule",
+                source_standard=STANDARD_EXTENSION,
+            )
+            rule: dict[str, Any] = {
+                **entity,
+                "ruleCode": rule_code,
+                "displayName": name,
+                "ruleCategory": category,
+                "distanceBasis": distance_basis,
+                "minDistanceM": min_distance,
+                "severity": severity or "warning",
+                "businessExplanation": explanation,
+            }
+            if role_a:
+                rule["roleARef"] = _reference("ManufacturingRole", role_a)
+            if role_b:
+                rule["roleBRef"] = _reference("ManufacturingRole", role_b)
+            if max_distance is not None:
+                rule["maxDistanceM"] = max_distance
+            self.anchors["spatialConstraintRules"].append(rule)
+
+
+def _build_layout(
+    parser: _WorkbookParser,
+    *,
+    floor_width_m: float,
+    floor_length_m: float,
+    include_perimeter_aisle: bool,
+    collector: _Collector,
+) -> tuple[dict[str, Any], list[str], list[dict[str, Any]]]:
+    """把已解析工位排成 ``layout_2d``（有坐标的按坐标，缺坐标的入暂存带）。"""
+    layout, staged_role_ids, preview = compose_layout_with_staging(
+        [
+            {
+                "roleId": draft.role["id"],
+                "displayName": draft.display_name,
+                "widthM": draft.width_m,
+                "lengthM": draft.length_m,
+                "posX": draft.pos_x,
+                "posY": draft.pos_y,
+                "rotationDeg": draft.rotation_deg,
+                "heightM": draft.height_m,
+                "isLocked": draft.is_locked,
+            }
+            for draft in parser.roles
+        ],
+        floor_width_m=floor_width_m,
+        floor_length_m=floor_length_m,
+        include_perimeter_aisle=include_perimeter_aisle,
+    )
+    row_by_role = {draft.role["id"]: draft.row for draft in parser.roles}
+    for item in preview:
+        if not item["staged"]:
+            continue
+        role_id = str(item["roleId"])
+        collector.warning(
+            SHEET_ROLES,
+            int(row_by_role.get(role_id, 0)),
+            "中心X(m)",
+            f"工位「{item['displayName']}」未填坐标，已自动排入暂存带"
+            f"（{item['posX']:g}, {item['posY']:g}），待人工拖拽确认位置。",
+        )
+    return layout, staged_role_ids, preview
+
+
+def _contract_issues(
+    anchors: dict[str, Any],
+    assumptions: dict[str, Any],
+    layout: dict[str, Any] | None,
+) -> list[ImportIssue]:
+    """内存态契约预检（不写盘），把结构化错误转成中文问题清单。"""
+    issues: list[ImportIssue] = []
+    for issue in validate_anchors(anchors):
+        issues.append(ImportIssue("契约校验", 0, issue.path, "error", issue.message))
+    for issue in validate_assumptions(assumptions):
+        issues.append(ImportIssue("契约校验", 0, issue.path, "error", issue.message))
+    if layout is not None:
+        for issue in validate_view(layout, "layout_2d", anchors, root_path="views/layout_2d.json"):
+            issues.append(ImportIssue("契约校验", 0, issue.path, "error", issue.message))
+    return issues
+
+
+def import_excel(
+    data: bytes,
+    *,
+    filename: str,
+    workspaces_dir: Path,
+    dry_run: bool = True,
+    mode: str = "create_case",
+    target_case_id: str | None = None,
+    ignore_sample_rows: bool = False,
+    authority_status_default: str = "candidate_not_approved",
+    include_perimeter_aisle: bool = True,
+    reserved_case_ids: Collection[str] = (),
+) -> dict[str, Any]:
+    """Excel 两阶段预检 / 原子导入主入口。
+
+    返回 ``{valid, dryRun, mode, caseId, summary, issues, preview?, receiptSummary?, staleHint?}``；
+    ``dry_run=True`` 时严格零写盘。
+    """
+    if mode not in IMPORT_MODES:
+        raise ExcelImportError(f"mode 仅支持 {list(IMPORT_MODES)}，收到：{mode!r}", error_code="INVALID_PARAMETER")
+    if authority_status_default not in ALLOWED_AUTHORITY_DEFAULTS:
+        raise ExcelImportError(
+            f"authorityStatusDefault 仅支持 {list(ALLOWED_AUTHORITY_DEFAULTS)}（严禁 approved），"
+            f"收到：{authority_status_default!r}",
+            error_code="INVALID_PARAMETER",
+        )
+    if not str(filename or "").lower().endswith(ALLOWED_EXTENSIONS):
+        raise ExcelImportError(f"仅支持 {'/'.join(ALLOWED_EXTENSIONS)} 文件，收到：{filename!r}")
+    if len(data) > MAX_FILE_BYTES:
+        raise ExcelImportError(
+            f"文件大小 {len(data)} 字节超过上限 {MAX_FILE_BYTES} 字节（5 MB）。",
+            error_code="FILE_TOO_LARGE",
+        )
+
+    try:
+        workbook = load_workbook(io.BytesIO(data), data_only=True)
+    except Exception as exc:  # noqa: BLE001 - openpyxl 抛多种解析异常
+        raise ExcelImportError(f"无法解析 .xlsx 文件：{type(exc).__name__}: {exc}") from exc
+
+    collector = _Collector()
+    sample_rows = sample_rows_from_workbook(workbook) if ignore_sample_rows else {}
+    sheet_rows: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+    for sheet_name in (SHEET_PROJECT, SHEET_ROLES, SHEET_MATERIALS, SHEET_EQUIPMENT, SHEET_FLOWS, SHEET_RULES):
+        if sheet_name not in workbook.sheetnames:
+            collector.error(sheet_name, 1, "-", f"缺少页签 {sheet_name}，请使用标准 6 页签模板。")
+            continue
+        sheet_rows[sheet_name] = _read_sheet_rows(
+            workbook[sheet_name],
+            sheet_name,
+            skip_rows=sample_rows.get(sheet_name, set()),
+            collector=collector,
+        )
+    if collector.has_errors:
+        return _result(
+            collector=collector,
+            dry_run=dry_run,
+            mode=mode,
+            case_id=target_case_id,
+            summary={"caseId": target_case_id, "note": "页签或表头缺失，未进入内容解析。"},
+        )
+
+    parser = _WorkbookParser(
+        authority_status=authority_status_default,
+        floor_dims=None,
+    )
+    parser.parse_project(sheet_rows[SHEET_PROJECT])
+    floor_width = float(parser.case_fields.get("floorWidthM") or 0.0)
+    floor_length = float(parser.case_fields.get("floorLengthM") or 0.0)
+    if mode == "create_case" and floor_width > 0 and floor_length > 0:
+        # 更新主锚点模式保留目标案例既有厂房与坐标，不做越界校验
+        parser.floor_dims = (floor_width, floor_length)
+
+    parser.parse_roles(sheet_rows[SHEET_ROLES])
+    parser.parse_materials(sheet_rows[SHEET_MATERIALS])
+    parser.parse_equipment(sheet_rows[SHEET_EQUIPMENT])
+    parser.parse_flows(sheet_rows[SHEET_FLOWS])
+    parser.parse_rules(sheet_rows[SHEET_RULES])
+
+    collector = parser.collector
+    if mode == "update_anchors":
+        case_id = str(target_case_id or "")
+        if not case_id:
+            collector.error(SHEET_PROJECT, 2, "案例编号", "更新主锚点模式必须提供 targetCaseId。")
+        elif not (Path(workspaces_dir) / case_id / "case.yaml").exists():
+            # 预检阶段就要暴露目标案例不存在，避免「预检通过、落盘才 404」
+            collector.error(
+                SHEET_PROJECT,
+                2,
+                "案例编号",
+                f"工作区不存在可更新的案例「{case_id}」，请先新建或导入该案例。",
+            )
+    else:
+        case_id = str(parser.case_fields.get("caseId") or "")
+
+    conflict_message: str | None = None
+    if mode == "create_case" and case_id:
+        if case_id in set(reserved_case_ids):
+            conflict_message = f"案例编号「{case_id}」与只读基准/示例案例重名，请更换编号。"
+        elif (Path(workspaces_dir) / case_id).exists():
+            conflict_message = (
+                f"工作区已存在案例「{case_id}」，如需更新主锚点请改用 update_anchors 模式。"
+            )
+        if conflict_message:
+            collector.error(SHEET_PROJECT, 2, "案例编号", conflict_message)
+
+    layout: dict[str, Any] | None = None
+    staged_role_ids: list[str] = []
+    preview: list[dict[str, Any]] = []
+    if mode == "create_case":
+        if floor_width > 0 and floor_length > 0:
+            layout, staged_role_ids, preview = _build_layout(
+                parser,
+                floor_width_m=floor_width,
+                floor_length_m=floor_length,
+                include_perimeter_aisle=include_perimeter_aisle,
+                collector=collector,
+            )
+        else:
+            collector.error(SHEET_PROJECT, 2, "厂房宽(m)", "厂房宽高无效，无法生成平面布局。")
+    collector.issues.extend(_contract_issues(parser.anchors, parser.assumptions, layout))
+
+    summary: dict[str, Any] = {
+        "caseId": case_id,
+        "caseName": parser.case_fields.get("caseName"),
+        "floorWidthM": parser.case_fields.get("floorWidthM"),
+        "floorLengthM": parser.case_fields.get("floorLengthM"),
+        "dataOrigin": parser.data_origin,
+        "authorityStatusDefault": authority_status_default,
+        "roleCount": len(parser.anchors["manufacturingRoles"]),
+        "materialCount": len(parser.anchors["materialDefinitions"]),
+        "equipmentCount": len(parser.anchors["handlingEquipmentProfiles"]),
+        "flowCount": len(parser.anchors["materialFlowSpecs"]),
+        "ruleCount": len(parser.anchors["spatialConstraintRules"]),
+        "evaluatorCount": len(parser.anchors["evaluatorProfiles"]),
+        "stagedRoleIds": staged_role_ids,
+        "stagedRoleCount": len(staged_role_ids),
+        **collector.counts(),
+    }
+    if staged_role_ids:
+        summary["warnings"] = [
+            f"{len(staged_role_ids)} 个工位未填坐标，已自动排入暂存带，待人工拖拽确认位置。"
+        ]
+    if mode == "update_anchors":
+        summary["staleHint"] = "主锚点变更将使历史治理签认自动过期为 stale（按输入哈希比对），需重新发起审查与签认。"
+        if any(draft.pos_x is not None for draft in parser.roles):
+            summary.setdefault("warnings", []).append(
+                "更新主锚点模式下新增工位一律排入暂存带，台账中填写的中心坐标不会采用。"
+            )
+
+    if collector.has_errors:
+        if conflict_message is not None and not dry_run:
+            # 非预检模式下重名直接按 409 冲突处理（零写盘）
+            raise CaseConflictError(conflict_message)
+        return _result(collector=collector, dry_run=dry_run, mode=mode, case_id=case_id, summary=summary)
+
+    result = _result(collector=collector, dry_run=dry_run, mode=mode, case_id=case_id, summary=summary)
+    if dry_run:
+        preview_payload: dict[str, Any] = {
+            "caseId": case_id,
+            "caseName": parser.case_fields.get("caseName"),
+            "floorWidthM": parser.case_fields.get("floorWidthM"),
+            "floorLengthM": parser.case_fields.get("floorLengthM"),
+            "anchorCounts": {
+                key: len(parser.anchors[key]) for key in parser.anchors if isinstance(parser.anchors[key], list)
+            },
+            "stagedRoleIds": staged_role_ids,
+        }
+        if layout is not None:
+            preview_payload["placements"] = preview
+            preview_payload["aisle"] = {
+                "nodeCount": len(layout["aisleGraph"]["nodes"]),
+                "edgeCount": len(layout["aisleGraph"]["edges"]),
+            }
+        result["preview"] = preview_payload
+        return result
+
+    if mode == "create_case":
+        files = case_files(
+            case_meta=build_case_meta(
+                case_id=case_id,
+                case_name=str(parser.case_fields["caseName"]),
+                floor_width_m=float(floor_width),
+                floor_length_m=float(floor_length),
+                evaluation_period=parser.evaluation_period,
+                period_work_hours=float(parser.case_fields["periodWorkHours"]),
+                periods_per_year=int(parser.case_fields["periodsPerYear"]),
+                target_utilization=float(parser.case_fields["targetUtilization"]),
+                data_origin=parser.data_origin,
+            ),
+            anchors=parser.anchors,
+            assumptions=parser.assumptions,
+            scenarios={
+                BASELINE_SCENARIO_ID: {
+                    "meta": build_scenario_meta(data_origin=parser.data_origin),
+                    "views": {"layout_2d": layout},
+                }
+            },
+        )
+        case_dir = write_case_package(workspaces_dir, case_id, files)
+        receipt_summary, eval_warnings = initial_receipt_summary(case_dir)
+        result["receiptSummary"] = receipt_summary
+        result["summary"]["evaluationWarnings"] = eval_warnings
+        return result
+
+    role_dims = {draft.role["id"]: (draft.width_m, draft.length_m) for draft in parser.roles}
+    # 更新模式只替换主锚点，保留目标案例既有 assumptions（6 页签台账不含假设数据，避免误删）
+    update_summary = update_workspace_case_anchors(
+        workspaces_dir,
+        case_id,
+        anchors=parser.anchors,
+        assumptions=None,
+        role_dims=role_dims,
+    )
+    result["summary"].update(
+        {
+            "addedRoleIds": update_summary["addedRoleIds"],
+            "removedRoleIds": update_summary["removedRoleIds"],
+            "stagedRoleIds": update_summary["stagedRoleIds"],
+            "stagedRoleCount": len(update_summary["stagedRoleIds"]),
+            "keptPlacementCount": update_summary["keptPlacementCount"],
+            "scenarioIds": update_summary["scenarioIds"],
+            "staleHint": update_summary["staleHint"],
+        }
+    )
+    result["summary"].setdefault("warnings", []).extend(update_summary["warnings"])
+    receipt_summary, eval_warnings = initial_receipt_summary(Path(workspaces_dir) / case_id)
+    result["receiptSummary"] = receipt_summary
+    result["summary"]["evaluationWarnings"] = eval_warnings
+    return result
+
+
+def _result(
+    *,
+    collector: _Collector,
+    dry_run: bool,
+    mode: str,
+    case_id: str | None,
+    summary: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "valid": not collector.has_errors,
+        "dryRun": dry_run,
+        "mode": mode,
+        "caseId": case_id,
+        "summary": summary,
+        "issues": [issue.to_dict() for issue in collector.issues],
+    }
+
+
+__all__ = [
+    "ALLOWED_AUTHORITY_DEFAULTS",
+    "ExcelImportError",
+    "ImportIssue",
+    "MAX_FILE_BYTES",
+    "SOURCE_SYSTEM",
+    "import_excel",
+]

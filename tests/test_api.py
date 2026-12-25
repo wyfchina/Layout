@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import io
 import json
 import sqlite3
 import time
@@ -21,7 +22,10 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
+from PIL import Image
 
+from engine.exporters.template_exporter import SHEET_FLOWS, export_template_bytes
 from engine.parsers.case_loader import load_case
 from engine.solvers.evaluator import evaluate_scenario
 from web.api.deps import Settings, get_settings, scenario_with_layout
@@ -1083,3 +1087,340 @@ def test_concurrent_reads_never_return_500(settings: Settings) -> None:
 
     assert statuses.count(500) == 0, f"出现 {statuses.count(500)} 次 500：{statuses}"
     assert set(statuses) == {200}, statuses
+
+
+# ---------------------------------------------------------------------------
+# 阶段 4A-1：新建案例 / Excel 模板与两阶段导入 / CDM_UNS 快照 / 底图 / 删除（#28–#34）
+# ---------------------------------------------------------------------------
+
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+NEW_CASE_ID = "ws-4a1-01"
+
+
+def _png_bytes(width: int = 64, height: int = 48, image_format: str = "PNG") -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (width, height), "white").save(buffer, format=image_format)
+    return buffer.getvalue()
+
+
+def _new_case_payload(case_id: str = NEW_CASE_ID, **overrides: Any) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "caseId": case_id,
+        "caseName": "接口新建车间",
+        "floorWidthM": 40.0,
+        "floorLengthM": 24.0,
+        "evaluationPeriod": "per_day",
+        "periodWorkHours": 8.0,
+        "periodsPerYear": 250,
+        "targetUtilization": 0.85,
+        "dataOrigin": "production",
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _create_workspace_case(client: TestClient, case_id: str = NEW_CASE_ID) -> dict[str, Any]:
+    response = client.post("/api/cases", json=_new_case_payload(case_id))
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _broken_template() -> bytes:
+    """把示例流线的起点工位改成不存在的名字，制造一条逐行中文报错。"""
+    workbook = load_workbook(io.BytesIO(export_template_bytes(with_samples=True)))
+    workbook[SHEET_FLOWS].cell(row=3, column=4, value="不存在的工位")
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def _workspace_entries(settings: Settings) -> list[str]:
+    """工作区目录可能尚未创建（dry-run 零写盘），统一按「空」处理。"""
+    directory = settings.workspaces_dir
+    return sorted(item.name for item in directory.iterdir()) if directory.is_dir() else []
+
+
+def test_business_route_count_is_34() -> None:
+    """阶段 4A-1 后业务接口由 27 条增至 34 条（``/api/health`` 不计入）。"""
+    business = [
+        route.path
+        for route in app.routes
+        if getattr(route, "path", "").startswith("/api") and route.path != "/api/health"
+    ]
+    assert len(business) == 34
+    assert app.description.endswith("34 个 REST 接口，全部计算复用阶段 1 确定性引擎。")
+
+
+def test_create_case_returns_business_summary(client: TestClient, settings: Settings) -> None:
+    created = _create_workspace_case(client)
+
+    assert created["caseId"] == NEW_CASE_ID
+    assert created["source"] == "workspace"
+    assert created["isReadOnly"] is False
+    assert created["hasWorkspace"] is True
+    assert created["scenarioIds"] == ["s01_baseline"]
+    assert created["floorWidthM"] == 40.0
+    assert created["evaluationPeriod"] == "per_day"
+    assert "case.yaml" not in json.dumps(created)
+    assert (settings.workspaces_dir / NEW_CASE_ID / "case.yaml").exists()
+
+    listed = client.get(f"/api/cases/{NEW_CASE_ID}")
+    assert listed.status_code == 200
+
+    duplicate = client.post("/api/cases", json=_new_case_payload())
+    assert duplicate.status_code == 409
+    assert duplicate.json()["errorCode"] == "CASE_ALREADY_EXISTS"
+
+    reserved = client.post("/api/cases", json=_new_case_payload(CASE_ID))
+    assert reserved.status_code == 409
+    assert reserved.json()["errorCode"] == "CASE_ALREADY_EXISTS"
+
+    invalid_id = client.post("/api/cases", json=_new_case_payload("bad id!"))
+    assert invalid_id.status_code == 400
+    assert invalid_id.json()["errorCode"] == "INVALID_PATH_PARAM"
+
+    extra_field = client.post("/api/cases", json={**_new_case_payload("ws-4a1-02"), "unknown": 1})
+    assert extra_field.status_code == 422
+
+
+def test_readonly_benchmark_rejects_new_write_paths(client: TestClient) -> None:
+    before = _benchmark_hashes()
+
+    upload = client.post(
+        f"/api/cases/{CASE_ID}/assets/floorplan",
+        files={"file": ("floor.png", _png_bytes(), "image/png")},
+    )
+    assert upload.status_code == 403
+    assert upload.json()["errorCode"] == "FORBIDDEN_READONLY_BENCHMARK"
+
+    deleted = client.delete(f"/api/cases/{CASE_ID}")
+    assert deleted.status_code == 403
+    assert deleted.json()["errorCode"] == "FORBIDDEN_READONLY_BENCHMARK"
+
+    imported = client.post(
+        "/api/cases/import/excel",
+        files={"file": ("template.xlsx", export_template_bytes(), XLSX_MIME)},
+        data={"dryRun": "true", "mode": "update_anchors", "targetCaseId": CASE_ID},
+    )
+    assert imported.status_code == 403
+    assert imported.json()["errorCode"] == "FORBIDDEN_READONLY_BENCHMARK"
+
+    assert _benchmark_hashes() == before
+
+
+def test_excel_template_download(client: TestClient) -> None:
+    response = client.get("/api/templates/excel")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == XLSX_MIME
+    assert response.headers["content-disposition"].startswith("attachment;")
+    assert response.content[:2] == b"PK"
+
+    empty = client.get("/api/templates/excel", params={"withSamples": "false"})
+    assert empty.status_code == 200
+    workbook = load_workbook(io.BytesIO(empty.content))
+    assert all(workbook[name].max_row == 2 for name in workbook.sheetnames if not name.startswith("_"))
+
+
+def test_excel_import_dry_run_then_commit(client: TestClient, settings: Settings) -> None:
+    template = export_template_bytes(with_samples=True)
+
+    precheck = client.post(
+        "/api/cases/import/excel",
+        files={"file": ("template.xlsx", template, XLSX_MIME)},
+        data={"dryRun": "true"},
+    )
+    assert precheck.status_code == 200, precheck.text
+    body = precheck.json()
+    assert body["valid"] is True
+    assert body["dryRun"] is True
+    assert body["summary"]["stagedRoleIds"] == ["role-qa-final"]
+    assert body["preview"]["aisle"] == {"nodeCount": 4, "edgeCount": 4}
+    assert _workspace_entries(settings) == []
+
+    committed = client.post(
+        "/api/cases/import/excel",
+        files={"file": ("template.xlsx", template, XLSX_MIME)},
+        data={"dryRun": "false"},
+    )
+    assert committed.status_code == 201, committed.text
+    payload = committed.json()
+    assert payload["receiptSummary"]["unreachableFlowCount"] == 0
+    assert (settings.workspaces_dir / "demo-shop-01" / "case.yaml").exists()
+
+    conflict = client.post(
+        "/api/cases/import/excel",
+        files={"file": ("template.xlsx", template, XLSX_MIME)},
+        data={"dryRun": "false"},
+    )
+    assert conflict.status_code == 409
+    assert conflict.json()["errorCode"] == "CASE_ALREADY_EXISTS"
+
+
+def test_excel_import_guards_and_validation_failure(client: TestClient, settings: Settings) -> None:
+    template = export_template_bytes(with_samples=True)
+
+    approved = client.post(
+        "/api/cases/import/excel",
+        files={"file": ("template.xlsx", template, XLSX_MIME)},
+        data={"dryRun": "true", "authorityStatusDefault": "approved"},
+    )
+    assert approved.status_code == 400
+    assert approved.json()["errorCode"] == "INVALID_PARAMETER"
+
+    wrong_ext = client.post(
+        "/api/cases/import/excel",
+        files={"file": ("template.csv", template, "text/csv")},
+        data={"dryRun": "true"},
+    )
+    assert wrong_ext.status_code == 400
+    assert wrong_ext.json()["errorCode"] == "INVALID_FILE"
+
+    oversized = client.post(
+        "/api/cases/import/excel",
+        files={"file": ("big.xlsx", b"x" * (5 * 1024 * 1024 + 1), XLSX_MIME)},
+        data={"dryRun": "true"},
+    )
+    assert oversized.status_code == 413
+    assert oversized.json()["errorCode"] == "FILE_TOO_LARGE"
+
+    failed = client.post(
+        "/api/cases/import/excel",
+        files={"file": ("broken.xlsx", _broken_template(), XLSX_MIME)},
+        data={"dryRun": "false"},
+    )
+    assert failed.status_code == 422
+    assert failed.json()["errorCode"] == "IMPORT_VALIDATION_FAILED"
+    assert failed.json()["issues"]
+    assert _workspace_entries(settings) == []
+
+
+def test_cdm_uns_import_accepts_json_and_multipart(client: TestClient, settings: Settings) -> None:
+    snapshot = {
+        "snapshotId": "uns-api-01",
+        "caseName": "UNS 接口车间",
+        "floor": {"widthM": 40, "lengthM": 24},
+        "equipment": [
+            {
+                "id": "EQ-API-01",
+                "name": "收货月台",
+                "class": "dock",
+                "footprint": {"widthM": 6, "lengthM": 5},
+                "position": {"x": 6, "y": 6},
+            }
+        ],
+    }
+
+    precheck = client.post("/api/cases/import/cdm-uns", json={"snapshot": snapshot, "dryRun": True})
+    assert precheck.status_code == 200, precheck.text
+    body = precheck.json()
+    assert body["valid"] is True
+    assert body["coverageReport"]["mappedCounts"]["manufacturingRoles"] == 1
+    assert _workspace_entries(settings) == []
+
+    inline = client.post("/api/cases/import/cdm-uns", json={**snapshot, "dryRun": True})
+    assert inline.status_code == 200
+    assert inline.json()["valid"] is True
+
+    committed = client.post(
+        "/api/cases/import/cdm-uns",
+        files={"file": ("snapshot.json", json.dumps(snapshot).encode("utf-8"), "application/json")},
+        data={"dryRun": "false"},
+    )
+    assert committed.status_code == 201, committed.text
+    assert (settings.workspaces_dir / "uns-api-01" / "case.yaml").exists()
+
+    conflict = client.post("/api/cases/import/cdm-uns", json={"snapshot": snapshot, "dryRun": False})
+    assert conflict.status_code == 409
+    assert conflict.json()["errorCode"] == "CASE_ALREADY_EXISTS"
+
+    invalid = client.post("/api/cases/import/cdm-uns", content=b"not-json", headers={"content-type": "application/json"})
+    assert invalid.status_code == 400
+    assert invalid.json()["errorCode"] == "INVALID_SNAPSHOT"
+
+
+def test_floorplan_upload_read_and_guards(client: TestClient, settings: Settings) -> None:
+    _create_workspace_case(client)
+    data = _png_bytes()
+
+    uploaded = client.post(
+        f"/api/cases/{NEW_CASE_ID}/assets/floorplan",
+        files={"file": ("平面图.png", data, "image/png")},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    asset = uploaded.json()
+    assert asset["filename"].startswith("floorplan_") and asset["filename"].endswith(".png")
+    assert asset["widthPx"] == 64 and asset["heightPx"] == 48
+    assert asset["sizeBytes"] == len(data)
+    assert asset["url"] == f"/api/cases/{NEW_CASE_ID}/assets/{asset['filename']}"
+    assert (settings.workspaces_dir / NEW_CASE_ID / "assets" / asset["filename"]).read_bytes() == data
+
+    fetched = client.get(asset["url"])
+    assert fetched.status_code == 200
+    assert fetched.headers["content-type"] == "image/png"
+    assert fetched.content == data
+
+    disguised = client.post(
+        f"/api/cases/{NEW_CASE_ID}/assets/floorplan",
+        files={"file": ("fake.png", b"not-an-image", "image/png")},
+    )
+    assert disguised.status_code == 400
+    assert disguised.json()["errorCode"] == "INVALID_IMAGE"
+
+    mismatched = client.post(
+        f"/api/cases/{NEW_CASE_ID}/assets/floorplan",
+        files={"file": ("mismatch.png", _png_bytes(image_format="JPEG"), "image/png")},
+    )
+    assert mismatched.status_code == 400
+    assert mismatched.json()["errorCode"] == "INVALID_IMAGE"
+
+    unsupported = client.post(
+        f"/api/cases/{NEW_CASE_ID}/assets/floorplan",
+        files={"file": ("floor.gif", b"GIF89a", "image/gif")},
+    )
+    assert unsupported.status_code == 400
+    assert unsupported.json()["errorCode"] == "INVALID_IMAGE"
+
+    oversized = client.post(
+        f"/api/cases/{NEW_CASE_ID}/assets/floorplan",
+        files={"file": ("big.png", b"x" * (10 * 1024 * 1024 + 1), "image/png")},
+    )
+    assert oversized.status_code == 413
+    assert oversized.json()["errorCode"] == "FILE_TOO_LARGE"
+
+    traversal = client.get(f"/api/cases/{NEW_CASE_ID}/assets/case.yaml")
+    assert traversal.status_code == 400
+    assert traversal.json()["errorCode"] == "INVALID_PATH_PARAM"
+
+    illegal_name = client.get(f"/api/cases/{NEW_CASE_ID}/assets/floorplan_x.txt")
+    assert illegal_name.status_code == 400
+    assert illegal_name.json()["errorCode"] == "INVALID_PATH_PARAM"
+
+    missing = client.get(f"/api/cases/{NEW_CASE_ID}/assets/floorplan_deadbeef.png")
+    assert missing.status_code == 404
+    assert missing.json()["errorCode"] == "ASSET_NOT_FOUND"
+
+
+def test_delete_workspace_case_keeps_benchmark_untouched(client: TestClient, settings: Settings) -> None:
+    before = _benchmark_hashes()
+    _create_workspace_case(client)
+    client.post(
+        f"/api/cases/{NEW_CASE_ID}/assets/floorplan",
+        files={"file": ("floor.png", _png_bytes(), "image/png")},
+    )
+
+    deleted = client.delete(f"/api/cases/{NEW_CASE_ID}")
+    assert deleted.status_code == 200
+    assert deleted.json() == {"caseId": NEW_CASE_ID, "deleted": True}
+    assert not (settings.workspaces_dir / NEW_CASE_ID).exists()
+
+    gone = client.get(f"/api/cases/{NEW_CASE_ID}")
+    assert gone.status_code == 404
+
+    again = client.delete(f"/api/cases/{NEW_CASE_ID}")
+    assert again.status_code == 404
+    assert again.json()["errorCode"] == "CASE_NOT_FOUND"
+
+    hashes = _benchmark_hashes()
+    assert hashes == before
+    assert len(hashes) == 9
+    assert hashes["anchors.json"] == "6cdf741a854c6793a6651298a696922891752f4ee9eddc90d50030c27b603452"
