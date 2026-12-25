@@ -153,3 +153,73 @@ class FlowElementRequest(BaseModel):
     tripCountPerPeriod: float | None = None
     closenessGrade: Literal["A", "E", "I", "O", "U", "X"] | None = None
     partName: str | None = None
+
+
+class OptimizeRequest(BaseModel):
+    """提交异步寻优任务（不修改当前情景）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    solverOptOverride: dict[str, Any] | None = None
+    subjectiveMode: str | None = None
+
+
+class AdoptRequest(BaseModel):
+    """把某个候选方案采纳为可写草稿。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    newScenarioId: str
+    scenarioName: str = Field(min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+
+
+class FleetDeltaItem(BaseModel):
+    """设备减配演练的单项调整。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    equipmentId: str
+    deltaQty: int
+
+
+class SensitivityRequest(BaseModel):
+    """无副作用敏感性压测请求（纯内存推演，不写盘不写库）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["volume_sweep", "edge_closure", "fleet_reduction"]
+    multipliers: list[float] | None = None
+    materialIds: list[str] | None = None
+    closedEdgeIds: list[str] | None = None
+    fleetDelta: list[FleetDeltaItem] | None = None
+    subjectiveMode: str | None = None
+
+
+class CongestionRequest(BaseModel):
+    """高峰通道拥堵推演请求（纯内存推演，不写盘不写库）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    peakFactorOverride: float | None = None
+    subjectiveMode: str | None = None
+
+
+class GovernanceReviewRequest(BaseModel):
+    """发起四模块分权治理审查。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["deterministic_only", "llm_assisted"] = "deterministic_only"
+    subjectiveMode: str | None = None
+
+
+class AcknowledgeRequest(BaseModel):
+    """人工逐条签认回应质询项。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    findingId: str = Field(min_length=1, max_length=200)
+    action: Literal["plan_fix", "waive_with_evidence", "accepted_risk"]
+    rationale: str = Field(min_length=1, max_length=2000)
+    signerName: str = Field(min_length=1, max_length=120)

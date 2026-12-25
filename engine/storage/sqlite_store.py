@@ -1,7 +1,12 @@
-"""最小 SQLite 持久化存储（阶段 1）。
+"""最小 SQLite 持久化存储（阶段 1 + 阶段 3A 增量表）。
 
-仅使用 Python 标准库 ``sqlite3``。保存确定性计算回执（原始 JSON 负载）与多方案
-对比报告索引，用于 CLI 复算留档与后续阶段 2 Web 后端只读查询。
+仅使用 Python 标准库 ``sqlite3``。保存确定性计算回执（原始 JSON 负载）、多方案
+对比报告索引，以及阶段 3A 新增的异步寻优任务（``solver_jobs``）与治理签认台账
+（``governance_reviews``）。
+
+并发注意：异步求解线程**不得跨线程复用** FastAPI 请求线程的 ``sqlite3.Connection``；
+每个后台线程须自行打开短生命周期 :class:`LayoutStore`。本类在打开连接时统一启用
+``journal_mode=WAL`` 与 ``busy_timeout=5000``，以降低读写互斥导致的 ``database is locked``。
 """
 
 from __future__ import annotations
@@ -21,6 +26,8 @@ class LayoutStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(self.db_path))
         self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.execute("PRAGMA busy_timeout=5000")
         self._init_schema()
 
     # -- 生命周期 ---------------------------------------------------------
@@ -48,6 +55,38 @@ class LayoutStore:
                 created_at      TEXT NOT NULL,
                 payload         TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS solver_jobs (
+                job_id          TEXT PRIMARY KEY,
+                case_id         TEXT NOT NULL,
+                scenario_id     TEXT NOT NULL,
+                solver_method   TEXT NOT NULL,
+                status          TEXT NOT NULL,  -- queued | running | completed | failed | cancelled
+                request_payload TEXT NOT NULL,
+                result_payload  TEXT,
+                error_message   TEXT,
+                created_at      TEXT NOT NULL,
+                updated_at      TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_solver_jobs_case_scenario
+                ON solver_jobs (case_id, scenario_id, created_at);
+
+            CREATE TABLE IF NOT EXISTS governance_reviews (
+                review_id          TEXT PRIMARY KEY,
+                case_id            TEXT NOT NULL,
+                scenario_id        TEXT NOT NULL,
+                receipt_id         TEXT NOT NULL,
+                anchor_sha256      TEXT NOT NULL,
+                assumptions_sha256 TEXT NOT NULL,
+                layout_sha256      TEXT NOT NULL,
+                gate_status        TEXT NOT NULL,  -- pending | cleared | stale
+                review_mode        TEXT NOT NULL,  -- deterministic_only | llm_assisted
+                payload            TEXT NOT NULL,
+                created_at         TEXT NOT NULL,
+                updated_at         TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_governance_reviews_case_scenario
+                ON governance_reviews (case_id, scenario_id, created_at);
             """
         )
         self._conn.commit()
@@ -138,3 +177,195 @@ class LayoutStore:
             (case_id,),
         ).fetchone()
         return json.loads(row["payload"]) if row else None
+
+    # -- 异步寻优任务（阶段 3A） -------------------------------------------
+
+    @staticmethod
+    def _job_row(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "jobId": row["job_id"],
+            "caseId": row["case_id"],
+            "scenarioId": row["scenario_id"],
+            "solverMethod": row["solver_method"],
+            "status": row["status"],
+            "requestPayload": json.loads(row["request_payload"]),
+            "resultPayload": json.loads(row["result_payload"]) if row["result_payload"] else None,
+            "errorMessage": row["error_message"],
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+        }
+
+    def save_job(self, job: dict[str, Any]) -> str:
+        """保存（或覆盖同 jobId 的）寻优任务记录，返回 jobId。"""
+        self._conn.execute(
+            """
+            INSERT OR REPLACE INTO solver_jobs
+                (job_id, case_id, scenario_id, solver_method, status,
+                 request_payload, result_payload, error_message, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(job["jobId"]),
+                str(job["caseId"]),
+                str(job["scenarioId"]),
+                str(job["solverMethod"]),
+                str(job["status"]),
+                json.dumps(job.get("requestPayload") or {}, ensure_ascii=False),
+                json.dumps(job["resultPayload"], ensure_ascii=False) if job.get("resultPayload") else None,
+                job.get("errorMessage"),
+                str(job["createdAt"]),
+                str(job["updatedAt"]),
+            ),
+        )
+        self._conn.commit()
+        return str(job["jobId"])
+
+    def update_job(
+        self,
+        job_id: str,
+        *,
+        status: str | None = None,
+        result_payload: dict[str, Any] | None = None,
+        error_message: str | None = None,
+        updated_at: str | None = None,
+    ) -> None:
+        """局部更新任务状态 / 结果 / 错误信息（未传入的字段保持不变）。"""
+        assignments: list[str] = []
+        params: list[Any] = []
+        if status is not None:
+            assignments.append("status = ?")
+            params.append(status)
+        if result_payload is not None:
+            assignments.append("result_payload = ?")
+            params.append(json.dumps(result_payload, ensure_ascii=False))
+        if error_message is not None:
+            assignments.append("error_message = ?")
+            params.append(error_message)
+        assignments.append("updated_at = ?")
+        params.append(updated_at or datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        params.append(job_id)
+        self._conn.execute(
+            f"UPDATE solver_jobs SET {', '.join(assignments)} WHERE job_id = ?",
+            params,
+        )
+        self._conn.commit()
+
+    def get_job(self, job_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute("SELECT * FROM solver_jobs WHERE job_id = ?", (job_id,)).fetchone()
+        return self._job_row(row) if row else None
+
+    def list_jobs(
+        self, case_id: str | None = None, scenario_id: str | None = None, limit: int = 50
+    ) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM solver_jobs"
+        clauses: list[str] = []
+        params: list[Any] = []
+        if case_id is not None:
+            clauses.append("case_id = ?")
+            params.append(case_id)
+        if scenario_id is not None:
+            clauses.append("scenario_id = ?")
+            params.append(scenario_id)
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY created_at DESC, job_id ASC LIMIT ?"
+        params.append(int(limit))
+        return [self._job_row(row) for row in self._conn.execute(sql, params).fetchall()]
+
+    # -- 治理审查与签认台账（阶段 3A） -------------------------------------
+
+    @staticmethod
+    def _review_row(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "reviewId": row["review_id"],
+            "caseId": row["case_id"],
+            "scenarioId": row["scenario_id"],
+            "receiptId": row["receipt_id"],
+            "anchorSha256": row["anchor_sha256"],
+            "assumptionsSha256": row["assumptions_sha256"],
+            "layoutSha256": row["layout_sha256"],
+            "gateStatus": row["gate_status"],
+            "reviewMode": row["review_mode"],
+            "payload": json.loads(row["payload"]),
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+        }
+
+    def save_governance_review(self, review: dict[str, Any]) -> str:
+        """保存（或覆盖同 reviewId 的）治理审查回执，返回 reviewId。"""
+        bound = review.get("boundHashes", {}) or {}
+        self._conn.execute(
+            """
+            INSERT OR REPLACE INTO governance_reviews
+                (review_id, case_id, scenario_id, receipt_id, anchor_sha256,
+                 assumptions_sha256, layout_sha256, gate_status, review_mode,
+                 payload, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(review["reviewId"]),
+                str(review["caseId"]),
+                str(review["scenarioId"]),
+                str(review["receiptId"]),
+                str(bound.get("anchorSha256") or ""),
+                str(bound.get("assumptionsSha256") or ""),
+                str(bound.get("layout2dViewSha256") or ""),
+                str(review["gateStatus"]),
+                str(review["reviewMode"]),
+                json.dumps(review, ensure_ascii=False),
+                str(review["createdAt"]),
+                str(review["updatedAt"]),
+            ),
+        )
+        self._conn.commit()
+        return str(review["reviewId"])
+
+    def update_governance_review(
+        self,
+        review_id: str,
+        *,
+        gate_status: str | None = None,
+        payload: dict[str, Any] | None = None,
+        updated_at: str | None = None,
+    ) -> None:
+        """局部更新审查的门控状态与负载（签认后回写）。"""
+        assignments: list[str] = []
+        params: list[Any] = []
+        if gate_status is not None:
+            assignments.append("gate_status = ?")
+            params.append(gate_status)
+        if payload is not None:
+            assignments.append("payload = ?")
+            params.append(json.dumps(payload, ensure_ascii=False))
+        assignments.append("updated_at = ?")
+        params.append(updated_at or datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        params.append(review_id)
+        self._conn.execute(
+            f"UPDATE governance_reviews SET {', '.join(assignments)} WHERE review_id = ?",
+            params,
+        )
+        self._conn.commit()
+
+    def get_governance_review(self, review_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT * FROM governance_reviews WHERE review_id = ?", (review_id,)
+        ).fetchone()
+        return self._review_row(row) if row else None
+
+    def list_governance_reviews(
+        self, case_id: str, scenario_id: str, limit: int = 50
+    ) -> list[dict[str, Any]]:
+        """按创建时间倒序列出某情景的治理审查记录。"""
+        rows = self._conn.execute(
+            """
+            SELECT * FROM governance_reviews
+            WHERE case_id = ? AND scenario_id = ?
+            ORDER BY created_at DESC, review_id ASC LIMIT ?
+            """,
+            (case_id, scenario_id, int(limit)),
+        ).fetchall()
+        return [self._review_row(row) for row in rows]
+
+    def latest_governance_review(self, case_id: str, scenario_id: str) -> dict[str, Any] | None:
+        reviews = self.list_governance_reviews(case_id, scenario_id, limit=1)
+        return reviews[0] if reviews else None

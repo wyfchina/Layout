@@ -68,8 +68,15 @@ def export_report(
     out_dir: Path,
     *,
     generated_at: str | None = None,
+    governance_reviews: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Path]:
-    """写出各情景回执、对比 JSON 与对比 HTML，返回产物路径字典。"""
+    """写出各情景回执、对比 JSON 与对比 HTML，返回产物路径字典。
+
+    ``governance_reviews``：可选的 ``{scenarioId: 审查回执}`` 映射（由
+    ``engine.ai_governance.reviewer.run_review`` / ``present`` 产出）。传入时会在 HTML
+    报告顶部渲染门控提示，并在末尾为已签认放行的情景追加签认附录；缺省 ``None`` 时
+    行为与阶段 1/2 完全一致。
+    """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     generated = generated_at or datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -97,7 +104,10 @@ def export_report(
     }
     json_path = _write_json(out_dir / "comparison.json", payload)
     html_path = out_dir / "comparison.html"
-    html_path.write_text(render_html(case, results, comparison, generated), encoding="utf-8")
+    html_path.write_text(
+        render_html(case, results, comparison, generated, governance_reviews=governance_reviews),
+        encoding="utf-8",
+    )
     paths["comparisonJson"] = json_path
     paths["comparisonHtml"] = html_path
     return paths
@@ -237,11 +247,114 @@ def _business_text(text: str, replacements: dict[str, str]) -> str:
     return text
 
 
+# ---------------------------------------------------------------------------
+# 治理门控提示与签认附录（阶段 3A）
+# ---------------------------------------------------------------------------
+
+#: 治理模块顺序（与 ``engine.ai_governance.reviewer.MODULE_ORDER`` 保持一致）
+_GOVERNANCE_MODULES: tuple[str, ...] = ("knowledge", "diagnosis", "compliance", "adversarial")
+
+
+def _review_findings(review: dict[str, Any]) -> list[dict[str, Any]]:
+    findings: list[dict[str, Any]] = []
+    for name in _GOVERNANCE_MODULES:
+        module_result = review.get("modules", {}).get(name, {}) or {}
+        findings.extend(module_result.get("findings", []) or [])
+    return findings
+
+
+def _governance_state(review: dict[str, Any] | None) -> str:
+    """判定展示态：``cleared`` / ``stale`` / ``pending``（含未审查）。"""
+    if review is None:
+        return "pending"
+    if bool(review.get("isStale")) or str(review.get("gateStatus")) == "stale":
+        return "stale"
+    return "cleared" if str(review.get("gateStatus")) == "cleared" else "pending"
+
+
+def _governance_banner_html(scenario_name: str, review: dict[str, Any] | None) -> str:
+    state = _governance_state(review)
+    if state == "cleared":
+        style = "border-color:#10B981;background:#F0FDF4"
+        title = "已完成必答门控签认"
+        detail = "全部必答质询均已人工回应并留痕，签认附录见报告末尾。"
+    elif state == "stale":
+        style = "border-color:#EF4444;background:#FEF2F2"
+        title = "布局已变更，历史签认已过期"
+        detail = "绑定摘要与当前情景不一致，旧签认不得用于放行新方案，需重新审查并签认。"
+    else:
+        style = "border-color:#F59E0B;background:#FFFBEB"
+        title = "未完成必答门控签认"
+        if review is None:
+            detail = "该情景尚未发起治理审查；导出正式评审报告前需完成四模块审查与逐条签认。"
+        else:
+            pending = [
+                finding
+                for finding in _review_findings(review)
+                if finding.get("isMandatory") and not finding.get("acknowledgment")
+            ]
+            detail = f"尚有 {len(pending)} 条必答质询未回应；导出正式评审报告前需完成逐条签认。"
+    return (
+        f'<div class="card" style="{style}">'
+        f"<strong>治理门控提示 · {_e(scenario_name)}</strong>：{_e(title)}。{_e(detail)}</div>"
+    )
+
+
+def _governance_appendix_html(scenario_name: str, review: dict[str, Any]) -> str:
+    rows: list[str] = []
+    rule_rows: list[str] = []
+    for finding in _review_findings(review):
+        ack = finding.get("acknowledgment")
+        if not ack:
+            continue
+        rule = finding.get("ruleCode") or finding.get("cardId") or finding.get("category") or "—"
+        title = finding.get("title") or "—"
+        rows.append(
+            f"<tr><td>{_e(title)}</td>"
+            f"<td>{_e(ack.get('actionLabel') or ack.get('action'))}</td>"
+            f"<td>{_e(ack.get('rationale'))}</td>"
+            f"<td>{_e(ack.get('signerName'))}</td>"
+            f"<td>{_e(ack.get('acknowledgedAt'))}</td></tr>"
+        )
+        rule_rows.append(
+            f"<tr><td>{_e(title)}</td>"
+            f"<td><code>{_e(finding.get('findingId') or '—')}</code></td>"
+            f"<td><code>{_e(rule)}</code></td></tr>"
+        )
+    bound = review.get("boundHashes", {}) or {}
+    bound_rows = "".join(
+        f"<tr><td><code>{_e(key)}</code></td>"
+        f"<td><code>{_e(value if value is not None else 'null')}</code></td></tr>"
+        for key, value in bound.items()
+    )
+    identity_rows = "".join(
+        f"<tr><td><code>{_e(key)}</code></td>"
+        f"<td><code>{_e(review.get(key) if review.get(key) is not None else 'null')}</code></td></tr>"
+        for key in ("reviewId", "receiptId", "reviewMode")
+    )
+    return (
+        f"<h3>{_e(scenario_name)}</h3><div class=\"card\">"
+        "<p class=\"small\">门控状态：已签认放行（全部必答质询均已人工回应并留痕）。</p>"
+        "<table><tr><th>质询项</th><th>处置动作</th>"
+        "<th>回应理由</th><th>签认人</th><th>签认时间</th></tr>"
+        f"{''.join(rows)}</table>"
+        "<details><summary>工程视角：审查标识与绑定摘要</summary>"
+        f"<p class=\"small\">审查标识</p><table>{identity_rows}</table>"
+        f"<p class=\"small\">质询项规则编码</p>"
+        f"<table><tr><th>质询项</th><th>findingId</th><th>规则编码</th></tr>{''.join(rule_rows)}</table>"
+        f"<p class=\"small\">绑定摘要</p><table>{bound_rows}</table>"
+        "</details>"
+        "</div>"
+    )
+
+
 def render_html(
     case: CasePackage,
     results: list[EvaluationResult],
     comparison: dict[str, Any],
     generated_at: str,
+    *,
+    governance_reviews: dict[str, dict[str, Any]] | None = None,
 ) -> str:
     case_meta = case.case_meta
     equipments = {e["id"]: e for e in case.anchors.get("handlingEquipmentProfiles", [])}
@@ -264,6 +377,17 @@ def render_html(
         f"<span>评价周期：{_e(case_meta.get('evaluationPeriod', '—'))}（每周期 {_fmt_num(period_hours, 1)} h，每年 {_fmt_int(case_meta.get('periodsPerYear'))} 个周期）</span>"
         "</div>"
     )
+
+    # ---------------- 治理门控提示（仅在显式传入审查记录时渲染） ----------------
+    if governance_reviews is not None:
+        out.append("<h2>治理门控状态</h2>")
+        for row in rows:
+            scenario_id = str(row["scenarioId"])
+            out.append(
+                _governance_banner_html(
+                    str(row.get("scenarioName", scenario_id)), governance_reviews.get(scenario_id)
+                )
+            )
 
     # ---------------- 核心 KPI 对比表 ----------------
     out.append("<h2>一、核心 KPI 与经济性对比</h2><div class=\"card\"><table>")
@@ -594,6 +718,20 @@ def render_html(
             out.append(f"<tr><td><code>{_e(k)}</code></td><td><code>{_e(v if v is not None else 'null')}</code></td></tr>")
         out.append("</table></details>")
         out.append("</div>")
+
+    # ---------------- 治理签认附录（仅已签认放行的情景） ----------------
+    if governance_reviews is not None:
+        cleared = [
+            (row, governance_reviews.get(str(row["scenarioId"])))
+            for row in rows
+            if _governance_state(governance_reviews.get(str(row["scenarioId"]))) == "cleared"
+        ]
+        if cleared:
+            out.append("<h2>治理质询与人工签认附录</h2>")
+            for row, review in cleared:
+                out.append(
+                    _governance_appendix_html(str(row.get("scenarioName", row["scenarioId"])), review)
+                )
 
     out.append(
         "<footer>本报告由 Layout 确定性引擎自动生成；距离、工时、台数、成本与违约判定全部来自引擎计算回执，"

@@ -388,6 +388,172 @@ def compute_edge_loads(flows: Iterable[FlowLike], edges: Iterable[EdgeLike]) -> 
     return [EdgeLoad(eid, width[eid], total[eid], dict(by_mode[eid]), flow_ids[eid]) for eid in order]
 
 
+# ---------------------------------------------------------------------------
+# 通道混行交叉与同边逆流折返（阶段 3A，供寻优惩罚与拥堵排查）
+# ---------------------------------------------------------------------------
+
+#: 重型动力搬运方式（与人工/轻型方式混行即构成人货混行风险）
+HEAVY_TRANSPORT_MODES: frozenset[str] = frozenset({"forklift", "agv"})
+#: 轻型/人工通行方式
+LIGHT_TRANSPORT_MODES: frozenset[str] = frozenset({"manual_cart", "pedestrian"})
+
+#: 冲突车次达到该阈值即判为 high（周期车次口径）
+CROSSING_HIGH_SEVERITY_TRIPS = 10.0
+
+
+@dataclass(frozen=True)
+class CrossingConflict:
+    """单段通道上的混行或逆流冲突。"""
+
+    edge_id: str
+    conflict_type: str  # mixed_traffic | counter_flow
+    severity: str  # high | medium
+    mixed_modes: list[str]
+    total_trips: float
+    flow_ids: list[str]
+    width_m: float
+    conflict_trips: float
+    heavy_trips: float | None = None
+    light_trips: float | None = None
+    forward_trips: float | None = None
+    reverse_trips: float | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "edgeId": self.edge_id,
+            "conflictType": self.conflict_type,
+            "severity": self.severity,
+            "mixedModes": list(self.mixed_modes),
+            "totalTrips": round(self.total_trips, 6),
+            "flowIds": list(self.flow_ids),
+            "widthM": round(self.width_m, 6),
+            "conflictTrips": round(self.conflict_trips, 6),
+        }
+        if self.heavy_trips is not None:
+            payload["heavyTrips"] = round(self.heavy_trips, 6)
+        if self.light_trips is not None:
+            payload["lightTrips"] = round(self.light_trips, 6)
+        if self.forward_trips is not None:
+            payload["forwardTrips"] = round(self.forward_trips, 6)
+        if self.reverse_trips is not None:
+            payload["reverseTrips"] = round(self.reverse_trips, 6)
+        return payload
+
+
+def compute_crossings(flows: Iterable[FlowLike], edges: Iterable[EdgeLike]) -> dict[str, Any]:
+    """统计通道混行交叉（``mixed_traffic``）与同边逆流折返（``counter_flow``）冲突。
+
+    - 仅统计**可达**流线：不可达流线没有实际路径，不归属任何通道边；
+    - 同一通道边的正反两个方向视为同一条物理走廊（``oneWay=false`` 的边本身即双向），
+      因此「或其双向对边」无需额外合并；
+    - 混行判定：同一边上同时存在重型模式（``forklift`` / ``agv``）与轻型/人工模式
+      （``manual_cart`` / ``pedestrian``）的可达流线；
+    - 逆流判定：同一边上正向与反向周期车次均 > 0，对冲风险取 ``min(正向, 反向)``；
+    - 严重度：冲突车次 ≥ :data:`CROSSING_HIGH_SEVERITY_TRIPS` 判 ``high``，否则 ``medium``。
+
+    返回 ``{"crossingConflicts": [...], "summary": {...}}``，纯函数、不读写任何文件。
+    """
+    order: list[str] = []
+    width: dict[str, float] = {}
+    endpoints: dict[str, tuple[str | None, str | None]] = {}
+    for edge in edges:
+        eid = str(edge.edge_id)
+        if eid in width:
+            continue
+        order.append(eid)
+        width[eid] = float(edge.width_m)
+        endpoints[eid] = (
+            str(getattr(edge, "from_node", "")) or None,
+            str(getattr(edge, "to_node", "")) or None,
+        )
+
+    heavy = {eid: 0.0 for eid in order}
+    light = {eid: 0.0 for eid in order}
+    forward = {eid: 0.0 for eid in order}
+    reverse = {eid: 0.0 for eid in order}
+    total = {eid: 0.0 for eid in order}
+    modes: dict[str, set[str]] = {eid: set() for eid in order}
+    flow_ids: dict[str, list[str]] = {eid: [] for eid in order}
+
+    for flow in flows:
+        if not flow.reachable:
+            continue
+        edge_path = list(flow.edge_path)
+        node_path = list(getattr(flow, "node_path", None) or [])
+        aligned = len(node_path) == len(edge_path) + 1
+        for index, eid in enumerate(edge_path):
+            if eid not in total:
+                continue
+            is_forward = True
+            if aligned:
+                from_node, to_node = endpoints[eid]
+                leg_from, leg_to = node_path[index], node_path[index + 1]
+                if from_node is not None and to_node is not None and (leg_from, leg_to) == (to_node, from_node):
+                    is_forward = False
+            intensity = float(flow.intensity)
+            total[eid] += intensity
+            modes[eid].add(str(flow.transport_mode))
+            if str(flow.transport_mode) in HEAVY_TRANSPORT_MODES:
+                heavy[eid] += intensity
+            elif str(flow.transport_mode) in LIGHT_TRANSPORT_MODES:
+                light[eid] += intensity
+            if is_forward:
+                forward[eid] += intensity
+            else:
+                reverse[eid] += intensity
+            if flow.flow_id not in flow_ids[eid]:
+                flow_ids[eid].append(flow.flow_id)
+
+    conflicts: list[CrossingConflict] = []
+    for eid in order:
+        if heavy[eid] > 0 and light[eid] > 0:
+            conflict_trips = min(heavy[eid], light[eid])
+            conflicts.append(
+                CrossingConflict(
+                    edge_id=eid,
+                    conflict_type="mixed_traffic",
+                    severity="high" if conflict_trips >= CROSSING_HIGH_SEVERITY_TRIPS else "medium",
+                    mixed_modes=sorted(modes[eid]),
+                    total_trips=total[eid],
+                    flow_ids=list(flow_ids[eid]),
+                    width_m=width[eid],
+                    conflict_trips=conflict_trips,
+                    heavy_trips=heavy[eid],
+                    light_trips=light[eid],
+                )
+            )
+        if forward[eid] > 0 and reverse[eid] > 0:
+            conflict_trips = min(forward[eid], reverse[eid])
+            conflicts.append(
+                CrossingConflict(
+                    edge_id=eid,
+                    conflict_type="counter_flow",
+                    severity="high" if conflict_trips >= CROSSING_HIGH_SEVERITY_TRIPS else "medium",
+                    mixed_modes=sorted(modes[eid]),
+                    total_trips=total[eid],
+                    flow_ids=list(flow_ids[eid]),
+                    width_m=width[eid],
+                    conflict_trips=conflict_trips,
+                    forward_trips=forward[eid],
+                    reverse_trips=reverse[eid],
+                )
+            )
+
+    mixed = [c for c in conflicts if c.conflict_type == "mixed_traffic"]
+    counter = [c for c in conflicts if c.conflict_type == "counter_flow"]
+    return {
+        "crossingConflicts": [c.to_dict() for c in conflicts],
+        "summary": {
+            "totalConflicts": len(conflicts),
+            "mixedTrafficEdgeCount": len(mixed),
+            "counterFlowEdgeCount": len(counter),
+            "highSeverityCount": sum(1 for c in conflicts if c.severity == "high"),
+            "mixedTrafficTrips": round(sum(c.conflict_trips for c in mixed), 6),
+            "counterFlowTrips": round(sum(c.conflict_trips for c in counter), 6),
+        },
+    }
+
+
 def compute_station_intensity(flows: Iterable[FlowLike], roles: Iterable[dict[str, Any]]) -> list[StationIntensity]:
     """按工位汇总出站/入站/总搬运强度（热力图汇总）。
 

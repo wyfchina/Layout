@@ -1,0 +1,254 @@
+"""异步寻优任务管理器（阶段 3A）。
+
+基于有界 ``ThreadPoolExecutor`` 管理求解任务生命周期（``queued → running →
+completed | failed | cancelled``），维护 ``job_id -> cancel_event`` 映射，并把任务与
+候选结果持久化到 ``solver_jobs``。
+
+并发约定（设计 §5）：后台线程**不跨线程复用** FastAPI 请求线程的 ``sqlite3.Connection``，
+每个任务自行打开短生命周期 :class:`~engine.storage.sqlite_store.LayoutStore`。
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from engine.parsers.case_loader import load_case
+from engine.solvers.optimizer import optimize
+from engine.storage.sqlite_store import LayoutStore
+
+#: 有界线程池规模（求解为 CPU 密集型，避免挤占 Web 请求线程）
+MAX_WORKERS = 2
+#: 任务终态
+TERMINAL_STATUSES: tuple[str, ...] = ("completed", "failed", "cancelled")
+#: 粗粒度进度（求解器内部不暴露细粒度进度）
+PROGRESS_BY_STATUS: dict[str, float] = {
+    "queued": 0.0,
+    "running": 0.5,
+    "completed": 1.0,
+    "failed": 1.0,
+    "cancelled": 1.0,
+}
+
+
+def _now_iso() -> str:
+    from datetime import datetime
+
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+@dataclass
+class JobState:
+    """单个寻优任务的内存态（同时用于持久化）。"""
+
+    job_id: str
+    case_id: str
+    scenario_id: str
+    solver_method: str
+    status: str
+    request_payload: dict[str, Any]
+    created_at: str
+    updated_at: str
+    case_dir: Path | None = None
+    cancel_event: threading.Event = field(default_factory=threading.Event)
+    elapsed_sec: float = 0.0
+    error_message: str | None = None
+    result_payload: dict[str, Any] | None = None
+
+    def to_row(self) -> dict[str, Any]:
+        return {
+            "jobId": self.job_id,
+            "caseId": self.case_id,
+            "scenarioId": self.scenario_id,
+            "solverMethod": self.solver_method,
+            "status": self.status,
+            "requestPayload": self.request_payload,
+            "resultPayload": self.result_payload,
+            "errorMessage": self.error_message,
+            "createdAt": self.created_at,
+            "updatedAt": self.updated_at,
+        }
+
+
+def job_view(job: dict[str, Any]) -> dict[str, Any]:
+    """把持久化行转成 ``GET /api/jobs/{job_id}`` 的响应结构。"""
+    result = job.get("resultPayload") or {}
+    status = str(job["status"])
+    return {
+        "jobId": job["jobId"],
+        "caseId": job["caseId"],
+        "scenarioId": job["scenarioId"],
+        "solverMethod": job["solverMethod"],
+        "status": status,
+        "progress": PROGRESS_BY_STATUS.get(status, 0.0),
+        "elapsedSec": round(float(result.get("elapsedSec", 0.0) or 0.0), 6),
+        "candidates": result.get("candidates", []),
+        "baseline": result.get("baseline"),
+        "warnings": result.get("warnings", []),
+        "solverStats": result.get("solverStats", {}),
+        "error": job.get("errorMessage"),
+        "createdAt": job["createdAt"],
+        "updatedAt": job["updatedAt"],
+    }
+
+
+class JobManager:
+    """有界线程池 + 内存任务表 + SQLite 持久化。"""
+
+    def __init__(self, db_path: str | Path, *, max_workers: int = MAX_WORKERS):
+        self.db_path = Path(db_path)
+        self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="layout-opt")
+        self._lock = threading.Lock()
+        self._jobs: dict[str, JobState] = {}
+
+    # -- 提交与查询 -------------------------------------------------------
+
+    def submit(
+        self,
+        *,
+        case_id: str,
+        scenario_id: str,
+        case_dir: Path,
+        solver_opt: dict[str, Any],
+        subjective_mode: str | None = None,
+    ) -> JobState:
+        """登记任务并立即返回（``queued``）；实际求解在后台线程执行。"""
+        created = _now_iso()
+        state = JobState(
+            job_id=f"job-{uuid.uuid4().hex[:12]}",
+            case_id=case_id,
+            scenario_id=scenario_id,
+            solver_method=str(solver_opt["solverMethod"]),
+            status="queued",
+            request_payload={
+                "solverOpt": solver_opt,
+                "subjectiveMode": subjective_mode,
+            },
+            created_at=created,
+            updated_at=created,
+            case_dir=Path(case_dir),
+        )
+        with self._lock:
+            self._jobs[state.job_id] = state
+        self._persist(state)
+        self._executor.submit(self._run, state, subjective_mode)
+        return state
+
+    def get(self, job_id: str) -> JobState | None:
+        with self._lock:
+            return self._jobs.get(job_id)
+
+    def snapshot(self, job_id: str) -> dict[str, Any] | None:
+        """在锁内读取任务持久化行（任务不在本进程内存表时返回 ``None``）。"""
+        with self._lock:
+            state = self._jobs.get(job_id)
+            return state.to_row() if state is not None else None
+
+    def cancel(self, job_id: str) -> JobState | None:
+        """置取消标志；求解器在轮次 / 迭代步之间响应取消。"""
+        state = self.get(job_id)
+        if state is None:
+            return None
+        with self._lock:
+            if state.status not in TERMINAL_STATUSES:
+                state.cancel_event.set()
+        return state
+
+    def shutdown(self, wait: bool = False) -> None:
+        self._executor.shutdown(wait=wait, cancel_futures=True)
+
+    # -- 后台执行 ---------------------------------------------------------
+
+    def _persist(self, state: JobState) -> None:
+        with self._lock:
+            row = state.to_row()
+        store = LayoutStore(self.db_path)
+        try:
+            store.save_job(row)
+        finally:
+            store.close()
+
+    def _run(self, state: JobState, subjective_mode: str | None) -> None:
+        started = time.perf_counter()
+        with self._lock:
+            state.status = "running"
+            state.updated_at = _now_iso()
+        self._persist(state)
+        try:
+            if state.cancel_event.is_set():
+                with self._lock:
+                    state.status = "cancelled"
+                    state.error_message = "任务在排队阶段被取消。"
+                return
+            case = load_case(state.case_dir)
+            scenario = case.scenario(state.scenario_id)
+            result = optimize(
+                case,
+                scenario,
+                state.request_payload["solverOpt"],
+                cancel_event=state.cancel_event,
+                subjective_mode=subjective_mode,
+            )
+            with self._lock:
+                state.result_payload = result.to_dict()
+                if result.status == "cancelled":
+                    state.status = "cancelled"
+                    state.error_message = "任务已取消。"
+                elif result.candidates:
+                    state.status = "completed"
+                else:
+                    state.status = "failed"
+                    state.error_message = "未找到任何可行候选（infeasible）。"
+        except Exception as exc:  # noqa: BLE001 - 后台线程必须兜底并落库
+            with self._lock:
+                state.status = "failed"
+                state.error_message = f"{type(exc).__name__}: {exc}"
+        finally:
+            elapsed = time.perf_counter() - started
+            with self._lock:
+                state.elapsed_sec = elapsed
+                state.updated_at = _now_iso()
+                if state.result_payload is not None:
+                    state.result_payload["elapsedSec"] = round(elapsed, 6)
+            self._persist(state)
+
+
+# ---------------------------------------------------------------------------
+# 进程级管理器（按 DB 路径复用，测试可用 reset 清理）
+# ---------------------------------------------------------------------------
+
+_MANAGERS: dict[Path, JobManager] = {}
+_MANAGERS_LOCK = threading.Lock()
+
+
+def get_job_manager(db_path: str | Path) -> JobManager:
+    key = Path(db_path).resolve()
+    with _MANAGERS_LOCK:
+        manager = _MANAGERS.get(key)
+        if manager is None:
+            manager = JobManager(key)
+            _MANAGERS[key] = manager
+        return manager
+
+
+def shutdown_job_managers(wait: bool = False) -> None:
+    """关闭并清空全部管理器（测试收尾与进程退出前调用）。"""
+    with _MANAGERS_LOCK:
+        managers = list(_MANAGERS.values())
+        _MANAGERS.clear()
+    for manager in managers:
+        manager.shutdown(wait=wait)
+
+
+def load_job_row(db_path: str | Path, job_id: str) -> dict[str, Any] | None:
+    """从 SQLite 读取任务行（支持进程重启后查询与采纳）。"""
+    store = LayoutStore(db_path)
+    try:
+        return store.get_job(job_id)
+    finally:
+        store.close()

@@ -287,8 +287,14 @@ def evaluate_scenario(
     engine_version: str = ENGINE_VERSION,
     subjective_mode: str | None = None,
     computed_at: str | None = None,
+    input_hashes_override: dict[str, str | None] | None = None,
 ) -> EvaluationResult:
-    """对单个情景执行确定性计算并返回通过 Schema 校验的回执。"""
+    """对单个情景执行确定性计算并返回通过 Schema 校验的回执。
+
+    ``input_hashes_override`` 仅供**内存版候选布局**（阶段 3A 寻优候选、尚未落盘）使用：
+    传入时用它替代从磁盘计算的 7 项输入哈希，其余计算口径完全不变；默认 ``None``
+    保持阶段 1/2 行为逐位不变。
+    """
     anchors = case.anchors
     case_meta = case.case_meta
     layout = scenario.layout
@@ -470,7 +476,11 @@ def evaluate_scenario(
     heatmap_summary = mx.compute_station_intensity(flow_results, anchors.get("manufacturingRoles", []))
 
     # 7) 组装计算回执
-    hashes = compute_input_hashes(case.case_dir, scenario.scenario_dir)
+    hashes = (
+        dict(input_hashes_override)
+        if input_hashes_override is not None
+        else compute_input_hashes(case.case_dir, scenario.scenario_dir)
+    )
     now = computed_at or datetime.now().astimezone().isoformat(timespec="seconds")
     digest = sha256_bytes(
         "|".join(

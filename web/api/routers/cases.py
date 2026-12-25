@@ -7,6 +7,8 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 
+from engine.ai_governance import present
+from engine.contracts import compute_input_hashes
 from engine.exporters.report_exporter import render_html
 from engine.solvers.evaluator import compare, evaluate_scenario
 from engine.storage.sqlite_store import LayoutStore
@@ -114,8 +116,13 @@ def export_html(
     scenarioIds: str | None = Query(default=None),
     subjectiveMode: str | None = Query(default=None),
     settings: Settings = Depends(get_settings),
+    store: LayoutStore = Depends(get_store),
 ) -> Response:
-    """导出多方案自包含浅色 HTML 对比报告（直接复用 ``report_exporter.render_html()``）。"""
+    """导出多方案自包含浅色 HTML 对比报告（直接复用 ``report_exporter.render_html()``）。
+
+    自动读取各情景最新治理审查记录并注入：未签认 / 已过期情景在报告顶部给出醒目门控提示，
+    已签认放行情景在报告末尾附「治理质询与人工签认附录」。
+    """
     locator = resolve_case(settings, case_id)
     merged = MergedCase(locator)
     mode = subjective_mode_or_400(subjectiveMode)
@@ -131,7 +138,24 @@ def export_html(
     refs = [resolve_scenario(locator, scenario_id) for scenario_id in scenario_ids]
     results = [evaluate_scenario(ref.package, ref.scenario, subjective_mode=mode) for ref in refs]
     comparison = compare(results, merged)
-    html = render_html(merged, results, comparison, now_iso())
+
+    governance_reviews: dict[str, dict[str, Any]] = {}
+    for ref in refs:
+        row = store.latest_governance_review(case_id, ref.scenario.scenario_id)
+        if row is None:
+            continue
+        governance_reviews[ref.scenario.scenario_id] = present(
+            row["payload"],
+            compute_input_hashes(ref.package.case_dir, ref.scenario.scenario_dir),
+        )
+
+    html = render_html(
+        merged,
+        results,
+        comparison,
+        now_iso(),
+        governance_reviews=governance_reviews,
+    )
     filename = f"{case_id}-comparison.html"
     return Response(
         content=html,

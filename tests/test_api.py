@@ -2,7 +2,9 @@
 
 覆盖范围：14 个接口正常通路、``bm_mfg_wh_01`` 三情景数值校验、只读基准 403 与基准 JSON
 SHA-256 不变、契约写前 422 拦截、clone → 拖动 evaluate（无副作用）→ PUT 落盘与回执入库、
-heatmap 分视图哈希隔离、新增工位/流线双校验与草稿身份强制标记、草稿删除工位/流线闭环。
+heatmap 分视图哈希隔离、新增工位/流线双校验与草稿身份强制标记、草稿删除工位/流线闭环；
+阶段 3A 追加：寻优任务生命周期与候选采纳、敏感性/拥堵无副作用推演、治理审查签认与过期、
+导出报告的治理门控提示与签认附录。
 """
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ import copy
 import hashlib
 import json
 import sqlite3
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -21,12 +24,15 @@ from fastapi.testclient import TestClient
 from engine.parsers.case_loader import load_case
 from engine.solvers.evaluator import evaluate_scenario
 from web.api.deps import Settings, get_settings, scenario_with_layout
+from web.api.jobs import shutdown_job_managers
 from web.api.main import app
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CASE_ID = "bm_mfg_wh_01"
 BENCHMARK_CASE = PROJECT_ROOT / "cases" / "benchmarks" / CASE_ID
 DRAFT_ID = "draft-01"
+SOLVER_OPT_PATH = BENCHMARK_CASE / "scenarios" / "s02_improved" / "views" / "solver_opt.json"
+TERMINAL_JOB_STATUSES = ("completed", "failed", "cancelled")
 
 
 def _sha256(path: Path) -> str:
@@ -61,6 +67,30 @@ def client(settings: Settings) -> Iterator[TestClient]:
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def _reset_job_managers() -> Iterator[None]:
+    """每个用例结束后关闭后台寻优线程池，避免临时目录被占用。"""
+    yield
+    shutdown_job_managers(wait=True)
+
+
+def _solver_opt() -> dict[str, Any]:
+    return json.loads(SOLVER_OPT_PATH.read_text(encoding="utf-8"))
+
+
+def _wait_for_job(client: TestClient, job_id: str, timeout_sec: float = 60.0) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout_sec
+    payload: dict[str, Any] = {}
+    while time.monotonic() < deadline:
+        response = client.get(f"/api/jobs/{job_id}")
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        if payload["status"] in TERMINAL_JOB_STATUSES:
+            return payload
+        time.sleep(0.05)
+    raise AssertionError(f"寻优任务超时未结束：{payload}")
 
 
 def _clone(client: TestClient, new_id: str = DRAFT_ID, source: str = "s02_improved") -> dict[str, Any]:
@@ -626,3 +656,371 @@ def test_delete_station_and_flow_elements(client: TestClient, settings: Settings
     # 6) 全部删除动作只写草稿工作区，基准哈希不变
     assert _benchmark_hashes() == benchmark_before
     assert len(benchmark_before) == 9
+
+
+# ---------------------------------------------------------------------------
+# 17-21：寻优参数视图、异步寻优任务、取消与候选采纳
+# ---------------------------------------------------------------------------
+
+
+def test_put_solver_opt_readonly_guard_and_contract(client: TestClient, settings: Settings) -> None:
+    before = _benchmark_hashes()
+
+    forbidden = client.put(
+        f"/api/cases/{CASE_ID}/scenarios/s02_improved/views/solver_opt",
+        json=_solver_opt(),
+    )
+    assert forbidden.status_code == 403
+    assert forbidden.json()["errorCode"] == "FORBIDDEN_READONLY_BENCHMARK"
+    assert _benchmark_hashes() == before
+
+    _clone(client)
+    view_path = settings.workspaces_dir / CASE_ID / "scenarios" / DRAFT_ID / "views" / "solver_opt.json"
+    original_view = view_path.read_text(encoding="utf-8")
+
+    invalid = client.put(
+        f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}/views/solver_opt",
+        json={**_solver_opt(), "unknownField": 1},
+    )
+    assert invalid.status_code == 422
+    assert invalid.json()["errorCode"] == "CONTRACT_VIOLATION"
+    assert view_path.read_text(encoding="utf-8") == original_view
+
+    updated = {**_solver_opt(), "topN": 2}
+    saved = client.put(
+        f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}/views/solver_opt",
+        json=updated,
+    )
+    assert saved.status_code == 200, saved.text
+    body = saved.json()
+    assert body["viewDomain"] == "solver_opt"
+    assert body["isReadOnly"] is False
+    assert body["inputHashes"]["solverViewSha256"]
+    assert json.loads(view_path.read_text(encoding="utf-8")) == updated
+
+
+def test_optimize_requires_solver_opt_or_valid_override(client: TestClient) -> None:
+    missing = client.post(f"/api/cases/{CASE_ID}/scenarios/s01_baseline/optimize", json={})
+    assert missing.status_code == 422
+    assert missing.json()["errorCode"] == "SOLVER_OPT_MISSING"
+
+    invalid = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/optimize",
+        json={"solverOptOverride": {**_solver_opt(), "unknownField": 1}},
+    )
+    assert invalid.status_code == 422
+    assert invalid.json()["errorCode"] == "CONTRACT_VIOLATION"
+
+    unknown_field = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/optimize",
+        json={"solverOptOverride": _solver_opt(), "notAField": True},
+    )
+    assert unknown_field.status_code == 422
+
+
+def test_optimize_job_lifecycle_and_adopt(client: TestClient, settings: Settings) -> None:
+    benchmark_before = _benchmark_hashes()
+
+    submitted = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/optimize",
+        json={"solverOptOverride": _solver_opt()},
+    )
+    assert submitted.status_code == 202, submitted.text
+    accepted = submitted.json()
+    assert accepted["status"] == "queued"
+    assert accepted["solverMethod"] == "qap_cp_sat"
+    job_id = accepted["jobId"]
+
+    job = _wait_for_job(client, job_id)
+    assert job["status"] == "completed", job["error"]
+    assert job["progress"] == 1.0
+    assert len(job["candidates"]) == 3
+    best = job["candidates"][0]
+    assert best["rank"] == 1
+    assert best["metrics"]["tvdActualPr"] == pytest.approx(4218.725865914974, abs=1e-6)
+    assert best["receipt"]["violations"] == []
+    assert best["deltaVsBaseline"]["tvdActualPrPct"] < 0
+    assert job["baseline"]["receiptId"].startswith("rcpt-")
+
+    # 已完成任务取消为幂等操作
+    cancelled = client.post(f"/api/jobs/{job_id}/cancel")
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "completed"
+
+    adopted = client.post(
+        f"/api/jobs/{job_id}/candidates/1/adopt",
+        json={"newScenarioId": "opt-adopted-01", "scenarioName": "寻优候选 1"},
+    )
+    assert adopted.status_code == 201, adopted.text
+    body = adopted.json()
+    assert body["authorityStatus"] == "candidate_not_approved"
+    assert body["temporalGroup"] == "projected_suggestion"
+    assert body["dataOrigin"] == "simulation"
+    assert body["parentScenarioId"] == "s01_baseline"
+    assert body["jobId"] == job_id
+    assert body["isReadOnly"] is False
+    assert body["source"] == "workspace"
+    assert body["evaluation"]["receipt"]["scenarioId"] == "opt-adopted-01"
+
+    scenario_dir = settings.workspaces_dir / CASE_ID / "scenarios" / "opt-adopted-01"
+    assert (scenario_dir / "views" / "layout_2d.json").exists()
+    scenario_yaml = (scenario_dir / "scenario.yaml").read_text(encoding="utf-8")
+    assert f"jobId: {job_id}" in scenario_yaml
+    assert "parentScenarioId: s01_baseline" in scenario_yaml
+    assert "authorityStatus: candidate_not_approved" in scenario_yaml
+
+    detail = client.get(f"/api/cases/{CASE_ID}")
+    adopted_summary = next(
+        item for item in detail.json()["scenarios"] if item["scenarioId"] == "opt-adopted-01"
+    )
+    assert adopted_summary["isReadOnly"] is False
+    assert adopted_summary["authorityStatus"] == "candidate_not_approved"
+
+    duplicate = client.post(
+        f"/api/jobs/{job_id}/candidates/1/adopt",
+        json={"newScenarioId": "opt-adopted-01", "scenarioName": "重复采纳"},
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["errorCode"] == "SCENARIO_ALREADY_EXISTS"
+
+    missing_rank = client.post(
+        f"/api/jobs/{job_id}/candidates/9/adopt",
+        json={"newScenarioId": "opt-adopted-09", "scenarioName": "不存在的候选"},
+    )
+    assert missing_rank.status_code == 404
+    assert missing_rank.json()["errorCode"] == "CANDIDATE_NOT_FOUND"
+
+    unknown_job = client.get("/api/jobs/job-not-exist")
+    assert unknown_job.status_code == 404
+    assert unknown_job.json()["errorCode"] == "JOB_NOT_FOUND"
+
+    # 采纳只写工作区草稿，基准 9 份 JSON 零变化
+    assert _benchmark_hashes() == benchmark_before
+
+
+def test_optimize_cancel_queued_job(client: TestClient) -> None:
+    submitted = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/optimize",
+        json={"solverOptOverride": {**_solver_opt(), "timeLimitSec": 1}},
+    )
+    assert submitted.status_code == 202
+    job_id = submitted.json()["jobId"]
+
+    cancel = client.post(f"/api/jobs/{job_id}/cancel")
+    assert cancel.status_code == 200
+    assert cancel.json()["status"] in ("queued", "running", "cancelled")
+
+    job = _wait_for_job(client, job_id)
+    assert job["status"] in ("cancelled", "completed", "failed")
+
+
+# ---------------------------------------------------------------------------
+# 22-23：敏感性压测与高峰拥堵（无副作用）
+# ---------------------------------------------------------------------------
+
+
+def test_sensitivity_and_congestion_endpoints(client: TestClient) -> None:
+    benchmark_before = _benchmark_hashes()
+
+    sweep = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/sensitivity",
+        json={"mode": "volume_sweep", "multipliers": [1.0, 2.5]},
+    )
+    assert sweep.status_code == 200, sweep.text
+    payload = sweep.json()
+    assert payload["isHypothetical"] is True
+    assert len(payload["rows"]) == 2
+    assert len(payload["fleetStepChanges"]) == 1
+
+    closure = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/sensitivity",
+        json={"mode": "edge_closure", "closedEdgeIds": ["e-door"]},
+    )
+    assert closure.status_code == 200, closure.text
+    assert closure.json()["tvdActualDelta"]["total"] == pytest.approx(1200.0)
+    assert closure.json()["newlyUnreachableFlows"] == []
+
+    fleet = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/sensitivity",
+        json={"mode": "fleet_reduction", "fleetDelta": [{"equipmentId": "eqp-forklift-2t", "deltaQty": -2}]},
+    )
+    assert fleet.status_code == 200, fleet.text
+    row = next(item for item in fleet.json()["rows"] if item["equipmentId"] == "eqp-forklift-2t")
+    assert row["grade"] == "over"
+    assert row["shortfallQty"] == 1
+
+    empty = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/sensitivity",
+        json={"mode": "edge_closure"},
+    )
+    assert empty.status_code == 400
+    assert empty.json()["errorCode"] == "INVALID_PARAMETER"
+
+    unknown_mode = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/sensitivity",
+        json={"mode": "not-a-mode"},
+    )
+    assert unknown_mode.status_code == 422
+
+    congestion = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s02_improved/congestion",
+        json={},
+    )
+    assert congestion.status_code == 200, congestion.text
+    body = congestion.json()
+    assert body["hasDesSim"] is False
+    assert body["assumptions"]["isUnapprovedAssumption"] is True
+    assert body["assumptions"]["capacitySource"] == "default_reference"
+    assert body["summary"]["greenCount"] == 15
+
+    assert _benchmark_hashes() == benchmark_before
+
+
+# ---------------------------------------------------------------------------
+# 24-26：治理审查、列表动态过期、逐条签认与导出附录
+# ---------------------------------------------------------------------------
+
+
+def test_governance_review_acknowledge_and_export(client: TestClient) -> None:
+    benchmark_before = _benchmark_hashes()
+
+    created = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s02_improved/governance/review",
+        json={},
+    )
+    assert created.status_code == 201, created.text
+    review = created.json()
+    review_id = review["reviewId"]
+    assert review["reviewMode"] == "deterministic_only"
+    assert review["llm"]["used"] is False
+    assert review["gateStatus"] == "pending"
+    mandatory = review["mandatoryFindingIds"]
+    assert {
+        "adv-premise-unapproved-capex",
+        "adv-premise-avg-masks-peak",
+        "adv-premise-handling-time-dominated",
+        "adv-premise-incomplete-opex-or-mixed-traffic",
+    } <= set(mandatory)
+
+    listed = client.get(f"/api/cases/{CASE_ID}/scenarios/s02_improved/governance/reviews")
+    assert listed.status_code == 200
+    listing = listed.json()
+    assert set(listing["currentHashes"]) == {
+        "anchorSha256",
+        "assumptionsSha256",
+        "layout2dViewSha256",
+    }
+    assert len(listing["reviews"]) == 1
+    assert listing["reviews"][0]["isStale"] is False
+    assert listing["reviews"][0]["gateStatus"] == "pending"
+
+    unknown_review = client.post(
+        "/api/governance/reviews/rev-not-exist/acknowledge",
+        json={
+            "findingId": mandatory[0],
+            "action": "plan_fix",
+            "rationale": "不存在",
+            "signerName": "张三",
+        },
+    )
+    assert unknown_review.status_code == 404
+    assert unknown_review.json()["errorCode"] == "GOVERNANCE_REVIEW_NOT_FOUND"
+
+    unknown_finding = client.post(
+        f"/api/governance/reviews/{review_id}/acknowledge",
+        json={
+            "findingId": "adv-not-exist",
+            "action": "plan_fix",
+            "rationale": "不存在",
+            "signerName": "张三",
+        },
+    )
+    assert unknown_finding.status_code == 404
+    assert unknown_finding.json()["errorCode"] == "FINDING_NOT_FOUND"
+
+    bad_action = client.post(
+        f"/api/governance/reviews/{review_id}/acknowledge",
+        json={
+            "findingId": mandatory[0],
+            "action": "not-an-action",
+            "rationale": "非法动作",
+            "signerName": "张三",
+        },
+    )
+    assert bad_action.status_code == 422
+
+    for finding_id in mandatory:
+        acknowledged = client.post(
+            f"/api/governance/reviews/{review_id}/acknowledge",
+            json={
+                "findingId": finding_id,
+                "action": "waive_with_evidence",
+                "rationale": "已附工程部报价与安全评估依据。",
+                "signerName": "李四",
+            },
+        )
+        assert acknowledged.status_code == 200, acknowledged.text
+    assert acknowledged.json()["gateStatus"] == "cleared"
+
+    refreshed = client.get(f"/api/cases/{CASE_ID}/scenarios/s02_improved/governance/reviews")
+    summary = refreshed.json()["reviews"][0]
+    assert summary["gateStatus"] == "cleared"
+    assert summary["acknowledgedCount"] == summary["mandatoryCount"]
+
+    exported = client.get(f"/api/cases/{CASE_ID}/export/html")
+    assert exported.status_code == 200
+    html = exported.text
+    assert "治理门控状态" in html
+    assert "已完成必答门控签认" in html
+    assert "治理质询与人工签认附录" in html
+    assert "已附工程部报价与安全评估依据。" in html
+    # 未发起审查的情景给出未签认提示
+    assert "未完成必答门控签认" in html
+
+    assert _benchmark_hashes() == benchmark_before
+
+
+def test_governance_review_becomes_stale_after_layout_change(
+    client: TestClient, settings: Settings
+) -> None:
+    _clone(client)
+    created = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}/governance/review",
+        json={},
+    )
+    assert created.status_code == 201, created.text
+    review = created.json()
+    review_id = review["reviewId"]
+    first_finding = review["mandatoryFindingIds"][0]
+
+    detail = client.get(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}")
+    assert detail.status_code == 200
+    moved = _moved_layout(detail.json()["views"]["layout_2d"])
+    saved = client.put(
+        f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}/views/layout_2d",
+        json=moved,
+    )
+    assert saved.status_code == 200, saved.text
+
+    listed = client.get(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}/governance/reviews")
+    assert listed.status_code == 200
+    summary = listed.json()["reviews"][0]
+    assert summary["isStale"] is True
+    assert summary["gateStatus"] == "stale"
+
+    rejected = client.post(
+        f"/api/governance/reviews/{review_id}/acknowledge",
+        json={
+            "findingId": first_finding,
+            "action": "plan_fix",
+            "rationale": "布局已变更后尝试补签。",
+            "signerName": "张三",
+        },
+    )
+    assert rejected.status_code == 409
+    assert rejected.json()["errorCode"] == "REVIEW_STALE"
+
+    exported = client.get(f"/api/cases/{CASE_ID}/export/html")
+    assert exported.status_code == 200
+    assert "布局已变更，历史签认已过期" in exported.text
+    assert not (settings.workspaces_dir / CASE_ID / "scenarios" / "s02_improved").exists()

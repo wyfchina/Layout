@@ -1,0 +1,319 @@
+"""阶段 3A 任务 4：离线分权治理（四模块 + 门控状态机 + LLM 护栏）回归测试。
+
+覆盖：s02 命中五条必答对抗质询（含回收期）、s03 合规投影与稳定 findingId、知识卡只给参考建议、
+快照递归只读、门控 ``pending → cleared``、绑定摘要失配即 ``stale``、LLM 默认完全离线、
+未配置 / 超时 / 数字护栏拦截时静默降级、移除回流流线后命中 ``PREMISE_MISSING_REVERSE_FLOW``、
+``summary.hardGateViolations`` 只统计硬门禁违约。
+"""
+
+from __future__ import annotations
+
+import copy
+import dataclasses
+import json
+
+import pytest
+
+from engine.ai_governance import (
+    acknowledge,
+    adversarial,
+    build_snapshot,
+    is_stale,
+    llm_adapter,
+    numeric_guard,
+    present,
+    review_summary,
+    run_review,
+)
+from engine.ai_governance.snapshot import freeze, thaw
+from engine.contracts import compute_input_hashes
+
+FIXED_COMPUTED_AT = "2026-12-25T06:30:00+08:00"
+BASELINE = "s01_baseline"
+IMPROVED = "s02_improved"
+FAULT = "s03_fault_injection"
+REQUIRED_ADVERSARIAL_IDS = {
+    "adv-premise-unapproved-capex",
+    "adv-premise-long-payback",
+    "adv-premise-avg-masks-peak",
+    "adv-premise-handling-time-dominated",
+    "adv-premise-incomplete-opex-or-mixed-traffic",
+}
+
+
+def _is_reverse_flow(flow: dict) -> bool:
+    text = " ".join(str(flow.get(key, "")) for key in ("id", "flowCode", "displayName")).lower()
+    return any(keyword in text for keyword in adversarial.REVERSE_FLOW_KEYWORDS)
+
+
+@pytest.fixture(scope="module")
+def improved_scenario(benchmark_case):
+    return benchmark_case.scenario(IMPROVED)
+
+
+@pytest.fixture(scope="module")
+def fault_scenario(benchmark_case):
+    return benchmark_case.scenario(FAULT)
+
+
+@pytest.fixture(scope="module")
+def improved_review(benchmark_case, improved_scenario):
+    return run_review(benchmark_case, improved_scenario, computed_at=FIXED_COMPUTED_AT, created_at=FIXED_COMPUTED_AT)
+
+
+@pytest.fixture(scope="module")
+def fault_review(benchmark_case, fault_scenario):
+    return run_review(benchmark_case, fault_scenario, computed_at=FIXED_COMPUTED_AT, created_at=FIXED_COMPUTED_AT)
+
+
+def test_improved_scenario_hits_mandatory_adversarial_rules(improved_review) -> None:
+    review = improved_review
+    assert review["reviewMode"] == "deterministic_only"
+    assert review["llm"]["used"] is False
+    assert review["llm"]["fallbackReason"] is None
+    assert review["gateStatus"] == "pending"
+    assert review["isStale"] is False
+
+    adversarial_ids = {finding["findingId"] for finding in review["modules"]["adversarial"]["findings"]}
+    assert REQUIRED_ADVERSARIAL_IDS <= adversarial_ids
+    assert set(review["mandatoryFindingIds"]) == adversarial_ids
+    assert review["modules"]["compliance"]["findings"] == []
+    assert review["summary"]["hardGateViolations"] == 0
+    assert review["summary"]["unreachableFlows"] == 0
+
+
+def test_fault_scenario_projects_compliance_with_stable_ids(benchmark_case, fault_scenario, fault_review) -> None:
+    review = fault_review
+    compliance = review["modules"]["compliance"]["findings"]
+    ids = {finding["findingId"] for finding in compliance}
+    assert len(compliance) == 4
+    assert "cmp-STATION_OVERLAP-geometry-role-dock-in+role-wh-raw" in ids
+    assert "cmp-unreachable-flow-pr-07" in ids
+    assert all(finding["isMandatory"] is True for finding in compliance)
+    assert all("businessExplanation" in finding for finding in compliance)
+
+    # 同一输入重复审查：findingId 与 reviewId 稳定（可审计、可复现）
+    again = run_review(
+        benchmark_case, fault_scenario, computed_at=FIXED_COMPUTED_AT, created_at=FIXED_COMPUTED_AT
+    )
+    assert {finding["findingId"] for finding in again["modules"]["compliance"]["findings"]} == ids
+    assert again["reviewId"] == review["reviewId"]
+    assert again["receiptId"] == review["receiptId"]
+
+
+def test_knowledge_cards_are_advisory_only(improved_review) -> None:
+    cards = improved_review["modules"]["knowledge"]["findings"]
+    assert cards
+    assert all(card["isMandatory"] is False for card in cards)
+    for card in cards:
+        assert "参考建议非强制标准" in json.dumps(card, ensure_ascii=False)
+
+
+def test_snapshot_is_recursively_read_only(benchmark_case, improved_scenario) -> None:
+    snapshot = build_snapshot(benchmark_case, improved_scenario, computed_at=FIXED_COMPUTED_AT)
+    assert snapshot.receipt_id.startswith("rcpt-")
+    assert snapshot.has_des_sim is False
+    assert snapshot.crossing_summary["totalConflicts"] >= 0
+
+    with pytest.raises(TypeError):
+        snapshot.metrics["tvdActualPr"] = 0.0  # type: ignore[index]
+    with pytest.raises(TypeError):
+        snapshot.receipt["metrics"] = {}  # type: ignore[index]
+    with pytest.raises(AttributeError):
+        snapshot.flows.append({})  # type: ignore[attr-defined]
+
+    # 冻结结构可还原为可序列化普通结构
+    assert isinstance(thaw(freeze({"a": [1, {"b": 2}]})), dict)
+
+
+def test_gate_clears_after_all_mandatory_acknowledged(benchmark_case, improved_scenario) -> None:
+    review = run_review(
+        benchmark_case, improved_scenario, computed_at=FIXED_COMPUTED_AT, created_at=FIXED_COMPUTED_AT
+    )
+    assert review["gateStatus"] == "pending"
+
+    with pytest.raises(KeyError):
+        acknowledge(
+            review,
+            finding_id="adv-not-exist",
+            action="plan_fix",
+            rationale="不存在",
+            signer_name="张三",
+        )
+    with pytest.raises(ValueError):
+        acknowledge(
+            review,
+            finding_id=review["mandatoryFindingIds"][0],
+            action="not-an-action",
+            rationale="非法动作",
+            signer_name="张三",
+        )
+
+    for finding_id in review["mandatoryFindingIds"]:
+        acknowledge(
+            review,
+            finding_id=finding_id,
+            action="waive_with_evidence",
+            rationale="已附工程部报价与安全评估依据。",
+            signer_name="李四",
+            acknowledged_at=FIXED_COMPUTED_AT,
+        )
+    assert review["gateStatus"] == "cleared"
+    assert set(review["acknowledgments"]) == set(review["mandatoryFindingIds"])
+    assert review["updatedAt"] == FIXED_COMPUTED_AT
+
+
+def test_bound_hash_mismatch_marks_review_stale(benchmark_case, improved_scenario, improved_review) -> None:
+    current = compute_input_hashes(benchmark_case.case_dir, improved_scenario.scenario_dir)
+    assert is_stale(improved_review, current) is False
+    assert present(improved_review, current)["gateStatus"] == "pending"
+
+    tampered = {**current, "layout2dViewSha256": "0" * 64}
+    assert is_stale(improved_review, tampered) is True
+    assert present(improved_review, tampered)["gateStatus"] == "stale"
+
+    summary = review_summary(improved_review, tampered)
+    assert summary["isStale"] is True
+    assert summary["gateStatus"] == "stale"
+    assert summary["mandatoryCount"] == len(improved_review["mandatoryFindingIds"])
+
+
+def test_deterministic_only_never_calls_llm(benchmark_case, improved_scenario, monkeypatch) -> None:
+    def _boom(*_args, **_kwargs):
+        raise AssertionError("deterministic_only 模式不得发起任何 LLM 调用")
+
+    monkeypatch.setattr(llm_adapter, "_post_chat_completion", _boom)
+    review = run_review(
+        benchmark_case,
+        improved_scenario,
+        mode="deterministic_only",
+        computed_at=FIXED_COMPUTED_AT,
+        created_at=FIXED_COMPUTED_AT,
+    )
+    assert review["llm"]["used"] is False
+    assert review["llm"]["modules"] == {}
+
+
+def test_llm_assisted_without_env_falls_back(benchmark_case, improved_scenario, monkeypatch) -> None:
+    for key in llm_adapter.REQUIRED_ENV:
+        monkeypatch.delenv(key, raising=False)
+    review = run_review(
+        benchmark_case,
+        improved_scenario,
+        mode="llm_assisted",
+        computed_at=FIXED_COMPUTED_AT,
+        created_at=FIXED_COMPUTED_AT,
+    )
+    assert review["reviewMode"] == "llm_assisted"
+    assert review["llm"]["used"] is False
+    assert review["llm"]["fallbackReason"] == "LLM_NOT_CONFIGURED"
+
+
+def _configure_llm(monkeypatch) -> None:
+    monkeypatch.setenv("LAYOUT_LLM_BASE_URL", "http://127.0.0.1:9/v1")
+    monkeypatch.setenv("LAYOUT_LLM_API_KEY", "test-key")
+    monkeypatch.setenv("LAYOUT_LLM_MODEL", "test-model")
+
+
+def test_llm_assisted_uses_faithful_polish(benchmark_case, improved_scenario, monkeypatch) -> None:
+    _configure_llm(monkeypatch)
+    monkeypatch.setattr(
+        llm_adapter,
+        "_post_chat_completion",
+        lambda _settings, prompt: prompt.split("原文：\n", 1)[1],
+    )
+    review = run_review(
+        benchmark_case,
+        improved_scenario,
+        mode="llm_assisted",
+        computed_at=FIXED_COMPUTED_AT,
+        created_at=FIXED_COMPUTED_AT,
+    )
+    assert review["llm"]["used"] is True
+    assert review["llm"]["fallbackReason"] is None
+    assert "llmSupplement" in review["modules"]["adversarial"]
+
+
+def test_llm_assisted_numeric_mismatch_falls_back(benchmark_case, improved_scenario, monkeypatch) -> None:
+    _configure_llm(monkeypatch)
+    monkeypatch.setattr(
+        llm_adapter,
+        "_post_chat_completion",
+        lambda _settings, _prompt: "本次审查共发现 2800 处异常，建议全部放行。",
+    )
+    review = run_review(
+        benchmark_case,
+        improved_scenario,
+        mode="llm_assisted",
+        computed_at=FIXED_COMPUTED_AT,
+        created_at=FIXED_COMPUTED_AT,
+    )
+    assert review["llm"]["used"] is False
+    assert review["llm"]["fallbackReason"] == "NUMERIC_MISMATCH"
+    assert "llmSupplement" not in review["modules"]["adversarial"]
+    # 确定性结论与必答清单不受 LLM 影响
+    adversarial_ids = {finding["findingId"] for finding in review["modules"]["adversarial"]["findings"]}
+    assert REQUIRED_ADVERSARIAL_IDS <= adversarial_ids
+
+
+def test_llm_assisted_timeout_falls_back(benchmark_case, improved_scenario, monkeypatch) -> None:
+    _configure_llm(monkeypatch)
+
+    def _timeout(_settings, _prompt):
+        raise TimeoutError("simulated timeout")
+
+    monkeypatch.setattr(llm_adapter, "_post_chat_completion", _timeout)
+    review = run_review(
+        benchmark_case,
+        improved_scenario,
+        mode="llm_assisted",
+        computed_at=FIXED_COMPUTED_AT,
+        created_at=FIXED_COMPUTED_AT,
+    )
+    assert review["llm"]["used"] is False
+    assert review["llm"]["fallbackReason"] == "LLM_TIMEOUT"
+
+
+def test_numeric_guard_detects_fabricated_numbers() -> None:
+    whitelist = numeric_guard.build_whitelist({"tvdActualPr": 4218.725865914974})
+    ok = numeric_guard.guard("最优方案总搬运距离为 4218.73 m。", whitelist)
+    assert ok.ok is True
+    assert ok.reason is None
+
+    bad = numeric_guard.guard("最优方案总搬运距离为 2800 m。", whitelist)
+    assert bad.ok is False
+    assert bad.reason == "NUMERIC_MISMATCH"
+    assert bad.mismatches[0]["value"] == pytest.approx(2800.0)
+
+    # 日期、时间、含字母编号与 0–9 小整数不参与抽取
+    tokens = numeric_guard.extract_numbers("2026-12-25T06:30:00+08:00 生成；流线 pr-07 共 3 条。")
+    assert tokens == []
+
+
+def test_missing_reverse_flow_rule_and_hard_gate_only_summary(benchmark_case) -> None:
+    """内存副本移除回流/返工流线后命中 PREMISE_MISSING_REVERSE_FLOW；summary 只统计硬门禁违约。"""
+    baseline = benchmark_case.scenario(BASELINE)
+    review = run_review(
+        benchmark_case, baseline, computed_at=FIXED_COMPUTED_AT, created_at=FIXED_COMPUTED_AT
+    )
+    ids = {finding["findingId"] for finding in review["modules"]["adversarial"]["findings"]}
+    assert "adv-premise-missing-reverse-flow" not in ids
+    # s01_baseline：1 条硬门禁违约 + 1 条预警，summary 只统计硬门禁
+    assert review["summary"]["hardGateViolations"] == 1
+    assert review["summary"]["warningViolations"] == 1
+
+    anchors = copy.deepcopy(benchmark_case.anchors)
+    specs = anchors["materialFlowSpecs"]
+    remaining = [flow for flow in specs if not _is_reverse_flow(flow)]
+    assert len(remaining) == len(specs) - 2
+    anchors["materialFlowSpecs"] = remaining
+
+    stripped = run_review(
+        dataclasses.replace(benchmark_case, anchors=anchors),
+        baseline,
+        computed_at=FIXED_COMPUTED_AT,
+        created_at=FIXED_COMPUTED_AT,
+    )
+    stripped_ids = {finding["findingId"] for finding in stripped["modules"]["adversarial"]["findings"]}
+    assert "adv-premise-missing-reverse-flow" in stripped_ids
+    assert "adv-premise-missing-reverse-flow" in stripped["mandatoryFindingIds"]
