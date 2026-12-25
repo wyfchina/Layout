@@ -237,12 +237,12 @@ output/workspaces exists: False
 
 - `CDM_UNS` 预检的「预检汇总」计数全为 0（工位 / 物料 / 设备 / 流线 / 规则 = 0），而同一响应的映射覆盖率显示 `manufacturingRoles` 映射 3 条（见 `e2e-report.json` 第 04 步 `summary` 与 `coverage`）。是否立项处理由用户决定。
 
-仍待用户拍板（承接自更早阶段，与 4A-2 无关）：混行边实测口径、案例级导出、`numeric_guard` 是否忽略 0–9 小整数。
+承接自更早阶段的三项挂起项**已全部定版并清零**（设计文档 `docs/stage3-optimization-and-governance-design.md` v0.4，2026-12-26）：① 混行边按实测口径断言（`e-wm-mn1` 为纯叉车逆流）；② 案例级导出复用既有 `GET /api/cases/{case_id}/export/html`；③ `numeric_guard` 升级为仅校验紧跟业务/物理量纲的 `0–9` 个位数——本轮已实施并回归（`pytest` 170 passed、`ruff` 全绿、基准 9 份 JSON SHA-256 零变动），详见 `docs/evidence/stage3a-verification.md` §10.2。
 
 ## 7. 未做的事（边界声明）
 
 - 未执行 `git commit` / `git push`；`main` 与 `origin/main` 仍同步于 `8ff6859`。
-- 未改动 `engine/`、`web/api/`、`profiles/`（19 份 Schema）、`cases/benchmarks/bm_mfg_wh_01/`（9 份 JSON）、`docs/pdf/`、`data/raw/`；未新增第三方依赖。
+- 除用户明确指令与拍板的 `engine/storage/sqlite_store.py`（§8）与 `engine/ai_governance/numeric_guard.py`（本轮量纲绑定升级，见 `stage3a-verification.md` §10.2）外，未改动 `engine/`、`web/api/`、`profiles/`（19 份 Schema）、`cases/benchmarks/bm_mfg_wh_01/`（9 份 JSON）、`docs/pdf/`、`data/raw/`；未新增第三方依赖。
 - 未触碰用户自有改动（`GEMINI.md`、`docs/README.md`、`docs/stage4a-case-authoring-and-import-design.md`）与无关未跟踪项（`docs/hex/`）。
 - 未清理或还原 `output/layout.db`（写入来源待确认，见 §4.7）。
 - 未处理 §4.2 记录的并发用例偶发失败（未改断言、未改后端）。
@@ -341,10 +341,38 @@ python -m ruff check engine web scripts tests      → All checks passed（exit 
 
 - **根治结果**：用户 2026-12-26 拍板实施第二步后复验——探针 20 轮与 40 轮均 `failed_rounds=0`；并发用例连跑 10 轮 `10 passed / 0 failed`；全量 `pytest` 168 passed、`ruff` 全绿（见 §8.3.1）。
 - 影响面：该锁只串行化**进程内**每个连接首次打开库时的 WAL 切换（每进程每库一次），不阻塞后续读写并发；**未修改任何断言、未修改并发用例本体**。
-- 本次补丁**未重跑浏览器 E2E**（指令只要求 `pytest` / `ruff` / `npm test -- --run` / `npm run build`）；前端改动由新单测 + 类型检查 + 构建覆盖。
+- 补丁落盘当时**未重跑浏览器 E2E**（指令只要求 `pytest` / `ruff` / `npm test -- --run` / `npm run build`）；用户随后要求补跑，结果见 **§8.6**（14 步全绿）。
 
 ### 8.5 边界（本次）
 
-- 未执行 `git commit` / `git push`；`main` 与 `origin/main` 仍同步于 `8ff6859`。
+- 已按用户明确要求提交 **`8019bea`**（44 文件，+3970 / −36），**未推送**；`main` 领先 `origin/main` 1 个提交。提交范围仅 4A-2 产物（`web/ui/src/`、`engine/storage/sqlite_store.py`、`docs/evidence/stage4a-verification.md`、`docs/evidence/stage4a-shots/`），已排除 `docs/hex/` 与用户自有改动（`GEMINI.md`、`docs/README.md`、设计文档）。
+- 本轮 E2E 复跑证据 `docs/evidence/stage4a-shots-rerun/`（4 个文件）已落盘，**尚未提交**。
 - 除用户明确指令与拍板的 `engine/storage/sqlite_store.py`（2 行补丁 + 3 行 WAL 切换互斥锁修法，含注释与 1 句 docstring 同步）外，`engine/`、`web/api/`、`profiles/`、`cases/`、`docs/pdf/`、`data/raw/` 仍零改动；基准 9 份 JSON 与 19 份 Schema 未触碰。
 - 未触碰用户自有改动与无关未跟踪项（含 `docs/hex/`）。
+
+### 8.6 补丁后浏览器 E2E 复跑（`1440×900`，用户 2026-12-26 要求）
+
+隔离环境（与首轮同构，项目 `output/` 不参与）：后端 `uvicorn web.api.main:app` 端口 **8010**（`LAYOUT_WORKSPACES_DIR` / `LAYOUT_DB_PATH` 指向 `%TEMP%\layout-4a2-e2e-rerun\`）；前端临时 Vite 配置端口 **5174**（`/api` → 8010）；headless Edge + CDP **9401**（补充探针 9402），视口 `1440×900@1x`；夹具重新生成（`template.xlsx` / `wrong.xlsx` / `snapshot.json` / `floorplan.png`）。
+
+驱动脚本说明：首轮实测后临时目录已按约定清理，本轮从 agent 轨迹重放 `Write` / `Edit` 恢复 `drive-4a2.mjs`（含第 08 步「至少保留 1 项」保护断言的编辑重放）、`make_fixtures.py`、`vite.isolated.mjs`；**未改动任何仓库文件**。
+
+结果：**14 步全绿**，`ok=true`、`consoleErrors=[]`、`exceptions=[]`；实测窗口 2026-12-26 06:05:59 – 06:06:30（本地 UTC+8），步骤累计约 28 s。
+
+两处补丁在真实浏览器中的可见效果（对比首轮）：
+
+| 观察点 | 首轮（补丁前） | 本轮（补丁后） |
+| :--- | :--- | :--- |
+| 第 04 步「预检汇总」5 项计数 | 工位 / 物料 / 设备 / 流线 / 规则 **全 0** | **工位 3 / 物料 1 / 设备 1 / 流线 1 / 规则 1** |
+| 「映射覆盖率」集合名 | 英文（`manufacturingRoles` 等） | 中文业务名（工位与区域 / 物理资产 / 工艺路线 / 工序定义 / 物料定义 / 搬运设备 / 物料流线 / 空间约束规则 / 区域观测记录 / 评估人员·岗位画像 / 标准关系） |
+| 第 05 步底图可见性 | `backgroundVisible=true`、`floorFillOpacity=0.18` | 同（回归通过） |
+
+其余步骤与首轮一致：第 08 步「至少保留 1 项」保护 toast 生效（`guardToastShown=true`，最终「当前允许：人行」）；第 10 步落盘 `heightLimitM=3.2`、`allowedModes=["pedestrian"]`、悬空边 0；第 12 步业务视角 `候选槽位 1..5` 且表内无 `slot-`、工程视角 `slot-w-n1 … slot-e-s2`；第 13 步删除 `uns-4a2-01` 后案例数 3。
+
+证据（相对仓库根目录，本轮新增，**未提交**）：
+
+- `docs/evidence/stage4a-shots-rerun/e2e-report.json` —— 14 步原始报告
+- `docs/evidence/stage4a-shots-rerun/cdm-summary-top.png` —— 弹窗滚动到顶部，「预检汇总」5 项非 0 与覆盖率中文名同框
+- `docs/evidence/stage4a-shots-rerun/05-cdm-preview.png` —— 第 04 步覆盖率卡 11 个集合中文名
+- `docs/evidence/stage4a-shots-rerun/08-canvas-background.png` —— 第 05 步底图在厂房范围内可见
+
+其余 16 张步骤截图仅保留在临时目录（未入库，避免与首轮证据重复）；隔离后端 / Vite / Edge 进程与临时目录在留档后已停止并清理，本机既有 8000 / 5173 服务未受影响。

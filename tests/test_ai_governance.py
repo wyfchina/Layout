@@ -285,9 +285,47 @@ def test_numeric_guard_detects_fabricated_numbers() -> None:
     assert bad.reason == "NUMERIC_MISMATCH"
     assert bad.mismatches[0]["value"] == pytest.approx(2800.0)
 
-    # 日期、时间、含字母编号与 0–9 小整数不参与抽取
+    # 日期、时间与含字母编号不参与抽取；「共 3 条」因紧跟量纲「条」须纳入核验
     tokens = numeric_guard.extract_numbers("2026-12-25T06:30:00+08:00 生成；流线 pr-07 共 3 条。")
-    assert tokens == []
+    assert [token.raw for token in tokens] == ["3"]
+
+    # 紧跟数字的英文单位不得被标识符规则提前抹掉（3 m / 5kg 均可识别，pr-07 不被误抽）
+    tokens = numeric_guard.extract_numbers("距离 6 m，耗时 5kg，编号 pr-07")
+    assert [token.raw for token in tokens] == ["6", "5"]
+
+
+def test_numeric_guard_checks_unit_bound_small_integers() -> None:
+    """设计文档 v0.4 §4.4：紧跟业务/物理量纲且无「第」前缀的 0–9 个位数须纳入白名单核验。"""
+    whitelist = numeric_guard.build_whitelist({"countA": 1, "countB": 7})
+
+    passed = numeric_guard.guard("需要 1 台叉车；发现 7 处冲突；分 2 步整改。", whitelist)
+    assert passed.ok is True
+    assert passed.reason is None
+
+    for text in ("需要 4 台叉车", "发现 3 处冲突", "耗时 5 h", "距离 6 m", "回收期 8 年"):
+        result = numeric_guard.guard(text, whitelist)
+        assert result.ok is False, text
+        assert result.reason == "NUMERIC_MISMATCH", text
+
+    # 白名单与待检文本口径一致：确定性模板中的量纲数值同样进入白名单
+    template_whitelist = numeric_guard.build_whitelist({}, extra_texts=["共 3 条流线，需 2 台叉车"])
+    assert numeric_guard.guard("共 3 条流线，需 2 台叉车", template_whitelist).ok is True
+
+
+def test_numeric_guard_skips_ordinals_and_dimensionless_counts() -> None:
+    """「第 N 项/步/条」等序数与无量纲散文计数继续放行。"""
+    whitelist = numeric_guard.build_whitelist({"countA": 1, "countB": 7})
+    for text in (
+        "第 1 项",
+        "分 2 步处理",
+        "按 3 点核查",
+        "2026-12-26T06:00:00+08:00",
+        "流线 pr-07",
+        "设备 eqp-forklift-2t",
+    ):
+        result = numeric_guard.guard(text, whitelist)
+        assert result.ok is True, text
+        assert result.reason is None, text
 
 
 def test_missing_reverse_flow_rule_and_hard_gate_only_summary(benchmark_case) -> None:

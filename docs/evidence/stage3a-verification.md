@@ -33,7 +33,7 @@
 | `engine/ai_governance/diagnosis.py` | 绕行折返、高负荷走廊、混行、逆流与数据告警诊断 |
 | `engine/ai_governance/compliance.py` | 投影回执 `violations` 与 `unreachableFlows`，生成稳定 `findingId` 与三段式中文说明 |
 | `engine/ai_governance/adversarial.py` | 6 条对抗式前提证伪规则（`FINDING_IDS` 与设计样例一致，`SYSTEM_ACTION` 固定为「将该项列为定稿前必答质询项，不自动否决方案。」） |
-| `engine/ai_governance/numeric_guard.py` | 数字一致性护栏（剔除日期/时间/标识符后抽数，容差 0.05 或 0.5%，忽略 0–9 小整数） |
+| `engine/ai_governance/numeric_guard.py` | 数字一致性护栏（剔除日期/时间/标识符后抽数，容差 0.05 或 0.5%；`0–9` 个位数仅在紧跟业务/物理量纲且无「第」前缀时核验） |
 | `engine/ai_governance/llm_adapter.py` | 可选 LLM 润色适配器（默认 `deterministic_only` 零网络；`llm_assisted` 需三个环境变量；超时/异常/空响应/护栏拦截静默降级） |
 | `engine/ai_governance/reviewer.py` | `run_review` 编排 + 自动构建基线对比、`acknowledge`、`gate_status`、`is_stale`、`present`、`review_summary` |
 | `web/api/jobs.py` | 异步寻优任务管理器（有界 `ThreadPoolExecutor`、`job_id → cancel_event`、任务与候选持久化到 `solver_jobs`） |
@@ -200,12 +200,22 @@ job 404 status: 404
 | 附录 HTML | 正文不含「规则编码」「reviewId」「receiptId」「reviewMode」；折叠块 summary 为「工程视角：审查标识与绑定摘要」 |
 | 基准与 `output/` | 基准 9 份 JSON SHA-256 补丁后复核 **9/9 一致**、无多余 JSON（`cases/` 未被触碰）；项目 `output/` 全部文件最后写入时间仍为 2026-12-25 07:08:13（补丁执行时为 13:48），测试仍全部使用内存副本 / `tmp_path` |
 
-### 10.2 `numeric_guard` 已知边界（留档）
+### 10.2 `numeric_guard` 量纲绑定个位数校验（设计文档 v0.4 §4.4，2026-12-26 定版并实施）
 
-`engine/ai_governance/numeric_guard.py` 的数字一致性护栏在抽取数字前会剔除日期、时间与含字母编号，并**忽略 0–9 的小整数**（避免把「3 条流线」「2 班」这类计数误判为编造数字）。由此带来的已知边界：
+原「一律忽略 0–9 小整数」的边界已按设计文档 `docs/stage3-optimization-and-governance-design.md` v0.4 §4.4 升级为**量纲绑定校验**（本轮已实施，`engine/ai_governance/numeric_guard.py`）：
 
-- 若 LLM 润色文本把关键结论数字篡改为 0–9 之间的整数（例如把「7 处冲突」改写为「3 处冲突」），护栏**不会拦截**，只能靠确定性模板与人工签认兜底；
-- 篡改为 ≥10 的数值仍会被拦截（实测把总距改写为 2800 → `NUMERIC_MISMATCH`，不写 `llmSupplement`）；
-- 护栏只校验数字一致性，不校验语义是否被改写（如把「不建议」改成「建议」不会被拦截）。
+- **放行**：紧贴前面为「第」的序数（「第 1 项」「第 2 条」）与无量纲散文计数（「分 2 步处理」「按 3 点核查」）；
+- **核验**：后面紧跟（允许空白）业务/物理量纲的 `0–9` 个位数——中文 `台/处/条/段/个/班/年/天/日/小时/分钟/秒/米/平方米/平米/元/万元/倍/次/车次/件/托/吨/千克/公斤/度` 与符号/英文 `%/°/m²/㎡/m2/m/hr/h/sec/s/kg/CNY`（英文单位按整词识别，避免误匹配单词首字母）；
+- **解析顺序**：先剔除日期、时间与含字母前缀编号（`pr-07`、`eqp-forklift-2t`、`s02`），但**保留紧跟数字的英文单位**（`3 m`、`4 h`、`2s`、`5kg` 可识别，`pr-07` 与 `2026-12-26` 不被误抽）；
+- **白名单口径一致**：`build_whitelist()` 的结构化数值与 `extra_texts` 模板文本走同一 `extract_numbers()`，确定性模板中的量纲数值自然进入白名单，不会把模板自身判为编造。
 
-该边界为有意取舍：LLM 仅用于措辞润色，`deterministic_only` 为默认模式且零网络调用；如需收紧，可在后续阶段把「结论性数字」白名单与计数类数字区分处理（待拍板）。
+本轮回归（2026-12-26）：
+
+| 项 | 结果 |
+| :--- | :--- |
+| `pytest`（全量，Python 3.12） | **170 passed in 30.35s**（补丁前 168 → 新增 2 条 `numeric_guard` 正反例用例），退出码 0 |
+| `ruff check engine web scripts tests` | **All checks passed!** |
+| 新增正反例 | 拦截：白名单 `{1, 7}` 下「需要 4 台叉车 / 发现 3 处冲突 / 耗时 5 h / 距离 6 m / 回收期 8 年」全部 `NUMERIC_MISMATCH`；通过：「需要 1 台叉车 / 发现 7 处冲突 / 分 2 步整改」；放行：「第 1 项 / 分 2 步处理 / 按 3 点核查 / 2026-12-26T06:00:00+08:00 / 流线 pr-07 / 设备 eqp-forklift-2t」 |
+| 基准与 `output/` | 基准 9 份 JSON SHA-256 改动前后 **9/9 一致**、无多余 JSON（`cases/` 未被触碰）；项目 `output/` 无新增写入、未产生 `output/workspaces` |
+
+仍保留的边界：护栏只校验数字一致性，不校验语义是否被改写（如把「不建议」改成「建议」不会被拦截）；篡改为 ≥10 的数值与量纲绑定个位数均会被拦截（实测把总距改写为 2800 → `NUMERIC_MISMATCH`，不写 `llmSupplement`）。
