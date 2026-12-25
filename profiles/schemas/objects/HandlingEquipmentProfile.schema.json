@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:layout:schema:objects/HandlingEquipmentProfile.schema.json",
+  "title": "主锚点 - HandlingEquipmentProfile（搬运设备型号模板）",
+  "allOf": [
+    { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/BaseEntity" },
+    {
+      "type": "object",
+      "required": [
+        "profileCode",
+        "displayName",
+        "transportMode",
+        "ratedSpeedMps",
+        "pickUpDropOffTimeSec",
+        "defaultUnitLoad",
+        "effectivenessFactor",
+        "clearanceWidthM",
+        "clearanceHeightM",
+        "turningRadiusM",
+        "costModel",
+        "fleetAvailableQty"
+      ],
+      "properties": {
+        "kind": { "const": "HandlingEquipmentProfile" },
+        "profileCode": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+        "displayName": { "type": "string", "minLength": 1 },
+        "transportMode": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/TransportMode" },
+        "ratedSpeedMps": { "type": "number", "exclusiveMinimum": 0 },
+        "pickUpDropOffTimeSec": { "type": "number", "minimum": 0 },
+        "defaultUnitLoad": { "type": "number", "exclusiveMinimum": 0 },
+        "effectivenessFactor": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "clearanceWidthM": { "type": "number", "exclusiveMinimum": 0 },
+        "clearanceHeightM": { "type": "number", "exclusiveMinimum": 0 },
+        "turningRadiusM": { "type": "number", "minimum": 0 },
+        "costModel": {
+          "type": "object",
+          "required": ["capitalCost", "energyCostPerHr", "laborCostPerHr"],
+          "properties": {
+            "capitalCost": { "type": "number", "minimum": 0 },
+            "energyCostPerHr": { "type": "number", "minimum": 0 },
+            "laborCostPerHr": { "type": "number", "minimum": 0 }
+          },
+          "additionalProperties": false
+        },
+        "fleetAvailableQty": { "type": "integer", "minimum": 0 }
+      }
+    }
+  ],
+  "unevaluatedProperties": false
+}

@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:layout:schema:views/blender_3d.schema.json",
+  "title": "专业视图 - views/blender_3d.json（预留：Blender 3D 汇报渲染与净空检查外挂）",
+  "type": "object",
+  "required": [
+    "viewDomain",
+    "schemaVersion",
+    "unitScaleM",
+    "zUpCoordinateMap",
+    "roleAssetBindings",
+    "cameraPresets"
+  ],
+  "properties": {
+    "viewDomain": { "const": "blender_3d" },
+    "schemaVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "unitScaleM": { "const": 1.0 },
+    "zUpCoordinateMap": {
+      "type": "object",
+      "required": ["blenderX", "blenderY", "blenderZ", "rotationAxis"],
+      "properties": {
+        "blenderX": { "const": "worldX" },
+        "blenderY": { "const": "worldY" },
+        "blenderZ": { "const": "zElevationM" },
+        "rotationAxis": { "const": "Z_CCW" }
+      },
+      "additionalProperties": false
+    },
+    "roleAssetBindings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["targetRef", "zElevationM", "heightM", "collectionPath"],
+        "properties": {
+          "targetRef": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/IdentityRef" },
+          "zElevationM": { "type": "number" },
+          "heightM": { "type": "number", "exclusiveMinimum": 0 },
+          "assetUri": { "type": "string", "minLength": 1 },
+          "localOriginOffsetM": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": { "type": "number" }
+          },
+          "collectionPath": { "type": "string", "minLength": 1 },
+          "fallbackExtrude": { "type": "boolean", "default": true }
+        },
+        "additionalProperties": false
+      }
+    },
+    "cameraPresets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["cameraId", "displayName", "positionM", "lookAtM", "focalLengthMm"],
+        "properties": {
+          "cameraId": { "type": "string", "minLength": 1 },
+          "displayName": { "type": "string", "minLength": 1 },
+          "positionM": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": { "type": "number" }
+          },
+          "lookAtM": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": { "type": "number" }
+          },
+          "focalLengthMm": { "type": "number", "exclusiveMinimum": 0 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "lightingProfile": {
+      "type": "string",
+      "enum": ["industrial_daylight", "high_bay_neutral", "presentation_soft"]
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:layout:schema:views/layout_2d.schema.json",
+  "title": "专业视图 - views/layout_2d.json（2D 几何布局、障碍与有向通道骨架）",
+  "type": "object",
+  "required": [
+    "viewDomain",
+    "schemaVersion",
+    "coordinateSystem",
+    "floorBoundary",
+    "obstacles",
+    "placements",
+    "aisleGraph"
+  ],
+  "properties": {
+    "viewDomain": { "const": "layout_2d" },
+    "schemaVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "coordinateSystem": {
+      "type": "object",
+      "required": ["unit", "handedness", "rotationPositive", "originLabel"],
+      "properties": {
+        "unit": { "const": "m" },
+        "handedness": { "const": "right_handed_z_up" },
+        "rotationPositive": { "const": "ccw" },
+        "originLabel": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    "floorBoundary": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/Polygon2D" },
+    "backgroundLayer": {
+      "type": "object",
+      "required": ["sourceUri", "calibrationPoints"],
+      "properties": {
+        "sourceUri": { "type": "string", "minLength": 1 },
+        "calibrationPoints": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "required": ["pixelX", "pixelY", "worldX", "worldY"],
+            "properties": {
+              "pixelX": { "type": "number" },
+              "pixelY": { "type": "number" },
+              "worldX": { "type": "number" },
+              "worldY": { "type": "number" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "obstacles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["obstacleId", "displayName", "obstacleType", "polygon", "blocksRouting"],
+        "properties": {
+          "obstacleId": { "type": "string", "minLength": 1 },
+          "displayName": { "type": "string", "minLength": 1 },
+          "obstacleType": {
+            "type": "string",
+            "enum": ["wall", "column", "no_go_zone", "safety_barrier", "cleanroom_wall"]
+          },
+          "polygon": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/Polygon2D" },
+          "heightM": { "type": "number", "minimum": 0 },
+          "blocksRouting": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "placements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "targetRef",
+          "posX",
+          "posY",
+          "rotationDeg",
+          "footprintPolygon",
+          "ioPorts",
+          "isLocked"
+        ],
+        "properties": {
+          "targetRef": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/IdentityRef" },
+          "posX": { "type": "number" },
+          "posY": { "type": "number" },
+          "rotationDeg": { "type": "number", "minimum": -360, "maximum": 360 },
+          "footprintPolygon": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/Polygon2D" },
+          "ioPorts": {
+            "type": "array",
+            "items": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/IoPort" }
+          },
+          "heightM": { "type": "number", "minimum": 0 },
+          "isLocked": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "aisleGraph": {
+      "type": "object",
+      "required": ["nodes", "edges"],
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["nodeId", "x", "y"],
+            "properties": {
+              "nodeId": { "type": "string", "minLength": 1 },
+              "label": { "type": "string" },
+              "x": { "type": "number" },
+              "y": { "type": "number" },
+              "floorIndex": { "type": "integer", "default": 0 },
+              "nodeType": {
+                "type": "string",
+                "enum": ["intersection", "door", "dock_access", "elevator", "waypoint"]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "edgeId",
+              "fromNodeId",
+              "toNodeId",
+              "lengthM",
+              "widthM",
+              "allowedModes",
+              "oneWay",
+              "costMultiplier"
+            ],
+            "properties": {
+              "edgeId": { "type": "string", "minLength": 1 },
+              "label": { "type": "string" },
+              "fromNodeId": { "type": "string", "minLength": 1 },
+              "toNodeId": { "type": "string", "minLength": 1 },
+              "lengthM": { "type": "number", "minimum": 0 },
+              "widthM": { "type": "number", "exclusiveMinimum": 0 },
+              "heightLimitM": { "type": "number", "exclusiveMinimum": 0 },
+              "allowedModes": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/TransportMode" }
+              },
+              "oneWay": { "type": "boolean" },
+              "costMultiplier": { "type": "number", "exclusiveMinimum": 0 }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "flowOverrides": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["targetRef", "mandatoryWaypoints"],
+        "properties": {
+          "targetRef": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/IdentityRef" },
+          "mandatoryWaypoints": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "lockedEdgeIds": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "note": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

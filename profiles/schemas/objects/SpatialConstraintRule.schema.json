@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:layout:schema:objects/SpatialConstraintRule.schema.json",
+  "title": "主锚点 - SpatialConstraintRule（空间与安全约束规则）",
+  "allOf": [
+    { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/BaseEntity" },
+    {
+      "type": "object",
+      "required": [
+        "ruleCode",
+        "ruleCategory",
+        "roleARef",
+        "roleBRef",
+        "distanceBasis",
+        "minDistanceM",
+        "severity",
+        "businessExplanation"
+      ],
+      "properties": {
+        "kind": { "const": "SpatialConstraintRule" },
+        "ruleCode": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+        "displayName": { "type": "string", "minLength": 1 },
+        "ruleCategory": {
+          "type": "string",
+          "enum": [
+            "safety_separation",
+            "contamination",
+            "noise_heat_vibration",
+            "fire_code",
+            "process_proximity"
+          ]
+        },
+        "roleARef": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/IdentityRef" },
+        "roleBRef": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/IdentityRef" },
+        "distanceBasis": {
+          "type": "string",
+          "enum": ["edge_to_edge", "center_to_center"]
+        },
+        "minDistanceM": { "type": "number", "minimum": 0 },
+        "maxDistanceM": { "type": "number", "minimum": 0 },
+        "severity": {
+          "type": "string",
+          "enum": ["hard_gate", "warning"]
+        },
+        "businessExplanation": {
+          "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/BusinessExplanation"
+        }
+      }
+    }
+  ],
+  "unevaluatedProperties": false
+}

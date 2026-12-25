@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:layout:schema:objects/PhysicalAsset.schema.json",
+  "title": "主锚点 - PhysicalAsset（物理资产/设备实例）",
+  "allOf": [
+    { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/BaseEntity" },
+    {
+      "type": "object",
+      "required": ["assetSerialNumber", "assetClass", "calibrationStatus"],
+      "properties": {
+        "kind": { "const": "PhysicalAsset" },
+        "assetSerialNumber": { "type": "string", "minLength": 1 },
+        "assetClass": { "type": "string", "minLength": 1 },
+        "manufacturer": { "type": "string" },
+        "modelName": { "type": "string" },
+        "calibrationStatus": {
+          "type": "string",
+          "enum": ["VALID", "DUE", "EXPIRED", "NOT_REQUIRED"]
+        },
+        "calibrationValidUntil": { "type": "string", "format": "date-time" }
+      }
+    }
+  ],
+  "unevaluatedProperties": false
+}

@@ -1,0 +1,11 @@
+scenarioId: s02_improved
+scenarioName: 精益重排改进方案（同区成组 + 净距达标）
+scenarioType: candidate
+authorityStatus: candidate_not_approved
+temporalGroup: projected_suggestion
+dataOrigin: simulation
+parentScenarioId: s01_baseline
+description: >
+  保持 4 个锁定工位不变，将总装线边区迁至东侧靠近成品发货区，同时微移 CNC 精加工区与
+  清洗热处理区至 x=24m，使清洗—检验净距由 2.0m 提至 6.0m、精加—检验净距由 5.10m 提至 7.07m
+  （消除全部硬违约与防振预警），工艺路线总搬运距离显著下降。

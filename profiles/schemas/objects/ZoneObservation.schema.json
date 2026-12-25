@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:layout:schema:objects/ZoneObservation.schema.json",
+  "title": "主锚点 - ZoneObservation（区域观测记录）",
+  "allOf": [
+    { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/BaseEntity" },
+    {
+      "type": "object",
+      "required": ["observationType", "roleRef", "observedValue", "engineeringUnit", "observationWindow"],
+      "properties": {
+        "kind": { "const": "ZoneObservation" },
+        "observationType": {
+          "type": "string",
+          "enum": ["workload", "dwell_time", "congestion", "safety_incident", "operator_activity"]
+        },
+        "roleRef": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/IdentityRef" },
+        "evaluatorRef": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/IdentityRef" },
+        "observedValue": { "type": "number" },
+        "engineeringUnit": { "type": "string", "minLength": 1 },
+        "observationWindow": { "type": "string", "minLength": 1 }
+      }
+    }
+  ],
+  "unevaluatedProperties": false
+}

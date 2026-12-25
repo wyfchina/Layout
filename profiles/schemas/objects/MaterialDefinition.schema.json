@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:layout:schema:objects/MaterialDefinition.schema.json",
+  "title": "主锚点 - MaterialDefinition（物料/产品定义）",
+  "allOf": [
+    { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/BaseEntity" },
+    {
+      "type": "object",
+      "required": ["materialCode", "displayName", "materialClass", "plannedVolumePerPeriod", "periodUnit"],
+      "properties": {
+        "kind": { "const": "MaterialDefinition" },
+        "materialCode": { "type": "string", "minLength": 1 },
+        "displayName": { "type": "string", "minLength": 1 },
+        "materialClass": {
+          "type": "string",
+          "enum": ["finished_good", "wip", "raw_material", "sku"]
+        },
+        "plannedVolumePerPeriod": { "type": "number", "minimum": 0 },
+        "periodUnit": {
+          "type": "string",
+          "enum": ["per_shift", "per_day", "per_week", "per_month", "per_year"]
+        },
+        "unitWeightKg": { "type": "number", "minimum": 0 },
+        "subjectiveWeight": { "type": "number", "minimum": 0 }
+      }
+    }
+  ],
+  "unevaluatedProperties": false
+}

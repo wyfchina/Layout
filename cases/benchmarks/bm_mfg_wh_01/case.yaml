@@ -1,0 +1,18 @@
+caseId: bm_mfg_wh_01
+caseName: 精益壳体机加与仓储配送车间基准算例
+schemaVersion: "0.1.0"
+industry: manufacturing_warehouse
+dataOrigin: synthetic_demo
+unitSystem: SI
+lengthUnit: m
+areaUnit: m2
+timeUnit: s
+evaluationPeriod: per_day
+periodWorkHours: 8.0
+periodsPerYear: 250
+targetUtilization: 0.85
+subjectiveModeDefault: normalized
+description: >
+  洁净室独立构造的 40m × 24m 机加工与仓储配送联合基准算例，含隔墙障碍、1.8m 窄门洞
+  （限制 2.5m 叉车通行）、同键工艺流重复累加回归样例、主观评分归一化对照样例及
+  边缘净距/碰撞/断路负例注入情景。

@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:layout:schema:views/des_sim.schema.json",
+  "title": "专业视图 - views/des_sim.json（轻量排队与高峰拥堵仿真外挂）",
+  "type": "object",
+  "required": [
+    "viewDomain",
+    "schemaVersion",
+    "shiftCalendar",
+    "peakFactor",
+    "aisleCapacities",
+    "equipmentReliability",
+    "replicationCount"
+  ],
+  "properties": {
+    "viewDomain": { "const": "des_sim" },
+    "schemaVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "shiftCalendar": {
+      "type": "object",
+      "required": ["shiftsPerDay", "hoursPerShift"],
+      "properties": {
+        "shiftsPerDay": { "type": "integer", "minimum": 1, "maximum": 4 },
+        "hoursPerShift": { "type": "number", "exclusiveMinimum": 0, "maximum": 24 }
+      },
+      "additionalProperties": false
+    },
+    "peakFactor": { "type": "number", "minimum": 1.0 },
+    "aisleCapacities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["edgeId", "capacityTripsPerHr"],
+        "properties": {
+          "edgeId": { "type": "string", "minLength": 1 },
+          "capacityTripsPerHr": { "type": "number", "exclusiveMinimum": 0 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "equipmentReliability": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["targetRef", "mtbfSec", "mttrSec"],
+        "properties": {
+          "targetRef": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/IdentityRef" },
+          "mtbfSec": { "type": "number", "exclusiveMinimum": 0 },
+          "mttrSec": { "type": "number", "minimum": 0 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "replicationCount": { "type": "integer", "minimum": 1, "maximum": 1000 }
+  },
+  "additionalProperties": false
+}

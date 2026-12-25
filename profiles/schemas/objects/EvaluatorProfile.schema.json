@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:layout:schema:objects/EvaluatorProfile.schema.json",
+  "title": "主锚点 - EvaluatorProfile（评估人员/岗位画像）",
+  "allOf": [
+    { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/BaseEntity" },
+    {
+      "type": "object",
+      "required": ["evaluatorCode", "displayName", "assignedWeight"],
+      "properties": {
+        "kind": { "const": "EvaluatorProfile" },
+        "evaluatorCode": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+        "displayName": { "type": "string", "minLength": 1 },
+        "department": { "type": "string" },
+        "assignedWeight": { "type": "number", "minimum": 0 }
+      }
+    }
+  ],
+  "unevaluatedProperties": false
+}

@@ -1,0 +1,10 @@
+scenarioId: s01_baseline
+scenarioName: 现状基线方案（跨墙绕行 + 净距违约）
+scenarioType: baseline
+authorityStatus: approved
+temporalGroup: historical_current_state
+dataOrigin: synthetic_demo
+parentScenarioId: null
+description: >
+  模拟既有车间布局：精加工区与总装线边区被中央隔墙分隔，叉车无法通过 1.8m 窄门洞，
+  被迫绕行北侧 3.5m 主干道；清洗区与精密三坐标检验区边缘净距仅 2.0m（低于 4.0m 硬红线）。

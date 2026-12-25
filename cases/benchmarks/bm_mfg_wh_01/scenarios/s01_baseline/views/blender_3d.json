@@ -1,0 +1,47 @@
+{
+  "viewDomain": "blender_3d",
+  "schemaVersion": "0.1.0",
+  "unitScaleM": 1.0,
+  "zUpCoordinateMap": {
+    "blenderX": "worldX",
+    "blenderY": "worldY",
+    "blenderZ": "zElevationM",
+    "rotationAxis": "Z_CCW"
+  },
+  "roleAssetBindings": [
+    {
+      "targetRef": { "kind": "ManufacturingRole", "id": "role-cnc-01", "revision": "rev-001" },
+      "zElevationM": 0.0,
+      "heightM": 2.8,
+      "assetUri": "assets/models/vmc_850.glb",
+      "localOriginOffsetM": [0.0, 0.0, 0.0],
+      "collectionPath": "Plant/Machining/Rough",
+      "fallbackExtrude": true
+    },
+    {
+      "targetRef": { "kind": "ManufacturingRole", "id": "role-wh-raw", "revision": "rev-001" },
+      "zElevationM": 0.0,
+      "heightM": 4.5,
+      "localOriginOffsetM": [0.0, 0.0, 0.0],
+      "collectionPath": "Plant/Warehouse/RawRack",
+      "fallbackExtrude": true
+    }
+  ],
+  "cameraPresets": [
+    {
+      "cameraId": "cam-iso",
+      "displayName": "车间全局等轴测",
+      "positionM": [48.0, -14.0, 26.0],
+      "lookAtM": [20.0, 12.0, 1.5],
+      "focalLengthMm": 35.0
+    },
+    {
+      "cameraId": "cam-north-aisle",
+      "displayName": "北主干道叉车视角",
+      "positionM": [2.0, 22.0, 1.8],
+      "lookAtM": [36.0, 22.0, 1.5],
+      "focalLengthMm": 28.0
+    }
+  ],
+  "lightingProfile": "high_bay_neutral"
+}

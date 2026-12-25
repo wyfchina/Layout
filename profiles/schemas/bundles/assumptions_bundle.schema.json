@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:layout:schema:bundles/assumptions_bundle.schema.json",
+  "title": "文件契约 - assumptions.json（未获批准的规划假设集合）",
+  "type": "object",
+  "required": ["schemaVersion", "assumptions"],
+  "properties": {
+    "schemaVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "assumptionId",
+          "assumptionKey",
+          "category",
+          "value",
+          "unit",
+          "authorityStatus",
+          "temporalGroup",
+          "dataOrigin",
+          "rationale"
+        ],
+        "properties": {
+          "assumptionId": { "type": "string", "minLength": 1 },
+          "assumptionKey": { "type": "string", "pattern": "^conceptual[A-Z][A-Za-z0-9]*$" },
+          "category": {
+            "type": "string",
+            "enum": ["capex", "demand_multiplier", "peak_factor", "cost_parameter", "clearance_margin", "other"]
+          },
+          "targetRef": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/IdentityRef" },
+          "value": { "type": ["number", "string", "boolean"] },
+          "unit": { "type": "string", "minLength": 1 },
+          "authorityStatus": { "const": "candidate_not_approved" },
+          "temporalGroup": { "const": "projected_suggestion" },
+          "dataOrigin": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/DataOrigin" },
+          "rationale": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

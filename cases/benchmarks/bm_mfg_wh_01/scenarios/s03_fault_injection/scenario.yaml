@@ -1,0 +1,10 @@
+scenarioId: s03_fault_injection
+scenarioName: 负例门控验证方案（工位碰撞 + 发货口断路 + 净距违约）
+scenarioType: fault_injection
+authorityStatus: candidate_not_approved
+temporalGroup: projected_suggestion
+dataOrigin: synthetic_demo
+parentScenarioId: s01_baseline
+description: >
+  用于测试规则合规与寻路阻断门控的负例情景：原料货架区左移与收货月台重叠 1m×4m，
+  成品发货口周边通道边被切断导致成品发货流线 UNREACHABLE，同时保留清洗与检验 2.0m 净距违约。

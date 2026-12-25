@@ -1,0 +1,27 @@
+{
+  "schemaVersion": "0.1.0",
+  "assumptions": [
+    {
+      "assumptionId": "asm-capex-s02",
+      "assumptionKey": "conceptualRelocationCapex",
+      "category": "capex",
+      "value": 120000.0,
+      "unit": "CNY",
+      "authorityStatus": "candidate_not_approved",
+      "temporalGroup": "projected_suggestion",
+      "dataOrigin": "simulation",
+      "rationale": "改进方案重排精加工区、清洗区与总装线边区的初步搬迁与管线改造估算，待工程部正式报价后替换。"
+    },
+    {
+      "assumptionId": "asm-peak-factor",
+      "assumptionKey": "conceptualPeakFactor",
+      "category": "peak_factor",
+      "value": 1.25,
+      "unit": "ratio",
+      "authorityStatus": "candidate_not_approved",
+      "temporalGroup": "projected_suggestion",
+      "dataOrigin": "simulation",
+      "rationale": "用于评估高峰时段主通道拥堵风险的假设尖峰系数，待实测班次到发曲线确认。"
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "registryVersion": "0.1.0",
+  "description": "Layout 阶段 0 规范关系注册表（对齐 CDM_UNS 五条铁律：一事一主关系、双端带修订、禁止宽泛关系、writeStatus 门禁与同批冲突回滚）",
+  "forbiddenBroadRelations": [
+    "includesMember",
+    "hasMember",
+    "containsMember",
+    "linksEvidence",
+    "hasEvidence",
+    "relatedTo",
+    "associatedWith"
+  ],
+  "relationFamilies": {
+    "ROLE_BOUND_TO_ASSET": {
+      "description": "制造/仓储角色槽位在有效期内绑定具体物理设备实例",
+      "writeStatus": "approved",
+      "cardinality": "many_to_many",
+      "approvedEndpointPairs": [
+        { "sourceKind": "ManufacturingRole", "targetKind": "PhysicalAsset" }
+      ]
+    },
+    "BOP_CONTAINS_OPERATION": {
+      "description": "工艺路线包含有序工序定义",
+      "writeStatus": "approved",
+      "cardinality": "one_to_many",
+      "approvedEndpointPairs": [
+        { "sourceKind": "BOPRoute", "targetKind": "OperationDefinition" }
+      ]
+    },
+    "FLOW_FROM_ROLE": {
+      "description": "物料流或关系流的起点角色槽位",
+      "writeStatus": "approved",
+      "cardinality": "many_to_one",
+      "approvedEndpointPairs": [
+        { "sourceKind": "MaterialFlowSpec", "targetKind": "ManufacturingRole" }
+      ]
+    },
+    "FLOW_TO_ROLE": {
+      "description": "物料流或关系流的终点角色槽位",
+      "writeStatus": "approved",
+      "cardinality": "many_to_one",
+      "approvedEndpointPairs": [
+        { "sourceKind": "MaterialFlowSpec", "targetKind": "ManufacturingRole" }
+      ]
+    },
+    "FLOW_USES_MATERIAL": {
+      "description": "工艺搬运流或主观关系流关联的产品/物料",
+      "writeStatus": "approved",
+      "cardinality": "many_to_one",
+      "approvedEndpointPairs": [
+        { "sourceKind": "MaterialFlowSpec", "targetKind": "MaterialDefinition" }
+      ]
+    },
+    "FLOW_USES_HANDLING_PROFILE": {
+      "description": "搬运流采用的搬运设备型号模板",
+      "writeStatus": "approved",
+      "cardinality": "many_to_one",
+      "approvedEndpointPairs": [
+        { "sourceKind": "MaterialFlowSpec", "targetKind": "HandlingEquipmentProfile" }
+      ]
+    },
+    "CONSTRAINT_BETWEEN_ROLES": {
+      "description": "空间与安全间距规则约束的两个目标角色槽位",
+      "writeStatus": "approved",
+      "cardinality": "many_to_many",
+      "approvedEndpointPairs": [
+        { "sourceKind": "SpatialConstraintRule", "targetKind": "ManufacturingRole" }
+      ]
+    },
+    "OBSERVATION_AT_ROLE": {
+      "description": "区域观测记录归属的目标角色槽位",
+      "writeStatus": "approved",
+      "cardinality": "many_to_one",
+      "approvedEndpointPairs": [
+        { "sourceKind": "ZoneObservation", "targetKind": "ManufacturingRole" }
+      ]
+    },
+    "EVALUATOR_AUTHORS_RECORD": {
+      "description": "评估人员出具的主观关系流或区域观测记录",
+      "writeStatus": "approved",
+      "cardinality": "one_to_many",
+      "approvedEndpointPairs": [
+        { "sourceKind": "EvaluatorProfile", "targetKind": "MaterialFlowSpec" },
+        { "sourceKind": "EvaluatorProfile", "targetKind": "ZoneObservation" }
+      ]
+    },
+    "FLOW_REFERENCES_BOP_OPERATION": {
+      "description": "二期预留候选关系：将工艺搬运流挂载到具体工序定义，待确权前禁止写入正式事实区",
+      "writeStatus": "pendingReview",
+      "cardinality": "many_to_one",
+      "approvedEndpointPairs": [
+        { "sourceKind": "MaterialFlowSpec", "targetKind": "OperationDefinition" }
+      ]
+    }
+  }
+}

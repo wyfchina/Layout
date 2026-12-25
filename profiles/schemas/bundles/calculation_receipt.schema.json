@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:layout:schema:bundles/calculation_receipt.schema.json",
+  "title": "文件契约 - 确定性计算回执（calculation_receipt）",
+  "type": "object",
+  "required": [
+    "receiptId",
+    "caseId",
+    "scenarioId",
+    "engineVersion",
+    "computedAt",
+    "inputHashes",
+    "metrics",
+    "unreachableFlows",
+    "violations"
+  ],
+  "properties": {
+    "receiptId": { "type": "string", "minLength": 1 },
+    "caseId": { "type": "string", "minLength": 1 },
+    "scenarioId": { "type": "string", "minLength": 1 },
+    "engineVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "computedAt": { "type": "string", "format": "date-time" },
+    "inputHashes": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/InputHashes" },
+    "metrics": {
+      "type": "object",
+      "required": [
+        "tvdEuclidPr",
+        "tvdActualPr",
+        "tvdEuclidFt",
+        "tvdActualFt",
+        "tvdEuclidSu",
+        "tvdActualSu",
+        "aisleEffectivenessPrPct",
+        "aisleEffectivenessFtPct",
+        "aisleEffectivenessSuPct",
+        "handlingHoursByEquipment",
+        "requiredFleetByEquipment",
+        "annualOpex"
+      ],
+      "properties": {
+        "tvdEuclidPr": { "type": "number", "minimum": 0 },
+        "tvdActualPr": { "type": "number", "minimum": 0 },
+        "tvdEuclidFt": { "type": "number", "minimum": 0 },
+        "tvdActualFt": { "type": "number", "minimum": 0 },
+        "tvdEuclidSu": { "type": "number", "minimum": 0 },
+        "tvdActualSu": { "type": "number", "minimum": 0 },
+        "aisleEffectivenessPrPct": { "type": ["number", "null"], "minimum": 0 },
+        "aisleEffectivenessFtPct": { "type": ["number", "null"], "minimum": 0 },
+        "aisleEffectivenessSuPct": { "type": ["number", "null"], "minimum": 0 },
+        "handlingHoursByEquipment": {
+          "type": "object",
+          "additionalProperties": { "type": "number", "minimum": 0 }
+        },
+        "requiredFleetByEquipment": {
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "annualOpex": { "type": "number", "minimum": 0 },
+        "paybackYears": { "type": ["number", "null"], "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "unreachableFlows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["flowRef", "reasonCode", "businessExplanation"],
+        "properties": {
+          "flowRef": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/IdentityRef" },
+          "reasonCode": {
+            "type": "string",
+            "enum": [
+              "BLOCKED_BY_OBSTACLE",
+              "NO_AISLE_ACCESS",
+              "WIDTH_OR_HEIGHT_EXCEEDED",
+              "ONE_WAY_DEADLOCK",
+              "MODE_FORBIDDEN"
+            ]
+          },
+          "businessExplanation": {
+            "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/BusinessExplanation"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "violations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["violationType", "severity", "measuredValueM", "requiredValueM", "businessExplanation"],
+        "properties": {
+          "violationType": {
+            "type": "string",
+            "enum": [
+              "MIN_DISTANCE_VIOLATION",
+              "STATION_OVERLAP",
+              "OUT_OF_BOUNDS",
+              "OBSTACLE_COLLISION"
+            ]
+          },
+          "ruleRef": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/IdentityRef" },
+          "affectedRoles": {
+            "type": "array",
+            "items": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/IdentityRef" }
+          },
+          "severity": { "type": "string", "enum": ["hard_gate", "warning"] },
+          "measuredValueM": { "type": "number", "minimum": 0 },
+          "requiredValueM": { "type": "number", "minimum": 0 },
+          "businessExplanation": {
+            "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/BusinessExplanation"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

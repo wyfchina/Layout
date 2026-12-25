@@ -1,0 +1,26 @@
+{
+  "viewDomain": "solver_opt",
+  "schemaVersion": "0.1.0",
+  "solverMethod": "qap_cp_sat",
+  "timeLimitSec": 30,
+  "topN": 3,
+  "movableRoles": [
+    { "targetRef": { "kind": "ManufacturingRole", "id": "role-cnc-02", "revision": "rev-001" }, "relocationPenalty": 100.0 },
+    { "targetRef": { "kind": "ManufacturingRole", "id": "role-wash-01", "revision": "rev-001" }, "relocationPenalty": 120.0 },
+    { "targetRef": { "kind": "ManufacturingRole", "id": "role-asm-01", "revision": "rev-001" }, "relocationPenalty": 80.0 }
+  ],
+  "candidateSlots": [
+    { "slotId": "slot-w-n1", "x": 4.0, "y": 15.0, "maxWidthM": 6.0, "maxLengthM": 4.0, "allowedCapabilities": ["cnc-milling", "final-assembly"] },
+    { "slotId": "slot-e-n1", "x": 24.0, "y": 15.0, "maxWidthM": 6.0, "maxLengthM": 4.0, "allowedCapabilities": ["cnc-milling", "final-assembly"] },
+    { "slotId": "slot-e-n2", "x": 30.0, "y": 15.0, "maxWidthM": 6.0, "maxLengthM": 4.0, "allowedCapabilities": ["final-assembly"] },
+    { "slotId": "slot-e-s1", "x": 24.0, "y": 6.0, "maxWidthM": 4.0, "maxLengthM": 4.0, "allowedCapabilities": ["washing", "heat-treat"] },
+    { "slotId": "slot-e-s2", "x": 28.0, "y": 6.0, "maxWidthM": 4.0, "maxLengthM": 4.0, "allowedCapabilities": ["washing", "heat-treat"] }
+  ],
+  "allowedRotationsDeg": [0, 180],
+  "objectiveWeights": {
+    "tvdActual": 1.0,
+    "handlingHours": 10.0,
+    "crossings": 2.0,
+    "relocationPenalty": 0.1
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:layout:schema:views/heatmap_viz.schema.json",
+  "title": "专业视图 - views/heatmap_viz.json（热力图色带与流线样式）",
+  "type": "object",
+  "required": ["viewDomain", "schemaVersion", "colorPalettes", "dotScale", "linkStyle"],
+  "properties": {
+    "viewDomain": { "const": "heatmap_viz" },
+    "schemaVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "colorPalettes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["paletteId", "displayName", "bins"],
+        "properties": {
+          "paletteId": { "type": "string", "minLength": 1 },
+          "displayName": { "type": "string", "minLength": 1 },
+          "bins": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["minInclusive", "maxExclusive", "fillColorHex"],
+              "properties": {
+                "minInclusive": { "type": "number" },
+                "maxExclusive": { "type": "number" },
+                "fillColorHex": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+                "label": { "type": "string" }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "observationBindings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["targetRef", "paletteId"],
+        "properties": {
+          "targetRef": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/IdentityRef" },
+          "paletteId": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "dotScale": {
+      "type": "object",
+      "required": ["autoScaleDot", "dotMinRadiusPx", "dotMaxRadiusPx", "scaleMode"],
+      "properties": {
+        "autoScaleDot": { "type": "boolean" },
+        "dotMinRadiusPx": { "type": "number", "exclusiveMinimum": 0 },
+        "dotMaxRadiusPx": { "type": "number", "exclusiveMinimum": 0 },
+        "scaleMode": { "type": "string", "enum": ["linear", "log"] }
+      },
+      "additionalProperties": false
+    },
+    "linkStyle": {
+      "type": "object",
+      "required": ["lineMaxThicknessPx", "quartileColorsHex", "showCombinedDefault"],
+      "properties": {
+        "lineMaxThicknessPx": { "type": "number", "exclusiveMinimum": 0 },
+        "quartileColorsHex": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" }
+        },
+        "showCombinedDefault": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

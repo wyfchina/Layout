@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:layout:schema:bundles/anchors_bundle.schema.json",
+  "title": "文件契约 - anchors.json（纯主锚点集合）",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "manufacturingRoles",
+    "physicalAssets",
+    "bopRoutes",
+    "operationDefinitions",
+    "materialDefinitions",
+    "handlingEquipmentProfiles",
+    "materialFlowSpecs",
+    "spatialConstraintRules",
+    "zoneObservations",
+    "evaluatorProfiles",
+    "canonicalRelations"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "manufacturingRoles": {
+      "type": "array",
+      "items": { "$ref": "urn:layout:schema:objects/ManufacturingRole.schema.json" }
+    },
+    "physicalAssets": {
+      "type": "array",
+      "items": { "$ref": "urn:layout:schema:objects/PhysicalAsset.schema.json" }
+    },
+    "bopRoutes": {
+      "type": "array",
+      "items": { "$ref": "urn:layout:schema:objects/BOPRoute.schema.json" }
+    },
+    "operationDefinitions": {
+      "type": "array",
+      "items": { "$ref": "urn:layout:schema:objects/OperationDefinition.schema.json" }
+    },
+    "materialDefinitions": {
+      "type": "array",
+      "items": { "$ref": "urn:layout:schema:objects/MaterialDefinition.schema.json" }
+    },
+    "handlingEquipmentProfiles": {
+      "type": "array",
+      "items": { "$ref": "urn:layout:schema:objects/HandlingEquipmentProfile.schema.json" }
+    },
+    "materialFlowSpecs": {
+      "type": "array",
+      "items": { "$ref": "urn:layout:schema:objects/MaterialFlowSpec.schema.json" }
+    },
+    "spatialConstraintRules": {
+      "type": "array",
+      "items": { "$ref": "urn:layout:schema:objects/SpatialConstraintRule.schema.json" }
+    },
+    "zoneObservations": {
+      "type": "array",
+      "items": { "$ref": "urn:layout:schema:objects/ZoneObservation.schema.json" }
+    },
+    "evaluatorProfiles": {
+      "type": "array",
+      "items": { "$ref": "urn:layout:schema:objects/EvaluatorProfile.schema.json" }
+    },
+    "canonicalRelations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["relationId", "relationFamily", "source", "target", "writeStatus"],
+        "properties": {
+          "relationId": { "type": "string", "minLength": 1 },
+          "relationFamily": { "type": "string", "pattern": "^[A-Z0-9_]+$" },
+          "source": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/IdentityRef" },
+          "target": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/IdentityRef" },
+          "writeStatus": { "type": "string", "enum": ["approved", "pendingReview"] },
+          "validFrom": { "type": "string", "format": "date-time" },
+          "validUntil": { "type": "string", "format": "date-time" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

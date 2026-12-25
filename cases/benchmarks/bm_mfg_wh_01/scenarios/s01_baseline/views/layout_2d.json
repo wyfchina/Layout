@@ -1,0 +1,219 @@
+{
+  "viewDomain": "layout_2d",
+  "schemaVersion": "0.1.0",
+  "coordinateSystem": {
+    "unit": "m",
+    "handedness": "right_handed_z_up",
+    "rotationPositive": "ccw",
+    "originLabel": "厂房左下角内墙交点 (0, 0)"
+  },
+  "floorBoundary": [
+    { "x": 0.0, "y": 0.0 },
+    { "x": 40.0, "y": 0.0 },
+    { "x": 40.0, "y": 24.0 },
+    { "x": 0.0, "y": 24.0 }
+  ],
+  "obstacles": [
+    {
+      "obstacleId": "obs-wall-south",
+      "displayName": "中央隔墙（南段）",
+      "obstacleType": "wall",
+      "polygon": [
+        { "x": 19.5, "y": 0.0 },
+        { "x": 20.5, "y": 0.0 },
+        { "x": 20.5, "y": 8.5 },
+        { "x": 19.5, "y": 8.5 }
+      ],
+      "heightM": 4.5,
+      "blocksRouting": true
+    },
+    {
+      "obstacleId": "obs-wall-north",
+      "displayName": "中央隔墙（北段）",
+      "obstacleType": "wall",
+      "polygon": [
+        { "x": 19.5, "y": 11.5 },
+        { "x": 20.5, "y": 11.5 },
+        { "x": 20.5, "y": 19.5 },
+        { "x": 19.5, "y": 19.5 }
+      ],
+      "heightM": 4.5,
+      "blocksRouting": true
+    }
+  ],
+  "placements": [
+    {
+      "targetRef": { "kind": "ManufacturingRole", "id": "role-dock-in", "revision": "rev-001" },
+      "posX": 4.0,
+      "posY": 6.0,
+      "rotationDeg": 0,
+      "footprintPolygon": [
+        { "x": -2.0, "y": -2.0 },
+        { "x": 2.0, "y": -2.0 },
+        { "x": 2.0, "y": 2.0 },
+        { "x": -2.0, "y": 2.0 }
+      ],
+      "ioPorts": [
+        { "portId": "p-io", "portType": "bidirectional", "localX": 0.0, "localY": 2.0, "normalAngleDeg": 90 }
+      ],
+      "heightM": 3.5,
+      "isLocked": true
+    },
+    {
+      "targetRef": { "kind": "ManufacturingRole", "id": "role-wh-raw", "revision": "rev-001" },
+      "posX": 12.0,
+      "posY": 6.0,
+      "rotationDeg": 0,
+      "footprintPolygon": [
+        { "x": -3.0, "y": -2.0 },
+        { "x": 3.0, "y": -2.0 },
+        { "x": 3.0, "y": 2.0 },
+        { "x": -3.0, "y": 2.0 }
+      ],
+      "ioPorts": [
+        { "portId": "p-io", "portType": "bidirectional", "localX": 0.0, "localY": 2.0, "normalAngleDeg": 90 }
+      ],
+      "heightM": 4.5,
+      "isLocked": true
+    },
+    {
+      "targetRef": { "kind": "ManufacturingRole", "id": "role-cnc-01", "revision": "rev-001" },
+      "posX": 12.0,
+      "posY": 15.0,
+      "rotationDeg": 0,
+      "footprintPolygon": [
+        { "x": -3.0, "y": -2.0 },
+        { "x": 3.0, "y": -2.0 },
+        { "x": 3.0, "y": 2.0 },
+        { "x": -3.0, "y": 2.0 }
+      ],
+      "ioPorts": [
+        { "portId": "p-io", "portType": "bidirectional", "localX": 0.0, "localY": -2.0, "normalAngleDeg": -90 }
+      ],
+      "heightM": 2.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": { "kind": "ManufacturingRole", "id": "role-cnc-02", "revision": "rev-001" },
+      "posX": 28.0,
+      "posY": 15.0,
+      "rotationDeg": 0,
+      "footprintPolygon": [
+        { "x": -3.0, "y": -2.0 },
+        { "x": 3.0, "y": -2.0 },
+        { "x": 3.0, "y": 2.0 },
+        { "x": -3.0, "y": 2.0 }
+      ],
+      "ioPorts": [
+        { "portId": "p-io", "portType": "bidirectional", "localX": 0.0, "localY": -2.0, "normalAngleDeg": -90 }
+      ],
+      "heightM": 2.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": { "kind": "ManufacturingRole", "id": "role-wash-01", "revision": "rev-001" },
+      "posX": 28.0,
+      "posY": 6.0,
+      "rotationDeg": 0,
+      "footprintPolygon": [
+        { "x": -2.0, "y": -2.0 },
+        { "x": 2.0, "y": -2.0 },
+        { "x": 2.0, "y": 2.0 },
+        { "x": -2.0, "y": 2.0 }
+      ],
+      "ioPorts": [
+        { "portId": "p-io", "portType": "bidirectional", "localX": 0.0, "localY": 2.0, "normalAngleDeg": 90 }
+      ],
+      "heightM": 3.0,
+      "isLocked": false
+    },
+    {
+      "targetRef": { "kind": "ManufacturingRole", "id": "role-qa-01", "revision": "rev-001" },
+      "posX": 34.0,
+      "posY": 6.0,
+      "rotationDeg": 0,
+      "footprintPolygon": [
+        { "x": -2.0, "y": -2.0 },
+        { "x": 2.0, "y": -2.0 },
+        { "x": 2.0, "y": 2.0 },
+        { "x": -2.0, "y": 2.0 }
+      ],
+      "ioPorts": [
+        { "portId": "p-io", "portType": "bidirectional", "localX": 0.0, "localY": 2.0, "normalAngleDeg": 90 }
+      ],
+      "heightM": 2.6,
+      "isLocked": true
+    },
+    {
+      "targetRef": { "kind": "ManufacturingRole", "id": "role-asm-01", "revision": "rev-001" },
+      "posX": 4.0,
+      "posY": 15.0,
+      "rotationDeg": 0,
+      "footprintPolygon": [
+        { "x": -3.0, "y": -2.0 },
+        { "x": 3.0, "y": -2.0 },
+        { "x": 3.0, "y": 2.0 },
+        { "x": -3.0, "y": 2.0 }
+      ],
+      "ioPorts": [
+        { "portId": "p-io", "portType": "bidirectional", "localX": 0.0, "localY": -2.0, "normalAngleDeg": -90 }
+      ],
+      "heightM": 2.4,
+      "isLocked": false
+    },
+    {
+      "targetRef": { "kind": "ManufacturingRole", "id": "role-dock-out", "revision": "rev-001" },
+      "posX": 36.0,
+      "posY": 15.0,
+      "rotationDeg": 0,
+      "footprintPolygon": [
+        { "x": -2.0, "y": -2.0 },
+        { "x": 2.0, "y": -2.0 },
+        { "x": 2.0, "y": 2.0 },
+        { "x": -2.0, "y": 2.0 }
+      ],
+      "ioPorts": [
+        { "portId": "p-io", "portType": "bidirectional", "localX": 0.0, "localY": -2.0, "normalAngleDeg": -90 }
+      ],
+      "heightM": 3.5,
+      "isLocked": true
+    }
+  ],
+  "aisleGraph": {
+    "nodes": [
+      { "nodeId": "n-w-s", "label": "西走廊-收货口", "x": 4.0, "y": 10.0, "nodeType": "intersection" },
+      { "nodeId": "n-w-m", "label": "西走廊-粗加/原料口", "x": 12.0, "y": 10.0, "nodeType": "intersection" },
+      { "nodeId": "n-door-l", "label": "窄门西侧", "x": 19.0, "y": 10.0, "nodeType": "door" },
+      { "nodeId": "n-door-r", "label": "窄门东侧", "x": 21.0, "y": 10.0, "nodeType": "door" },
+      { "nodeId": "n-e-m", "label": "东走廊-精加/清洗口", "x": 28.0, "y": 10.0, "nodeType": "intersection" },
+      { "nodeId": "n-qa-acc", "label": "东走廊-检验接入点", "x": 34.0, "y": 10.0, "nodeType": "dock_access" },
+      { "nodeId": "n-e-e", "label": "东走廊-发货口", "x": 36.0, "y": 10.0, "nodeType": "intersection" },
+      { "nodeId": "n-w-n", "label": "北主干道-西端", "x": 4.0, "y": 22.0, "nodeType": "intersection" },
+      { "nodeId": "n-m-n1", "label": "北主干道-西中", "x": 12.0, "y": 22.0, "nodeType": "intersection" },
+      { "nodeId": "n-m-n2", "label": "北主干道-东中", "x": 28.0, "y": 22.0, "nodeType": "intersection" },
+      { "nodeId": "n-e-n", "label": "北主干道-东端", "x": 36.0, "y": 22.0, "nodeType": "intersection" }
+    ],
+    "edges": [
+      { "edgeId": "e-ws-wm", "fromNodeId": "n-w-s", "toNodeId": "n-w-m", "lengthM": 8.0, "widthM": 3.0, "heightLimitM": 4.5, "allowedModes": ["forklift", "agv", "manual_cart", "pedestrian"], "oneWay": false, "costMultiplier": 1.0 },
+      { "edgeId": "e-wm-dl", "fromNodeId": "n-w-m", "toNodeId": "n-door-l", "lengthM": 7.0, "widthM": 3.0, "heightLimitM": 4.5, "allowedModes": ["forklift", "agv", "manual_cart", "pedestrian"], "oneWay": false, "costMultiplier": 1.0 },
+      { "edgeId": "e-door", "label": "中央窄门(仅人推/人行)", "fromNodeId": "n-door-l", "toNodeId": "n-door-r", "lengthM": 2.0, "widthM": 1.8, "heightLimitM": 2.2, "allowedModes": ["manual_cart", "pedestrian"], "oneWay": false, "costMultiplier": 1.0 },
+      { "edgeId": "e-dr-em", "fromNodeId": "n-door-r", "toNodeId": "n-e-m", "lengthM": 7.0, "widthM": 3.0, "heightLimitM": 4.5, "allowedModes": ["forklift", "agv", "manual_cart", "pedestrian"], "oneWay": false, "costMultiplier": 1.0 },
+      { "edgeId": "e-em-qa", "fromNodeId": "n-e-m", "toNodeId": "n-qa-acc", "lengthM": 6.0, "widthM": 3.0, "heightLimitM": 4.5, "allowedModes": ["forklift", "agv", "manual_cart", "pedestrian"], "oneWay": false, "costMultiplier": 1.0 },
+      { "edgeId": "e-qa-ee", "fromNodeId": "n-qa-acc", "toNodeId": "n-e-e", "lengthM": 2.0, "widthM": 3.0, "heightLimitM": 4.5, "allowedModes": ["forklift", "agv", "manual_cart", "pedestrian"], "oneWay": false, "costMultiplier": 1.0 },
+      { "edgeId": "e-ws-wn", "fromNodeId": "n-w-s", "toNodeId": "n-w-n", "lengthM": 12.0, "widthM": 3.5, "heightLimitM": 4.5, "allowedModes": ["forklift", "agv", "manual_cart", "pedestrian"], "oneWay": false, "costMultiplier": 1.0 },
+      { "edgeId": "e-wm-mn1", "fromNodeId": "n-w-m", "toNodeId": "n-m-n1", "lengthM": 12.0, "widthM": 3.5, "heightLimitM": 4.5, "allowedModes": ["forklift", "agv", "manual_cart", "pedestrian"], "oneWay": false, "costMultiplier": 1.0 },
+      { "edgeId": "e-em-mn2", "fromNodeId": "n-e-m", "toNodeId": "n-m-n2", "lengthM": 12.0, "widthM": 3.5, "heightLimitM": 4.5, "allowedModes": ["forklift", "agv", "manual_cart", "pedestrian"], "oneWay": false, "costMultiplier": 1.0 },
+      { "edgeId": "e-ee-en", "fromNodeId": "n-e-e", "toNodeId": "n-e-n", "lengthM": 12.0, "widthM": 3.5, "heightLimitM": 4.5, "allowedModes": ["forklift", "agv", "manual_cart", "pedestrian"], "oneWay": false, "costMultiplier": 1.0 },
+      { "edgeId": "e-wn-mn1", "fromNodeId": "n-w-n", "toNodeId": "n-m-n1", "lengthM": 8.0, "widthM": 3.5, "heightLimitM": 4.5, "allowedModes": ["forklift", "agv", "manual_cart", "pedestrian"], "oneWay": false, "costMultiplier": 1.0 },
+      { "edgeId": "e-mn1-mn2", "label": "北主干道跨墙段", "fromNodeId": "n-m-n1", "toNodeId": "n-m-n2", "lengthM": 16.0, "widthM": 3.5, "heightLimitM": 4.5, "allowedModes": ["forklift", "agv", "manual_cart", "pedestrian"], "oneWay": false, "costMultiplier": 1.0 },
+      { "edgeId": "e-mn2-en", "fromNodeId": "n-m-n2", "toNodeId": "n-e-n", "lengthM": 8.0, "widthM": 3.5, "heightLimitM": 4.5, "allowedModes": ["forklift", "agv", "manual_cart", "pedestrian"], "oneWay": false, "costMultiplier": 1.0 }
+    ]
+  },
+  "flowOverrides": [
+    {
+      "targetRef": { "kind": "MaterialFlowSpec", "id": "flow-pr-07", "revision": "rev-001" },
+      "mandatoryWaypoints": ["n-m-n2"],
+      "note": "叉车成品发货须经北侧主干道东中节点"
+    }
+  ]
+}

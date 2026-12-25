@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:layout:schema:common/metadata.schema.json",
+  "title": "Layout 全局通用元数据、身份与共享几何定义",
+  "type": "object",
+  "$defs": {
+    "IdentityRef": {
+      "type": "object",
+      "required": ["kind", "id", "revision"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Za-z0-9]{1,63}$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "revision": {
+          "type": "string",
+          "minLength": 1,
+          "not": {
+            "enum": ["latest", "current", "head", "newest", "default", "draft-latest", "LATEST"]
+          }
+        },
+        "externalVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mappingRef": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "dependentRequired": {
+        "externalVersion": ["mappingRef"]
+      },
+      "additionalProperties": false
+    },
+    "DataOrigin": {
+      "type": "string",
+      "enum": ["production", "synthetic_demo", "simulation"]
+    },
+    "AuthorityStatus": {
+      "type": "string",
+      "enum": ["approved", "field_verified", "candidate_not_approved"]
+    },
+    "TemporalGroup": {
+      "type": "string",
+      "enum": ["historical_current_state", "planned_future", "projected_suggestion"]
+    },
+    "TransportMode": {
+      "type": "string",
+      "enum": ["manual_cart", "pallet_jack", "forklift", "agv", "conveyor", "crane", "pedestrian"]
+    },
+    "Sha256Hex": {
+      "type": "string",
+      "pattern": "^[a-fA-F0-9]{64}$"
+    },
+    "StandardMappingMeta": {
+      "type": "object",
+      "required": ["sourceStandard", "standardEntity", "mappingType"],
+      "properties": {
+        "sourceStandard": { "type": "string", "minLength": 1 },
+        "standardEntity": { "type": "string", "minLength": 1 },
+        "mappingType": {
+          "type": "string",
+          "enum": ["direct", "profile_subset", "enterprise_extension"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "BaseEntity": {
+      "type": "object",
+      "required": [
+        "kind",
+        "id",
+        "revision",
+        "dataOrigin",
+        "authorityStatus",
+        "temporalGroup",
+        "sourceSystem",
+        "sourceRecordId",
+        "occurredAt",
+        "receivedAt",
+        "recordedAt",
+        "standardMapping"
+      ],
+      "properties": {
+        "kind": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]{1,63}$" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "revision": {
+          "type": "string",
+          "minLength": 1,
+          "not": {
+            "enum": ["latest", "current", "head", "newest", "default", "draft-latest", "LATEST"]
+          }
+        },
+        "externalVersion": { "type": "string", "minLength": 1 },
+        "mappingRef": { "type": "string", "minLength": 1 },
+        "dataOrigin": { "$ref": "#/$defs/DataOrigin" },
+        "authorityStatus": { "$ref": "#/$defs/AuthorityStatus" },
+        "temporalGroup": { "$ref": "#/$defs/TemporalGroup" },
+        "sourceSystem": { "type": "string", "minLength": 1 },
+        "sourceRecordId": { "type": "string", "minLength": 1 },
+        "sourceLocation": { "type": "string" },
+        "contentSha256": { "$ref": "#/$defs/Sha256Hex" },
+        "occurredAt": { "type": "string", "format": "date-time" },
+        "receivedAt": { "type": "string", "format": "date-time" },
+        "recordedAt": { "type": "string", "format": "date-time" },
+        "standardMapping": { "$ref": "#/$defs/StandardMappingMeta" },
+        "localExtensions": {
+          "type": "object",
+          "properties": {
+            "extensionSchemaRef": { "type": "string", "minLength": 1 },
+            "dataSteward": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": true
+        }
+      },
+      "dependentRequired": {
+        "externalVersion": ["mappingRef"]
+      }
+    },
+    "Point2D": {
+      "type": "object",
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      },
+      "additionalProperties": false
+    },
+    "Polygon2D": {
+      "type": "array",
+      "minItems": 3,
+      "items": { "$ref": "#/$defs/Point2D" }
+    },
+    "IoPort": {
+      "type": "object",
+      "required": ["portId", "portType", "localX", "localY", "normalAngleDeg"],
+      "properties": {
+        "portId": { "type": "string", "minLength": 1 },
+        "portType": {
+          "type": "string",
+          "enum": ["in", "out", "bidirectional", "maintenance"]
+        },
+        "localX": { "type": "number" },
+        "localY": { "type": "number" },
+        "normalAngleDeg": { "type": "number", "minimum": -180, "maximum": 360 }
+      },
+      "additionalProperties": false
+    },
+    "BusinessExplanation": {
+      "type": "object",
+      "required": ["trigger", "systemAction", "shopfloorHandling"],
+      "properties": {
+        "trigger": { "type": "string", "minLength": 1 },
+        "systemAction": { "type": "string", "minLength": 1 },
+        "shopfloorHandling": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    "InputHashes": {
+      "type": "object",
+      "required": [
+        "anchorSha256",
+        "assumptionsSha256",
+        "layout2dViewSha256",
+        "heatmapViewSha256",
+        "solverViewSha256",
+        "desViewSha256",
+        "blender3dViewSha256"
+      ],
+      "properties": {
+        "anchorSha256": { "$ref": "#/$defs/Sha256Hex" },
+        "assumptionsSha256": { "oneOf": [{ "$ref": "#/$defs/Sha256Hex" }, { "type": "null" }] },
+        "layout2dViewSha256": { "$ref": "#/$defs/Sha256Hex" },
+        "heatmapViewSha256": { "oneOf": [{ "$ref": "#/$defs/Sha256Hex" }, { "type": "null" }] },
+        "solverViewSha256": { "oneOf": [{ "$ref": "#/$defs/Sha256Hex" }, { "type": "null" }] },
+        "desViewSha256": { "oneOf": [{ "$ref": "#/$defs/Sha256Hex" }, { "type": "null" }] },
+        "blender3dViewSha256": { "oneOf": [{ "$ref": "#/$defs/Sha256Hex" }, { "type": "null" }] }
+      },
+      "additionalProperties": false
+    }
+  }
+}

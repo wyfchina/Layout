@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:layout:schema:objects/MaterialFlowSpec.schema.json",
+  "title": "主锚点 - MaterialFlowSpec（物料搬运与关系流）",
+  "allOf": [
+    { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/BaseEntity" },
+    {
+      "type": "object",
+      "required": ["flowCode", "flowType", "fromRoleRef", "toRoleRef"],
+      "properties": {
+        "kind": { "const": "MaterialFlowSpec" },
+        "flowCode": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+        "displayName": { "type": "string", "minLength": 1 },
+        "flowType": {
+          "type": "string",
+          "enum": ["process_routing", "from_to_trip", "subjective_opinion"]
+        },
+        "fromRoleRef": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/IdentityRef" },
+        "toRoleRef": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/IdentityRef" },
+        "fromPortId": { "type": "string", "minLength": 1 },
+        "toPortId": { "type": "string", "minLength": 1 },
+        "materialRef": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/IdentityRef" },
+        "partName": { "type": "string" },
+        "equipmentProfileRef": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/IdentityRef" },
+        "flowFactor": { "type": "number", "exclusiveMinimum": 0 },
+        "unitLoad": { "type": "number", "exclusiveMinimum": 0 },
+        "tripCountPerPeriod": { "type": "number", "minimum": 0 },
+        "closenessGrade": {
+          "type": "string",
+          "enum": ["A", "E", "I", "O", "U", "X"]
+        },
+        "reasonCode": { "type": "string" },
+        "evaluatorRef": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/IdentityRef" }
+      }
+    },
+    {
+      "if": { "properties": { "flowType": { "const": "process_routing" } } },
+      "then": { "required": ["materialRef", "equipmentProfileRef", "flowFactor"] }
+    },
+    {
+      "if": { "properties": { "flowType": { "const": "from_to_trip" } } },
+      "then": { "required": ["equipmentProfileRef", "tripCountPerPeriod"] }
+    },
+    {
+      "if": { "properties": { "flowType": { "const": "subjective_opinion" } } },
+      "then": { "required": ["materialRef", "evaluatorRef", "closenessGrade"] }
+    }
+  ],
+  "unevaluatedProperties": false
+}
