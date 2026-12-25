@@ -279,7 +279,9 @@ export function GovernancePage() {
         <div className="panel-card">
           <h3>{`四模块独立审查（${review.reviewMode === 'llm_assisted' ? '模型辅助' : '离线确定性'}）`}</h3>
           <p className="panel-lead">
-            {`审查编号 ${review.reviewId} · 绑定回执 ${review.receiptId} · 发起时间 ${review.createdAt}`}
+            {isEngineering
+              ? `审查编号 ${review.reviewId} · 绑定回执 ${review.receiptId} · 发起时间 ${review.createdAt}`
+              : `发起时间 ${review.createdAt} · 审查标识与绑定回执见下方工程视角`}
             {isViewingActive ? '' : ' · 当前展示的是历史审查，签认入口仅对有效审查开放'}
           </p>
           <div className="stat-mini-grid">
@@ -586,6 +588,9 @@ function FindingCard({
   onAcknowledge: () => void;
 }) {
   const ack = finding.acknowledgment;
+  const evidenceRows = finding.evidence
+    .map((item) => evidenceText(item, { business: !isEngineering }))
+    .filter((row): row is string => row !== null);
   return (
     <div className={`finding-card${ack ? ' acked' : ''}`}>
       <div className="finding-head">
@@ -612,10 +617,10 @@ function FindingCard({
         <div className="k">车间处理</div>
         <div className="v">{toBusiness(finding.businessExplanation.shopfloorHandling)}</div>
       </div>
-      {finding.evidence.length > 0 ? (
+      {evidenceRows.length > 0 ? (
         <ul className="evidence-list">
-          {finding.evidence.map((item, index) => (
-            <li key={index}>{evidenceText(item)}</li>
+          {evidenceRows.map((row, index) => (
+            <li key={index}>{row}</li>
           ))}
         </ul>
       ) : null}

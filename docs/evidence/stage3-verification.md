@@ -1,38 +1,40 @@
 # 阶段 3B 验证留档：前端工作台升级与桌面端端到端收口
 
-- 留档时间：2026-12-25（本地，UTC+8）
-- 留档范围：阶段 3B —— `OptimizePage` 三页签（自动排布寻优 / 敏感性压测 / 高峰拥堵与交叉冲突）、`GovernancePage` 四模块独立审查与逐条签认台、导出按钮接入签认状态、业务/工程双视角脱敏、`1440×900` 桌面端全流程实测
-- 截图与报告：`docs/evidence/stage3b-shots/`（33 张 PNG + `e2e-report.json`）
+- 留档时间：2026-12-25（本地，UTC+8）；本轮按「阶段 3B 拍板定案与最小收尾补丁」更新
+- 留档范围：阶段 3B —— `OptimizePage` 三页签（自动排布寻优 / 敏感性压测 / 高峰拥堵与交叉冲突）、`GovernancePage` 四模块独立审查与逐条签认台、导出按钮接入签认状态、业务/工程双视角脱敏、`1440×900` 桌面端全流程实测；本轮补：签认台默认「业务视角」去程序化、`stale` 场景浏览器补测、`s02_improved` 双基准复核
+- 截图与报告：`docs/evidence/stage3b-shots/`（**48 张 PNG** + `e2e-report.json` + `patch-e2e-report.json` + `patch-s02-report.json`）
 - 前置留档：[stage3a-verification.md](stage3a-verification.md)（阶段 3A 引擎与后端）
 
 ## 1. 结论摘要
 
 | 项目 | 结果 |
 | :--- | :--- |
-| 后端全量回归 | `pytest` **106 passed**；`ruff check engine web scripts tests` **All checks passed** |
-| 前端单测 | `npm test` **2 files / 20 tests passed**（新增 `src/utils/stage3.test.ts` 8 例） |
-| 前端构建 | `npm run build`（`tsc --noEmit && vite build`）**零错误** |
-| 静态核查 | 组件与页面 **零原生弹窗**（无 `alert/confirm/prompt`）、**零硬编码 `#hex`** |
-| 桌面端端到端 | 16 步全流程 **全部通过**（`e2e-report.json` 中 `ok=true`） |
-| 冻结约束 | `profiles/`、`cases/`、`docs/pdf/`、`data/raw/` **零改动**（`git status` 干净）；项目 `output/` 未被本次实测写入（改用隔离 `LAYOUT_WORKSPACES_DIR` / `LAYOUT_DB_PATH`） |
-| 验收标准 | 8 条中 **7 条通过**、**1 条待拍板**（标准 1 中 `s02` 起点 `TVD_actual(PR) = 3,160.0` 仍不可达，见 §4） |
+| 后端全量回归 | `pytest` **107 passed in 29.05s**（exit 0，含本轮新增并发回归用例）；`ruff check engine web scripts tests` **All checks passed**（exit 0） |
+| 前端单测 | `npm test -- --run` **2 files / 21 tests passed**（`stage3.test.ts` 9 例，含本轮新增 1 例业务/工程视角证据文案；`coords.test.ts` 12 例） |
+| 前端构建 | `npm run build`（`tsc --noEmit && vite build`）**零错误**，`2351 modules transformed`、`built in 3.66s`；仅既有 chunk `> 500 kB` 提示 |
+| 静态核查 | 组件与页面 **零原生弹窗**（无 `alert/confirm/prompt`）、**零硬编码 `#hex`**（本轮未新增样式） |
+| 桌面端端到端 | 16 步全流程 **全部通过**（`e2e-report.json` `ok=true`）；本轮补丁补测 **6 步**（`patch-e2e-report.json` `ok=true`）与 `s02` 脱敏补测 **2 步**（`patch-s02-report.json` `ok=true`）全部通过 |
+| 冻结约束 | `profiles/`、`cases/`、`docs/pdf/`、`data/raw/` 与冻结 `profiles/schemas/bundles/calculation_receipt.schema.json` **零改动**；项目 `output/` **本轮未被写入**（最近写入时间 `2026-12-25 07:08:13`，早于本轮；实测改用隔离 `LAYOUT_WORKSPACES_DIR` / `LAYOUT_DB_PATH`） |
+| 验收标准 | **8 条全部通过（8/8）**：标准 1 按 v0.2 双基准口径通过，标准 7 补齐 `stale` 浏览器实测证据 |
 
 ## 2. 阶段 3 必过验收标准（设计 §7.1，8 条）对照
 
 | # | 标准要点 | 3B 实测 / 证据 | 结论 |
 | :--- | :--- | :--- | :--- |
-| 1 | CP-SAT 一键寻优：0 违约、0 断路、距离更短；`s01` 起点 `TVD_actual(PR) ≤ 4,218.73` 且两次逐位一致 | 页面实测 Top-1：`4,218.73 m`（`-27.76%`）、`违约清零`、冲突 `7`（`-3`）、加权目标 `5,260.59`；两次独立运行数值逐位一致（截图 `02-optimize-candidates-*.png`）。`s02` 起点 `3,160.0` 未复现（3A 留档 §7.1 已记录实测最优 `4,218.7259`） | **部分通过**（`s01` 达标且可复现；`s02` 黄金值待拍板） |
+| 1 | CP-SAT 一键寻优：0 违约、0 断路、距离更短；按 v0.2 **双基准**口径：`s01_baseline` 起点 `TVD_actual(PR) ≤ 4,218.73` 且两次逐位一致；`s02_improved` 起点输出 `3,160.0` | `s01`：页面实测 Top-1 `4,218.73 m`（`-27.76%`）、`违约清零`、冲突 `7`（`-3`）、加权目标 `5,260.59`，两次独立运行数值逐位一致（`02-optimize-candidates-*.png`）。`s02`：API 连跑两次 + 页面一次，Top-1 均为 `3,160.00 m`（`0.00%`）、通道效率 `56.21%`、年化 `95,115 元`、冲突 `9`、移动工位 `0`、加权目标 `4,135.51`（`20-s02-optimize-3160-*.png`）；`solverStats.backend = ortools_cp_sat`，3 轮均 `OPTIMAL`；指派 `role-asm-01→slot-e-n2 (30,15)`、`role-cnc-02→slot-e-n1 (24,15)`、`role-wash-01→slot-e-s1 (24,6)`，与 `s02_improved/views/layout_2d.json` 实际 placements 完全一致；耗时 `2.17 s`（冷跑）/ `0.22 s`、`0.24 s`（热跑），均 `< 5 s` | **通过**（双基准均达标，未改求解器） |
 | 2 | 采纳标为未批准草稿、不覆盖现状；采纳仅写 `output/workspaces/`，基准 9 份 JSON 零变动 | 采纳 `候选 1` → 草稿 `s01_baseline-opt-1`（`isReadOnly=false`、`authorityStatus=candidate_not_approved`），仅出现在隔离工作区；基准 3 情景仍 `isReadOnly=true`；`cases/` 无改动 | 通过 |
 | 3 | 封 `e-door` 不影响叉车、暴露手推车绕行；产量放大露出台数跳变；无写盘副作用 | 封路：总距离 `6,189 → 7,389 m`（`+19.39%`）、改道绕行 `2` 条、手推车工时 `+0.33 h`、叉车 `0`、新增不可达 `0`；`1.0×→2.5×` 出现 `1` 处需求台数跳变；推演前后情景文件与基准无变化 | 通过 |
 | 4 | 混行 / 逆流冲突可见且非零 | 拥堵页签（`s02`）列出 `9` 处冲突（混行 `3` / 逆流 `6`），表格行可点击跳回画布定位（`12-congestion-locate-edge.png`）；`compute_crossings` 精确识别由 3A 单测覆盖 | 通过 |
 | 5 | 离线前提证伪命中 4 类必答质询 | 签认台 `对抗式前提证伪（必答 · 5 条）`：搬迁投资假设尚未获正式批准 / 静态回收期超过参考门槛 / 仅用日均强度评估，缺少班次尖峰校核 / 搬运工时被固定装卸时间主导 / 成本口径不完整或存在人车混行 | 通过 |
 | 6 | 数字一致性护栏与只读防篡改 | 3A 单测覆盖（`numeric_guard` 拦截错误数字并回退确定性模板；4 模块无写盘能力）；3B 未改动治理引擎 | 通过（沿用 3A 证据） |
-| 7 | 必答门控 `pending → cleared → stale` 与签认附录导出 | 页面实测横幅 `待逐条回应必答项（0/5）` → 逐条签认 5 条 → `已签认放行`；导出按钮文案随之切换为「导出评审报告（含签认附录）」；导出 HTML 含签认人与理由，正文无「规则编码」列、`reviewId/reviewMode` 收纳进「工程视角：审查标识与绑定摘要」折叠块。`stale` 迁移由后端测试覆盖（布局变更后 `isStale/gateStatus=stale`），**未在浏览器内单独复现** | 通过（`stale` 仅后端测试覆盖） |
+| 7 | 必答门控 `pending → cleared → stale` 与签认附录导出 | `pending → cleared`：横幅 `待逐条回应必答项（0/5）` → 逐条签认 5 条 → `已签认放行`，导出按钮切换为「导出评审报告（含签认附录）」；导出 HTML 含签认人与理由，正文无「规则编码」列、`reviewId/reviewMode` 收纳进「工程视角：审查标识与绑定摘要」折叠块。**`stale` 浏览器补测（本轮）**：草稿发起审查 → 画布拖动未锁定工位 `role-cnc-01` 并保存 → 回治理页：横幅 `gate-banner bad`「布局已变更，旧签认已过期需复审 …」、主按钮「重新发起审查」、导出按钮「导出评审报告（未签认）」、历史行标记「已过期」；打开过期审查后 `3` 个签认按钮全部 `disabled`（title「仅当前有效审查可签认」）。截图 `17-governance-stale-banner.png`、`19-governance-stale-review-disabled-1..3.png` | 通过 |
 | 8 | 全量回归 + 桌面实测证据 | 见 §1 与 §3；留档文件 `docs/evidence/stage3-verification.md` + `docs/evidence/stage3b-shots/` | 通过 |
 
-## 3. 桌面端端到端实测（1440×900，headless Edge + CDP，16 步）
+## 3. 桌面端端到端实测（1440×900，headless Edge + CDP）
 
 驱动方式：临时 Node 脚本（Node 22 内置 `fetch`/`WebSocket`，**不入库**）驱动 headless Edge（`--remote-debugging-port`），以真实鼠标事件点击 DOM；后端 `uvicorn web.api.main:app`（`127.0.0.1:8000`）+ Vite dev（`5173`），隔离环境变量 `LAYOUT_WORKSPACES_DIR` / `LAYOUT_DB_PATH` 指向临时目录。
+
+### 3.1 阶段 3B 主体实测（16 步）
 
 | 步 | 动作 | 关键实测值 | 截图 |
 | :--- | :--- | :--- | :--- |
@@ -57,16 +59,40 @@
 
 控制台与网络：**无功能错误**；唯一噪声为 `favicon.ico` 404（开发服务器静态资源缺失，不影响功能）。
 
+### 3.2 本轮收尾补丁补测（6 步 + `s02` 补测 2 步）
+
+补丁驱动脚本：`%TEMP%\layout-3b-patch\drive-patch.mjs`（CDP 9334，6 步）、`drive-patch-s02.mjs`（CDP 9335，2 步）；报告 `patch-e2e-report.json` / `patch-s02-report.json`。
+
+| 步 | 动作 | 关键实测值 | 截图 |
+| :--- | :--- | :--- | :--- |
+| P00 | 打开工作台 | 默认情景 `s01_baseline`；隔离工作区与数据库 | — |
+| P01 | `s01` 寻优并采纳 Top-1 为未批准草稿 | Top-1 `4,218.73 m / -27.76% / 42.10% / 98,995 元（省 4,210）/ 冲突 7（-3）/ 移动工位 3 / 目标 5,260.59`；草稿 `s01_baseline-opt-1` | — |
+| P02 | 草稿发起治理审查并复核**业务视角脱敏** | 业务视角泄漏扫描**为空**（禁用词：`rev-`、`rcpt-`、`conceptualRelocationCapex`、`candidate_not_approved`、`anchors.materialFlowSpecs`、`views/des_sim.json`、`假设键名`、`PREMISE_`、`hard_gate`、`role-`、`flow-`、`slot-`）；`panel-lead` 为「发起时间 `2026-12-25T15:00:44+08:00` · 审查标识与绑定回执见下方工程视角」；证据行出现「仿真视图：离散事件仿真视图」「视图状态：缺失」；切工程视角后 `reviewId` / `receiptId` 正常显示 | `18-governance-business-clean-1..3.png`、`18b-governance-engineering-raw.png` |
+| P03 | 画布拖动未锁定工位并保存（触发布局哈希变更） | 拖动 `role-cnc-01`（屏幕点 `370.84, 386.99`，可拖工位 `4` 个）；状态「草稿 · 有未保存改动」→「草稿 · 已保存」 | — |
+| P04 | 治理页验证 `stale` | 横幅 `gate-banner bad`「布局已变更，旧签认已过期需复审 绑定摘要与当前情景不一致；请重新发起治理审查后再逐条签认。」；主按钮「重新发起审查」；导出按钮「导出评审报告（未签认）」；历史行含「已过期」；打开过期审查后 `3/3` 签认按钮 `disabled`（title「仅当前有效审查可签认」），`panel-lead` 追加「当前展示的是历史审查，签认入口仅对有效审查开放」 | `17-governance-stale-banner.png`、`19-governance-stale-review-disabled-1..3.png` |
+| P05 | `s02_improved` 起点页面寻优复核 `3,160.0` | 候选 1 `3,160.00 m 0.00% / 56.21% / 95,115 元 省 0 / 冲突 9 0 / 移动工位 0 / 目标 4,135.51`；候选 2 `3,480.00 m +10.13%`、候选 3 `4,390.81 m +38.95%` | `20-s02-optimize-3160-1..3.png` |
+| S00 | 切换到 `s02_improved` | 情景按钮由「现状基线方案（跨墙绕行 + 净距违约）」切换为「精益重排改进方案（同区成组 + 净距达标）」 | — |
+| S01 | 发起 `s02` 治理审查并复核业务视角脱敏 | 模块：规则合规 `0`、对抗式前提证伪 `5`（必答）、异常诊断 `14`、知识拓展 `7`；业务视角泄漏扫描**为空**（禁用词在 P02 基础上追加 `approved`、`materialFlowSpecs`、`des_sim.json`）；证据行含「搬迁投资假设金额：120,000 元」「审批状态：候选未批准」「静态回收期：14.83 年」「参考门槛：3 年」「仿真视图：离散事件仿真视图」，**无「假设键名」行**；工程视角 `hasReviewId` / `hasReceiptId` / `hasAssumptionKey` / `hasAuthorityEnum` / `hasAssumptionKeyRow` 全为 `true` | `21-s02-governance-business-clean-1..3.png`、`22-s02-governance-engineering-raw.png` |
+
+`s02` 双基准 API 复核（隔离后端，`POST /api/cases/bm_mfg_wh_01/scenarios/s02_improved/optimize`，body `{}`，走情景自带 `views/solver_opt.json`）：连跑两次 Top-1 `tvdActualPr = 3160.0` 逐位一致，`aisleEffectivenessPrPct = 56.20648637649728`、`annualOpex = 95114.58333333333`，旋转均 `0°`、`isRelocated` 全 `false`、`deltaVsBaseline` 全 `0`，`kpiCounts` 硬约束 / 预警 / 不可达均 `0`；另有 `18` 条「静态排除」warnings（能力标签 / 槽位宽度 / 净距规则）。
+
 ## 4. 已知偏差、待拍板与未覆盖项
 
-1. **新增只读接口 #27 `GET /api/governance/reviews/{review_id}`（对「仅对接 3A 十接口」的有意偏离，需拍板是否保留）**
-   原因：`save_governance_review` 为 `INSERT OR REPLACE`，且 `reviewId` 在输入未变时确定性相同，重复 POST 会**覆盖并清空既有签认**；而列表接口只返回摘要（无 findings），刷新后无法继续签认。故前端策略为：存在未过期审查时按 `reviewId` 读回完整审查继续签认，仅在无有效审查时才发起新审查。该接口已实现并有测试（未知 ID 404、签认后重读 `cleared`、布局变更后重读 `stale`）。业务接口数由 26 增至 **27**（含 `/api/health` 共 28 条路由），`web/api/main.py` 描述已同步。
-2. **验收标准 1 的 `s02` 起点黄金值 `TVD_actual(PR) = 3,160.0 m/日` 仍未复现**（3A 实测在只移动 placements 前提下最优 `4,218.7259`），口径待用户拍板；本轮未改动求解器。
-3. **`stale`（布局变更使旧签认作废）仅由后端测试覆盖**，浏览器内未单独复现（需在画布拖动工位并保存后再回治理页）。
-4. **阶段 2 遗留项本轮未处理**：`pyproject.toml` 未补 `fastapi/uvicorn/pydantic/httpx`、`app.css` 与 `tokens.css` 硬编码色值未收敛（本轮新增样式仅引用语义令牌）、`docs/README.md` 接口数已同步为 27、障碍层在工位层之下导致工位上方禁行区视觉被遮挡。
-5. **未执行 Git 提交 / push**（按约定仅在用户明确要求时执行）。当前工作区改动：后端 3 文件、前端 12 文件（含 4 个新增）、`docs/evidence/stage3b-shots/`。
+1. **已拍板关闭（不再待拍板）**
+   - 只读接口 #27 `GET /api/governance/reviews/{review_id}` **保留**：全系统业务接口总数定案 **27 个**（含 `/api/health` 共 28 条路由）；设计文档已升 `v0.3` 并补登记（`docs/stage3-optimization-and-governance-design.md`，本轮工作区改动 `+6 / -5`）。保留原因：`save_governance_review` 为 `INSERT OR REPLACE` 且 `reviewId` 在输入未变时确定性相同，重复 POST 会覆盖并清空既有签认；列表接口只返回摘要，刷新后无法继续签认。
+   - 验收标准 1 按 **双基准** 定案（见 §2 第 1 条），不改求解器。
+   - 阶段 2 遗留 3 项（`pyproject.toml` 未补 `fastapi/uvicorn/pydantic/httpx`、`app.css` 与 `tokens.css` 硬编码色值未收敛、障碍层在工位层之下导致工位上方禁行区视觉被遮挡）与 `favicon.ico` 404 **维持暂不处理**。
+2. **已修复并通过并发回归测试：并发请求下偶发 HTTP 500（SQLite 连接跨线程）**
+   现象（修复前）：两轮补丁驱动共出现 `8` 次 `500`（`patch-e2e-report.json` `6` 次 + `patch-s02-report.json` `2` 次，均为 `GET /api/cases/{case}/receipts` 与 `GET …/governance/reviews`），后端日志为 `sqlite3.ProgrammingError: SQLite objects created in a thread can only be used in that same thread`。根因：`web/api/deps.py` 的 `get_store` 是生成器依赖，`LayoutStore(settings.db_path)` 在 `run_in_threadpool(cm.__enter__)` 的工作线程创建、端点函数在另一线程使用、`finally: store.close()` 又在第三线程；而 `engine/storage/sqlite_store.py` 第 27 行 `sqlite3.connect(str(self.db_path))` 未传 `check_same_thread=False`（默认 `True`）。影响：治理页同时发起 `/receipts` 与 `/governance/reviews` 时可能瞬时失败，前端在下一次 effect 重跑时自愈。
+   修复（1 行）：`engine/storage/sqlite_store.py:27` 改为 `sqlite3.connect(str(self.db_path), check_same_thread=False)`；每请求仍独占一个短生命周期 `LayoutStore`，后台求解线程仍各自打开连接，`journal_mode=WAL` 与 `busy_timeout=5000` 保持不变。
+   回归证据：`tests/test_api.py` 新增 `test_concurrent_reads_never_return_500`（`ThreadPoolExecutor(max_workers=8)` 并发 32 次请求 `GET /api/cases/bm_mfg_wh_01/receipts` 与 `GET …/scenarios/s02_improved/governance/reviews`，断言 `0` 次 500、全部 200）；修复前该用例实测 `10/32` 次 500（可稳定复现），修复后 `1 passed`。另在真实 `uvicorn` 服务上以 8 并发复测 32 次请求：全部 `200`、`0` 次 500。
+3. **已拍板关闭：`stale` 横幅文案保持不变** —— 实现文案「布局已变更，旧签认已过期需复审」与设计 v0.3 §6 一致（另有「输入已变更，历史签认已过期需复审」），按拍板不做改动。
+4. **未覆盖项**：`anchors.materialFlowSpecs` →「主锚点物料流线清单」的映射本轮仅由前端单测覆盖（两轮浏览器审查均未命中 `PREMISE_MISSING_REVERSE_FLOW`，故未出现「检查范围」证据行）；`stale` 已由浏览器实测覆盖（此前仅后端测试）。
+5. **未执行 Git 提交 / push**（按约定仅在用户明确要求时执行；本轮仍未执行）。当前工作区改动：已跟踪 `7` 个文件（`docs/stage3-optimization-and-governance-design.md`、`docs/evidence/stage3-verification.md`、`web/ui/src/pages/GovernancePage.tsx`、`web/ui/src/utils/labels.ts`、`web/ui/src/utils/stage3.test.ts`、`engine/storage/sqlite_store.py`、`tests/test_api.py`）+ 新增 `19` 个文件（`15` 张 PNG + `2` 份报告 JSON + 根目录 `start-layout.bat` / `stop-layout.bat`）。本地 `HEAD = c0a7bca`（阶段 3B）领先 `origin/main` `1` 个提交。
 
 ## 5. 复现方法
+
+根目录提供 `start-layout.bat` / `stop-layout.bat`：前者启动后端 `8000` 与前端 `5173` 并等待后端就绪（端口已被占用时拒绝启动），后者按监听端口终止两者及其子进程；先设置 `LAYOUT_WORKSPACES_DIR` / `LAYOUT_DB_PATH` 可指向隔离目录。两个脚本保持纯 ASCII（避免 cmd 代码页解析问题）。
 
 ```powershell
 # 后端（隔离工作区与数据库）
@@ -81,7 +107,9 @@ cd C:\AI\Layout\web\ui; npx vite --host 127.0.0.1 --port 5173 --strictPort
 # 回归
 python -m pytest -q
 python -m ruff check engine web scripts tests
-cd web/ui; npm test; npm run build
+cd web/ui; npm test -- --run; npm run build
 ```
 
-端到端驱动脚本为本轮临时产物（位于 `%TEMP%\layout-3b-e2e\drive.mjs`，未入库）；如需长期回归，建议后续将其纳入 `scripts/` 并改为 Playwright。
+回归口径说明：`pyproject.toml` 的 `addopts = "-ra -q"` 已含 `-q`，叠加命令行 `-q` 后等效 `-qq`，原始输出只有进度点阵（`107` 个点、`100%`）与 `exit 0`；需汇总行时用默认 `addopts` 运行（`python -m pytest` → `107 passed in 29.05s`）。
+
+端到端驱动脚本为本轮临时产物（主体 `%TEMP%\layout-3b-e2e\drive.mjs`、补丁 `%TEMP%\layout-3b-patch\drive-patch.mjs` 与 `drive-patch-s02.mjs`，均未入库）；如需长期回归，建议后续将其纳入 `scripts/` 并改为 Playwright。

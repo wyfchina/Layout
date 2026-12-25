@@ -557,8 +557,37 @@ export function parseMultipliers(text: string): { values: number[]; error: strin
   return { values: unique, error: null };
 }
 
-/** 治理证据项 → 中文一行文本（业务视角；单位按中文口径展示） */
-export function evidenceText(item: { label: string; value: number | string; unit: string }): string {
+/** 证据项中的内部键名 / 枚举原始值（业务视角需翻译或隐藏，工程视角原样保留） */
+const TECH_EVIDENCE_VALUE = /^[A-Za-z][A-Za-z0-9_./-]*$/;
+
+/** 证据项标签本身属于纯工程口径（业务视角隐藏该行，工程视角保留） */
+const TECH_EVIDENCE_LABELS = new Set(['假设键名']);
+
+/** 治理证据内部键名 → 中文业务表述（无现成口径的补充项） */
+const EVIDENCE_ENUM_LABEL: Record<string, string> = {
+  'anchors.materialFlowSpecs': '主锚点物料流线清单',
+  'views/des_sim.json': '离散事件仿真视图',
+};
+
+/**
+ * 治理证据项 → 中文一行文本（单位按中文口径展示）。
+ * - `business: true`（业务视角）：内部键名 / 枚举译为中文业务表述；未登记的内部标识与纯工程口径行隐藏（返回 `null`）。
+ * - `business: false`（工程视角，默认）：原样输出，保留英文键名与枚举供实施与审计核对。
+ */
+export function evidenceText(
+  item: { label: string; value: number | string; unit: string },
+  options: { business: boolean } = { business: false },
+): string | null {
+  if (options.business) {
+    if (TECH_EVIDENCE_LABELS.has(item.label)) return null;
+    if (typeof item.value === 'string') {
+      const raw = item.value.trim();
+      if (TECH_EVIDENCE_VALUE.test(raw)) {
+        const translated = AUTHORITY_LABEL[raw] ?? ASSUMPTION_LABEL[raw] ?? EVIDENCE_ENUM_LABEL[raw];
+        return translated ? `${item.label}：${translated}` : null;
+      }
+    }
+  }
   const raw = typeof item.value === 'number' ? item.value : Number(item.value);
   const value =
     typeof item.value === 'number' || Number.isFinite(raw)

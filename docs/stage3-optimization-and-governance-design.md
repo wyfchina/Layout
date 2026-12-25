@@ -1,8 +1,8 @@
 # 自动布局寻优、敏感性推演与分权 AI 治理设计（阶段 3）
 
-- 文档版本：`v0.2`
+- 文档版本：`v0.3`
 - 更新日期：`2026-12-25`
-- 修订说明：按阶段 3A 独立复审裁决，同步寻优双基准黄金预期（§2.4、§7.1 第 1 条）与混行/逆流边实测口径（§7.1 第 4 条）。
+- 修订说明：按阶段 3B 拍板补登记只读审查回查接口 #27（阶段 3 新增 11 个端点，全系统共 27 个业务 REST 接口）；含 v0.2 寻优双基准黄金预期与混行/逆流边实测口径。
 - 上游依据：[data-contract-and-views.md](data-contract-and-views.md)、[metrics-and-routing-spec.md](metrics-and-routing-spec.md)、[benchmark-mfg-wh-01-spec.md](benchmark-mfg-wh-01-spec.md)、[web-workbench-design.md](web-workbench-design.md)、[stage2-verification.md](evidence/stage2-verification.md)
 - 冻结契约依赖：`profiles/schemas/views/solver_opt.schema.json`、`profiles/schemas/views/des_sim.schema.json`、`profiles/schemas/bundles/calculation_receipt.schema.json`
 
@@ -155,9 +155,9 @@ flowchart LR
 
 ---
 
-## 5. 阶段 3 新增 REST API 契约（10 个端点）与 SQLite 增量表
+## 5. 阶段 3 新增 REST API 契约（11 个端点）与 SQLite 增量表
 
-阶段 3 新增 10 个路由（全系统接口总数由 16 增至 **26 个**），对阶段 2 既有 16 个接口保持向后兼容、零破坏变更。
+阶段 3 新增 11 个路由（含阶段 3B 拍板保留的只读审查回查接口 #27，全系统接口总数由 16 增至 **27 个**），对阶段 2 既有 16 个接口保持向后兼容、零破坏变更。
 
 下表列出全部新增接口的用途、隔离边界与核心契约。
 
@@ -173,6 +173,7 @@ flowchart LR
 | 24 | `POST /api/cases/{case_id}/scenarios/{scenario_id}/governance/review` | 执行四模块分权治理审查 | 可选 `{ mode: "deterministic_only" \| "llm_assisted" }` | 生成并入库 `reviewId`、4 个隔离模块结果及必答条目清单 |
 | 25 | `GET /api/cases/{case_id}/scenarios/{scenario_id}/governance/reviews` | 查询情景历史审查与有效性状态 | 路径 `case_id`、`scenario_id` | 按时间倒序返回审查摘要，自动对比当前哈希实时标注 `isStale` |
 | 26 | `POST /api/governance/reviews/{review_id}/acknowledge` | 人工逐条签认回应质询项 | `{ findingId, action, rationale, signerName }` | 记录时间戳与签认内容，全部必答项完成后将门控推进为 `cleared` |
+| 27 | `GET /api/governance/reviews/{review_id}` | 按单号读取完整审查回执（含四模块条目与签认记录） | 路径 `review_id` | 只读动态标注 `isStale`；刷新后继续签认，避免重复 POST 覆盖既有签认；未知 ID 返回 `404` |
 
 <details>
 <summary>查看技术细节（SQLite 增量表结构与审查回执样例）</summary>
@@ -266,7 +267,7 @@ CREATE TABLE IF NOT EXISTS governance_reviews (
 | 期次 | 目标与交付范围 | 主要涉及目录 | 完成标准 |
 | :--- | :--- | :--- | :--- |
 | **阶段 3A** | **求解器、推演引擎、离线四模块治理与 10 个新后端接口**：实现 `compute_crossings`、`optimizer.py`（CP-SAT + SA/TS + 权威复核）、`sensitivity.py`、`engine/ai_governance/`（4 模块 + 6 条证伪规则 + 数字护栏 + 可选 LLM 适配器）、`solver_jobs` 与 `governance_reviews` 表、`web/api/` 新增 10 个端点与 HTML 签认附录扩展 | `engine/solvers/`、`engine/ai_governance/`、`engine/storage/`、`engine/exporters/`、`web/api/`、`tests/` | 新增 `test_optimizer.py`、`test_sensitivity.py`、`test_ai_governance.py` 及 API 扩充测试；全量 `pytest` 与 `ruff` 全绿；冻结基准零改动 |
-| **阶段 3B** | **工作台页面升级与端到端实测收口**：升级 `OptimizePage.tsx`（三页签）与 `GovernancePage.tsx`（四模块签认台）、导出按钮接入签认状态、业务/工程双视角脱敏复核、`1440×900` 桌面截图留档至 `docs/evidence/stage3-verification.md` | `web/ui/src/pages/`、`web/ui/src/api/`、`web/ui/src/components/`、`docs/evidence/` | `vitest` + `tsc --noEmit && vite build` 零错误，8 条验收标准全部通过 |
+| **阶段 3B** | **工作台页面升级与端到端实测收口**：升级 `OptimizePage.tsx`（三页签）与 `GovernancePage.tsx`（四模块签认台）、补登记只读审查回查接口 `#27`（全系统 27 个业务接口）、导出按钮接入签认状态、业务/工程双视角脱敏复核、`1440×900` 桌面截图留档至 `docs/evidence/stage3-verification.md` | `web/api/routers/governance.py`、`web/ui/src/pages/`、`web/ui/src/api/`、`web/ui/src/components/`、`docs/evidence/` | `vitest` + `tsc --noEmit && vite build` 零错误，8 条验收标准全部通过 |
 
 ### 7.1 阶段 3 必过验收标准（8 条，业务与工程双层对照）
 

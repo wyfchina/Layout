@@ -15,6 +15,7 @@ import json
 import sqlite3
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -1049,3 +1050,36 @@ def test_governance_review_becomes_stale_after_layout_change(
     assert exported.status_code == 200
     assert "布局已变更，历史签认已过期" in exported.text
     assert not (settings.workspaces_dir / CASE_ID / "scenarios" / "s02_improved").exists()
+
+
+# ---------------------------------------------------------------------------
+# 阶段 3 收口：并发请求下 SQLite 连接跨线程回归
+# ---------------------------------------------------------------------------
+
+
+def test_concurrent_reads_never_return_500(settings: Settings) -> None:
+    """并发只读请求不得因 SQLite 连接跨线程使用而返回 500。
+
+    ``get_store`` 是生成器依赖：连接在 ``run_in_threadpool(cm.__enter__)`` 的工作线程创建、
+    端点函数在另一线程使用、``finally: store.close()`` 又在第三线程；未显式关闭
+    ``check_same_thread`` 时并发请求会抛 ``sqlite3.ProgrammingError``。
+    """
+    app.dependency_overrides[get_settings] = lambda: settings
+    paths = (
+        f"/api/cases/{CASE_ID}/receipts",
+        f"/api/cases/{CASE_ID}/scenarios/s02_improved/governance/reviews",
+    )
+
+    def _status(path: str) -> int:
+        return concurrent_client.get(path).status_code
+
+    try:
+        # raise_server_exceptions=False：把未捕获异常转成 500 响应，便于按状态码断言
+        with TestClient(app, raise_server_exceptions=False) as concurrent_client:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                statuses = list(pool.map(_status, [paths[index % 2] for index in range(32)]))
+    finally:
+        app.dependency_overrides.clear()
+
+    assert statuses.count(500) == 0, f"出现 {statuses.count(500)} 次 500：{statuses}"
+    assert set(statuses) == {200}, statuses

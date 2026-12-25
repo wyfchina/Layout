@@ -88,6 +88,34 @@ describe('阶段 3B 治理证据与门控横幅', () => {
     expect(evidenceText({ label: '口径', value: 'des_sim', unit: 'enum' })).toBe('口径：des_sim');
   });
 
+  it('业务视角翻译内部键名与枚举并隐藏纯工程口径行，工程视角保留原文', () => {
+    const business = { business: true };
+    expect(evidenceText({ label: '审批状态', value: 'candidate_not_approved', unit: 'enum' }, business)).toBe(
+      '审批状态：候选未批准',
+    );
+    expect(evidenceText({ label: '审批状态', value: 'approved', unit: 'enum' }, business)).toBe('审批状态：已批准');
+    expect(evidenceText({ label: '检查范围', value: 'anchors.materialFlowSpecs', unit: 'enum' }, business)).toBe(
+      '检查范围：主锚点物料流线清单',
+    );
+    expect(evidenceText({ label: '仿真视图', value: 'views/des_sim.json', unit: 'enum' }, business)).toBe(
+      '仿真视图：离散事件仿真视图',
+    );
+    // 纯工程口径行（假设键名）与未登记的内部标识在业务视角隐藏
+    expect(evidenceText({ label: '假设键名', value: 'conceptualRelocationCapex', unit: 'enum' }, business)).toBeNull();
+    expect(evidenceText({ label: '口径', value: 'des_sim', unit: 'enum' }, business)).toBeNull();
+    // 中文值与数值证据不受影响
+    expect(evidenceText({ label: '视图状态', value: '缺失', unit: 'enum' }, business)).toBe('视图状态：缺失');
+    expect(evidenceText({ label: '实测值', value: 4218.7259, unit: 'm' }, business)).toBe('实测值：4,218.73 m');
+    // 工程视角原样输出，供实施与审计核对
+    const engineering = { business: false };
+    expect(evidenceText({ label: '审批状态', value: 'candidate_not_approved', unit: 'enum' }, engineering)).toBe(
+      '审批状态：candidate_not_approved',
+    );
+    expect(evidenceText({ label: '假设键名', value: 'conceptualRelocationCapex', unit: 'enum' }, engineering)).toBe(
+      '假设键名：conceptualRelocationCapex',
+    );
+  });
+
   it('门控横幅覆盖未审查 / 待签认 / 已放行 / 已过期四种状态', () => {
     const none = gateBannerText({
       hasReview: false,
