@@ -2,10 +2,12 @@ import { useEffect } from 'react';
 
 import { BottomDrawer } from './components/BottomDrawer';
 import { CanvasStage } from './components/CanvasStage';
+import { CaseAuthoringDialogs } from './components/CaseAuthoringDialogs';
 import { CloneDialog } from './components/CloneDialog';
 import { DeleteConfirmDialog } from './components/DeleteConfirmDialog';
 import { DiagDrawer } from './components/DiagDrawer';
 import { ElementDialogs } from './components/ElementDialogs';
+import { FloorplanDialog } from './components/FloorplanDialog';
 import { Inspector } from './components/Inspector';
 import { LeftRail } from './components/LeftRail';
 import { Toaster } from './components/Toaster';
@@ -187,6 +189,8 @@ export default function App() {
       <CloneDialog />
       <ElementDialogs />
       <DeleteConfirmDialog />
+      <CaseAuthoringDialogs />
+      <FloorplanDialog />
       <Toaster />
     </div>
   );

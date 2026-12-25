@@ -6,16 +6,22 @@
 
 并发注意：异步求解线程**不得跨线程复用** FastAPI 请求线程的 ``sqlite3.Connection``；
 每个后台线程须自行打开短生命周期 :class:`LayoutStore`。本类在打开连接时统一启用
-``journal_mode=WAL`` 与 ``busy_timeout=5000``，以降低读写互斥导致的 ``database is locked``。
+``journal_mode=WAL`` 与 ``busy_timeout=5000``，并以进程内互斥锁串行化 WAL 切换，
+以降低读写互斥与并发冷建库导致的 ``database is locked``。
 """
 
 from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+# 并发冷建库时 journal_mode=WAL 切换需要排他锁，且 busy_timeout 对该操作不生效；
+# 用进程内互斥锁串行化切换，避免多连接同时切 WAL 直接撞 SQLITE_BUSY。
+_WAL_SWITCH_LOCK = threading.Lock()
 
 
 class LayoutStore:
@@ -24,10 +30,14 @@ class LayoutStore:
     def __init__(self, db_path: str | Path):
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+        self._conn = sqlite3.connect(str(self.db_path), timeout=5.0, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
-        self._conn.execute("PRAGMA journal_mode=WAL")
+        # busy_timeout 必须先于 journal_mode=WAL 生效：多并发首次冷建库切 WAL 时，
+        # 若先切 WAL 再设超时，等待锁的连接仍按默认 0 超时直接撞锁报错。
         self._conn.execute("PRAGMA busy_timeout=5000")
+        # journal_mode 切换需排他锁且 busy_timeout 对其不生效，进程内串行化避免 SQLITE_BUSY。
+        with _WAL_SWITCH_LOCK:
+            self._conn.execute("PRAGMA journal_mode=WAL")
         self._init_schema()
 
     # -- 生命周期 ---------------------------------------------------------

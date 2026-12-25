@@ -1,7 +1,19 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { ChevronDown, Copy, Download, FileDown, ImageDown, Lock, Save } from 'lucide-react';
+import {
+  ChevronDown,
+  Copy,
+  Download,
+  FileDown,
+  FilePlus,
+  FileSpreadsheet,
+  ImageDown,
+  Lock,
+  Save,
+  Trash2,
+} from 'lucide-react';
 import { useMemo } from 'react';
 
+import { api } from '../api/client';
 import { canSave, useWorkbench } from '../store/useWorkbench';
 import { authorityLabel, fmt, scenarioTypeLabel } from '../utils/labels';
 
@@ -15,6 +27,16 @@ function downloadJson(filename: string, payload: unknown): void {
   anchor.click();
   anchor.remove();
   URL.revokeObjectURL(url);
+}
+
+/** 触发后端 attachment 直链下载（模板等二进制文件，不进内存） */
+function downloadUrl(url: string, filename: string): void {
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
 }
 
 export function TopBar() {
@@ -39,6 +61,7 @@ export function TopBar() {
   const exportHtml = useWorkbench((s) => s.exportHtml);
   const exportCanvasSvg = useWorkbench((s) => s.exportCanvasSvg);
   const pushToast = useWorkbench((s) => s.pushToast);
+  const setCaseDialog = useWorkbench((s) => s.setCaseDialog);
 
   const caseName = useMemo(() => {
     const meta = caseDetail?.caseMeta;
@@ -48,6 +71,11 @@ export function TopBar() {
 
   const scenarios = caseDetail?.scenarios ?? [];
   const isReadOnly = scenario?.isReadOnly ?? true;
+  // 仅「仅存在于工作区的自建案例」才允许删除；只读基准 / 示例不显示危险项
+  const currentCase = cases.find((item) => item.caseId === caseId) ?? null;
+  const isWorkspaceCase = Boolean(
+    currentCase && currentCase.source === 'workspace' && !currentCase.isReadOnly,
+  );
   const statusClass = isReadOnly ? 'readonly' : dirty ? 'dirty' : 'saved';
   const statusText = isReadOnly
     ? '只读基准'
@@ -122,6 +150,40 @@ export function TopBar() {
                   </span>
                 </DropdownMenu.Item>
               ))}
+              <DropdownMenu.Separator className="dropdown-sep" />
+              <DropdownMenu.Item
+                className="dropdown-item row"
+                onSelect={() => setCaseDialog('new')}
+              >
+                <FilePlus size={14} />
+                <span>新建空白案例</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                className="dropdown-item row"
+                onSelect={() => setCaseDialog('import')}
+              >
+                <FileSpreadsheet size={14} />
+                <span>导入 Excel / CDM_UNS 数据</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                className="dropdown-item row"
+                onSelect={() => {
+                  downloadUrl(api.excelTemplateUrl(true), 'layout-import-template.xlsx');
+                  pushToast('正在下载 6 页签中文导入模板', 'info');
+                }}
+              >
+                <FileDown size={14} />
+                <span>下载 Excel 导入模板（6 页签）</span>
+              </DropdownMenu.Item>
+              {isWorkspaceCase ? (
+                <DropdownMenu.Item
+                  className="dropdown-item row danger"
+                  onSelect={() => setCaseDialog('delete')}
+                >
+                  <Trash2 size={14} />
+                  <span>删除当前自建案例</span>
+                </DropdownMenu.Item>
+              ) : null}
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>

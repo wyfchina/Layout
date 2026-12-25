@@ -18,6 +18,8 @@ import {
   type SelectionType,
 } from '../store/useWorkbench';
 import {
+  backgroundMatrixAttr,
+  computeBackgroundTransform,
   distance,
   fitViewport,
   polygonCentroid,
@@ -43,8 +45,9 @@ import { LayerPopover } from './LayerPopover';
 import { PalettePanel } from './PalettePanel';
 
 interface DragState {
-  kind: 'pan' | 'role';
+  kind: 'pan' | 'role' | 'node';
   roleId?: string;
+  nodeId?: string;
   startX: number;
   startY: number;
   origX?: number;
@@ -86,9 +89,61 @@ function pathD(points: Point[]): string {
 
 /* ------------------------------- 图层组件 ------------------------------- */
 
+/**
+ * 底图垫图层（阶段 4A-2）：画布最底层，按两点校准的相似变换矩阵渲染。
+ * 仅供视觉描图，不参与几何碰撞与寻路；pointerEvents 关闭以免污染画布交互。
+ */
+function BackgroundLayer() {
+  const background = useWorkbench((s) => s.layout?.backgroundLayer ?? null);
+  const vp = useWorkbench((s) => s.vp);
+  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
+
+  useEffect(() => {
+    const uri = background?.sourceUri;
+    if (!uri) {
+      setNatural(null);
+      return;
+    }
+    let cancelled = false;
+    const image = new Image();
+    image.onload = () => {
+      if (!cancelled) setNatural({ w: image.naturalWidth, h: image.naturalHeight });
+    };
+    image.onerror = () => {
+      if (!cancelled) setNatural(null);
+    };
+    image.src = uri;
+    return () => {
+      cancelled = true;
+    };
+  }, [background?.sourceUri]);
+
+  if (!background || !natural) return null;
+  const result = computeBackgroundTransform(background.calibrationPoints, natural.w, natural.h, vp);
+  if (!result.ok) return null;
+
+  return (
+    <image
+      href={background.sourceUri}
+      width={natural.w}
+      height={natural.h}
+      opacity={background.opacity ?? 0.35}
+      preserveAspectRatio="none"
+      transform={backgroundMatrixAttr(result.transform)}
+      pointerEvents="none"
+      style={{ pointerEvents: 'none' }}
+    />
+  );
+}
+
 function FloorLayer() {
   const layout = useWorkbench((s) => s.layout);
   const vp = useWorkbench((s) => s.vp);
+  // 阶段 4A-2：底图垫图位于本图层之下（#layer-background 在 #layer-floor 之前），
+  // 厂房面若保持不透明填充会把垫图完全盖住；因此底图可见时改为半透明白底，网格与边框照常绘制。
+  const backgroundVisible = useWorkbench(
+    (s) => s.layers.background && Boolean(s.layout?.backgroundLayer?.sourceUri),
+  );
   if (!layout) return null;
   const bb = rectBBox(layout.floorBoundary);
   const topLeft = worldToScreen(vp, bb.minX, bb.maxY);
@@ -109,6 +164,7 @@ function FloorLayer() {
         rx={3}
         style={{
           fill: 'var(--canvas-floor-fill)',
+          fillOpacity: backgroundVisible ? 0.18 : 1,
           stroke: 'var(--canvas-floor-stroke)',
           strokeWidth: 1.6,
         }}
@@ -1075,6 +1131,7 @@ export function CanvasStage() {
   const select = useWorkbench((s) => s.select);
   const pushHistory = useWorkbench((s) => s.pushHistory);
   const moveRole = useWorkbench((s) => s.moveRole);
+  const moveAisleNode = useWorkbench((s) => s.moveAisleNode);
   const addRulerPoint = useWorkbench((s) => s.addRulerPoint);
   const placeElement = useWorkbench((s) => s.placeElement);
   const setPendingPlace = useWorkbench((s) => s.setPendingPlace);
@@ -1181,6 +1238,29 @@ export function CanvasStage() {
       }
     }
 
+    // 草稿态拖动走廊节点：与工位拖拽同一套 0.5m 吸附 / Alt 自由拖拽，不与连走廊模式冲突
+    if (ctxType === 'node' && event.button === 0 && tool === 'select' && !pendingPlace && !isReadOnly) {
+      const node = layout?.aisleGraph.nodes.find((item) => item.nodeId === ctxId);
+      if (node) {
+        try {
+          element.setPointerCapture(event.pointerId);
+        } catch {
+          // 同上：捕获失败不阻断拖拽
+        }
+        dragRef.current = {
+          kind: 'node',
+          nodeId: ctxId,
+          startX: event.clientX,
+          startY: event.clientY,
+          origX: node.x,
+          origY: node.y,
+          moved: false,
+        };
+        select({ type: 'node', id: ctxId });
+        return;
+      }
+    }
+
     if (tool === 'pan' || event.button === 1) {
       try {
         element.setPointerCapture(event.pointerId);
@@ -1215,7 +1295,7 @@ export function CanvasStage() {
     if (!drag.moved) {
       drag.moved = true;
       dragMovedRef.current = true;
-      if (drag.kind === 'role') pushHistory();
+      if (drag.kind === 'role' || drag.kind === 'node') pushHistory();
     }
     if (drag.kind === 'pan' && drag.origVp) {
       setViewport({
@@ -1229,6 +1309,12 @@ export function CanvasStage() {
       const worldDx = dx / vp.scale;
       const worldDy = -dy / vp.scale;
       moveRole(drag.roleId, drag.origX + worldDx, drag.origY + worldDy, !event.altKey);
+    }
+    if (drag.kind === 'node' && drag.nodeId && drag.origX !== undefined && drag.origY !== undefined) {
+      const worldDx = dx / vp.scale;
+      const worldDy = -dy / vp.scale;
+      // 松手前持续重算相连走廊长度；撤回栈只在拖拽起点压一次
+      moveAisleNode(drag.nodeId, drag.origX + worldDx, drag.origY + worldDy, !event.altKey);
     }
   };
 
@@ -1604,6 +1690,7 @@ export function CanvasStage() {
                 <path d="M0,1 L6,3.5 L0,6 z" style={{ fill: 'var(--flow-subjective)' }} />
               </marker>
             </defs>
+            <g id="layer-background">{layers.background ? <BackgroundLayer /> : null}</g>
             <g id="layer-floor">{layers.floor ? <FloorLayer /> : null}</g>
             <g id="layer-obstacles">{layers.obstacles ? <ObstacleLayer /> : null}</g>
             <g id="layer-aisles">{layers.aisles ? <AisleLayer /> : null}</g>

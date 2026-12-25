@@ -6,20 +6,27 @@
 
 import type {
   AdoptCandidateResponse,
+  AuthorityStatusDefault,
   CaseDetail,
   CaseSummary,
   CloneResponse,
   ComparisonPayload,
   CongestionPayload,
   ContractIssue,
+  CreateCaseRequest,
+  CreateCaseResponse,
+  DeleteCaseResponse,
   DraftPreviewPayload,
   ErrorEnvelope,
   EvaluationPayload,
+  FloorplanUploadResponse,
   FlowDeleteResponse,
   FlowElementRequest,
   FlowElementResponse,
   GovernanceReview,
   GovernanceReviewList,
+  ImportMode,
+  ImportResult,
   InputHashes,
   JobView,
   Layout2D,
@@ -81,6 +88,21 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       ...(init.headers ?? {}),
     },
   });
+  if (!response.ok) {
+    let envelope: ErrorEnvelope | null = null;
+    try {
+      envelope = (await response.json()) as ErrorEnvelope;
+    } catch {
+      envelope = null;
+    }
+    throw new ApiError(response.status, envelope, `请求失败（HTTP ${response.status}）`);
+  }
+  return (await response.json()) as T;
+}
+
+/** multipart/form-data 请求：不得手工设置 Content-Type，交给浏览器写入 boundary */
+async function requestForm<T>(path: string, form: FormData): Promise<T> {
+  const response = await fetch(path, { method: 'POST', body: form });
   if (!response.ok) {
     let envelope: ErrorEnvelope | null = null;
     try {
@@ -278,6 +300,78 @@ export const api = {
   /** 27. GET /api/governance/reviews/{review_id} —— 3B 新增：刷新后继续签认（避免重复发起覆盖签认） */
   getGovernanceReview: (reviewId: string) =>
     request<GovernanceReview>(`/api/governance/reviews/${encodeURIComponent(reviewId)}`),
+
+  /** 28. POST /api/cases —— 新建工作区空白案例（仅写 output/workspaces/，整包过契约门禁后原子落盘） */
+  createCase: (payload: CreateCaseRequest) =>
+    request<CreateCaseResponse>('/api/cases', { method: 'POST', body: jsonBody(payload) }),
+
+  /** 29. GET /api/templates/excel —— 6 页签中文模板下载直链（attachment） */
+  excelTemplateUrl: (withSamples = true) =>
+    `/api/templates/excel?withSamples=${withSamples ? 'true' : 'false'}`,
+
+  /** 30. POST /api/cases/import/excel —— 两阶段导入：dryRun=true 零落盘预检，false 原子落盘 */
+  importExcel: (options: {
+    file: File;
+    dryRun: boolean;
+    mode: ImportMode;
+    targetCaseId?: string | null;
+    ignoreSampleRows?: boolean;
+    authorityStatusDefault?: AuthorityStatusDefault;
+  }) => {
+    const form = new FormData();
+    form.append('file', options.file);
+    form.append('dryRun', options.dryRun ? 'true' : 'false');
+    form.append('mode', options.mode);
+    if (options.mode === 'update_anchors' && options.targetCaseId) {
+      form.append('targetCaseId', options.targetCaseId);
+    }
+    form.append('ignoreSampleRows', options.ignoreSampleRows ? 'true' : 'false');
+    form.append('authorityStatusDefault', options.authorityStatusDefault ?? 'candidate_not_approved');
+    return requestForm<ImportResult>('/api/cases/import/excel', form);
+  },
+
+  /** 31. POST /api/cases/import/cdm-uns —— 静态快照两阶段导入（零网络、纯文件转换） */
+  importCdmUns: (options: {
+    file: File;
+    dryRun: boolean;
+    mode: ImportMode;
+    targetCaseId?: string | null;
+    floorWidthM?: number | null;
+    floorLengthM?: number | null;
+  }) => {
+    const form = new FormData();
+    form.append('file', options.file);
+    form.append('dryRun', options.dryRun ? 'true' : 'false');
+    form.append('mode', options.mode);
+    if (options.mode === 'update_anchors' && options.targetCaseId) {
+      form.append('targetCaseId', options.targetCaseId);
+    }
+    if (options.floorWidthM !== undefined && options.floorWidthM !== null) {
+      form.append('floorWidthM', String(options.floorWidthM));
+    }
+    if (options.floorLengthM !== undefined && options.floorLengthM !== null) {
+      form.append('floorLengthM', String(options.floorLengthM));
+    }
+    return requestForm<ImportResult>('/api/cases/import/cdm-uns', form);
+  },
+
+  /** 32. POST /api/cases/{case_id}/assets/floorplan —— 上传底图（PNG/JPEG/WebP，≤ 10 MB） */
+  uploadFloorplan: (caseId: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return requestForm<FloorplanUploadResponse>(
+      `/api/cases/${encodeURIComponent(caseId)}/assets/floorplan`,
+      form,
+    );
+  },
+
+  /** 33. GET /api/cases/{case_id}/assets/{filename} —— 底图直链（正则 + resolve 双重防路径穿越） */
+  assetUrl: (caseId: string, filename: string) =>
+    `/api/cases/${encodeURIComponent(caseId)}/assets/${encodeURIComponent(filename)}`,
+
+  /** 34. DELETE /api/cases/{case_id} —— 仅允许删除仅存在于 output/workspaces/ 的自建案例 */
+  deleteCase: (caseId: string) =>
+    request<DeleteCaseResponse>(`/api/cases/${encodeURIComponent(caseId)}`, { method: 'DELETE' }),
 };
 
 export type { EvaluationPayload };

@@ -1,8 +1,10 @@
+import * as AlertDialog from '@radix-ui/react-alert-dialog';
 import * as Tabs from '@radix-ui/react-tabs';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import type { FlowEvaluation } from '../api/types';
 import { findFlowSpec, findRole, useWorkbench } from '../store/useWorkbench';
+import { countConnectedEdges, toggleEdgeMode } from '../utils/aisleEditing';
 import {
   authorityLabel,
   categoryLabel,
@@ -18,6 +20,20 @@ import {
   temporalLabel,
   FLOW_TYPE_LABEL,
 } from '../utils/labels';
+
+/** 冻结 Schema 的节点类型枚举（layout_2d.schema.json aisleGraph.nodes.nodeType）；含 elevator 以免既有数据无法回显 */
+const NODE_TYPE_OPTIONS = ['intersection', 'door', 'dock_access', 'elevator', 'waypoint'] as const;
+
+/** 冻结 Schema 的搬运方式枚举（metadata.schema.json TransportMode），走廊至少保留 1 项 */
+const TRANSPORT_MODE_OPTIONS = [
+  'manual_cart',
+  'pallet_jack',
+  'forklift',
+  'agv',
+  'conveyor',
+  'crane',
+  'pedestrian',
+] as const;
 
 function KV({ rows }: { rows: Array<[string, ReactNode]> }) {
   return (
@@ -511,12 +527,96 @@ function FlowPanel({ flowId }: { flowId: string }) {
   );
 }
 
+/** 失焦 / 回车才提交的数值输入：避免每次按键都压入撤回栈并触发防抖试算 */
+function CommitNumberInput({
+  value,
+  onCommit,
+  disabled,
+  step = '0.1',
+  min,
+  placeholder,
+  allowEmpty = false,
+}: {
+  value: number | null;
+  onCommit: (next: number | null) => void;
+  disabled?: boolean;
+  step?: string;
+  min?: number;
+  placeholder?: string;
+  allowEmpty?: boolean;
+}) {
+  return (
+    <input
+      key={value === null ? 'empty' : String(value)}
+      type="number"
+      defaultValue={value === null ? '' : String(value)}
+      step={step}
+      min={min}
+      placeholder={placeholder}
+      disabled={disabled}
+      onBlur={(event) => {
+        const raw = event.target.value.trim();
+        if (raw === '') {
+          if (allowEmpty) {
+            if (value !== null) onCommit(null);
+          } else {
+            // 必填数值留空时回滚显示，不写入非法值
+            event.target.value = value === null ? '' : String(value);
+          }
+          return;
+        }
+        const parsed = Number(raw);
+        if (!Number.isFinite(parsed) || parsed === value) return;
+        onCommit(parsed);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') (event.target as HTMLInputElement).blur();
+      }}
+    />
+  );
+}
+
+/** 失焦 / 回车才提交的文本输入 */
+function CommitTextInput({
+  value,
+  onCommit,
+  disabled,
+  placeholder,
+}: {
+  value: string;
+  onCommit: (next: string) => void;
+  disabled?: boolean;
+  placeholder?: string;
+}) {
+  return (
+    <input
+      key={value}
+      type="text"
+      defaultValue={value}
+      placeholder={placeholder}
+      disabled={disabled}
+      onBlur={(event) => {
+        const raw = event.target.value.trim();
+        if (raw === value) return;
+        onCommit(raw);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') (event.target as HTMLInputElement).blur();
+      }}
+    />
+  );
+}
+
 function EdgePanel({ edgeId }: { edgeId: string }) {
   const layout = useWorkbench((s) => s.layout);
   const evaluation = useWorkbench((s) => s.evaluation);
   const isReadOnly = useWorkbench((s) => s.scenario?.isReadOnly ?? true);
   const toggleEdgeOneWay = useWorkbench((s) => s.toggleEdgeOneWay);
   const setEdgeWidth = useWorkbench((s) => s.setEdgeWidth);
+  const updateAisleEdge = useWorkbench((s) => s.updateAisleEdge);
+  const deleteAisleEdge = useWorkbench((s) => s.deleteAisleEdge);
+  const pushToast = useWorkbench((s) => s.pushToast);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const edge = layout?.aisleGraph.edges.find((item) => item.edgeId === edgeId);
   const load = evaluation?.edgeLoads.find((item) => item.edgeId === edgeId);
 
@@ -532,16 +632,107 @@ function EdgePanel({ edgeId }: { edgeId: string }) {
     <>
       <Tabs.Content value="basic" className="inspector-body">
         <Section title="通道段属性">
-          <KV
-            rows={[
-              ['名称', edge.label ?? '走廊'],
-              ['长度', `${fmt(edge.lengthM, 2)} m`],
-              ['净宽', `${fmt(edge.widthM, 2)} m`],
-              ['通行方向', edge.oneWay ? '单行' : '双向'],
-              ['允许方式', edge.allowedModes.map((mode) => modeLabel(mode)).join('、')],
-              ['限高', edge.heightLimitM ? `${fmt(edge.heightLimitM, 2)} m` : '—'],
-            ]}
-          />
+          <div className="form-row">
+            <div className="field">
+              <label>名称</label>
+              <CommitTextInput
+                value={edge.label ?? ''}
+                placeholder="走廊"
+                disabled={isReadOnly}
+                onCommit={(next) => updateAisleEdge(edgeId, { label: next })}
+              />
+            </div>
+            <div className="field">
+              <label>长度 (m)</label>
+              <CommitNumberInput
+                value={edge.lengthM}
+                min={0}
+                disabled={isReadOnly}
+                onCommit={(next) => {
+                  if (next !== null) updateAisleEdge(edgeId, { lengthM: next });
+                }}
+              />
+            </div>
+          </div>
+          <div className="form-row">
+            <div className="field">
+              <label>净宽 (m)</label>
+              <CommitNumberInput
+                value={edge.widthM}
+                min={0.1}
+                disabled={isReadOnly}
+                onCommit={(next) => {
+                  if (next !== null) updateAisleEdge(edgeId, { widthM: next });
+                }}
+              />
+            </div>
+            <div className="field">
+              <label>限高 (m，留空 = 不限高)</label>
+              <CommitNumberInput
+                value={edge.heightLimitM ?? null}
+                min={0.1}
+                allowEmpty
+                placeholder="不限高"
+                disabled={isReadOnly}
+                onCommit={(next) => updateAisleEdge(edgeId, { heightLimitM: next })}
+              />
+            </div>
+          </div>
+          <div className="form-row">
+            <div className="field">
+              <label>代价倍率</label>
+              <CommitNumberInput
+                value={edge.costMultiplier}
+                min={0.1}
+                step="0.05"
+                disabled={isReadOnly}
+                onCommit={(next) => {
+                  if (next !== null) updateAisleEdge(edgeId, { costMultiplier: next });
+                }}
+              />
+            </div>
+            <div className="field">
+              <label>通行方向</label>
+              <select
+                value={edge.oneWay ? 'one' : 'two'}
+                disabled={isReadOnly}
+                onChange={(event) =>
+                  updateAisleEdge(edgeId, { oneWay: event.target.value === 'one' })
+                }
+              >
+                <option value="two">双向</option>
+                <option value="one">单行（起点 → 终点）</option>
+              </select>
+            </div>
+          </div>
+        </Section>
+        <Section title="允许通行方式（至少保留 1 项）">
+          <div className="chip-row">
+            {TRANSPORT_MODE_OPTIONS.map((mode) => {
+              const active = edge.allowedModes.includes(mode);
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  className={`chip${active ? ' active' : ''}`}
+                  disabled={isReadOnly}
+                  onClick={() => {
+                    const result = toggleEdgeMode(edge, mode);
+                    if (result.rejected) {
+                      pushToast('至少保留 1 种允许通行方式', 'warn');
+                      return;
+                    }
+                    updateAisleEdge(edgeId, { allowedModes: result.edge.allowedModes });
+                  }}
+                >
+                  {modeLabel(mode)}
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ fontSize: 11.5, color: 'var(--color-text-muted)' }}>
+            当前允许：{edge.allowedModes.map((mode) => modeLabel(mode)).join('、')}
+          </div>
         </Section>
         <Section title="草稿操作">
           <div className="chip-row">
@@ -552,6 +743,14 @@ function EdgePanel({ edgeId }: { edgeId: string }) {
               onClick={() => toggleEdgeOneWay(edgeId)}
             >
               切换单行 / 双向
+            </button>
+            <button
+              type="button"
+              className="chip"
+              disabled={isReadOnly}
+              onClick={() => updateAisleEdge(edgeId, { flipDirection: true })}
+            >
+              翻转方向（对调起止节点）
             </button>
           </div>
           <div className="chip-row">
@@ -569,6 +768,17 @@ function EdgePanel({ edgeId }: { edgeId: string }) {
           </div>
           <div style={{ fontSize: 11.5, color: 'var(--color-text-muted)' }}>
             窄于 2.5 m（叉车最小净宽）的走廊仅允许手推车与人行；切换后自动重算。
+          </div>
+          <div className="chip-row">
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              style={{ color: 'var(--color-bad)' }}
+              disabled={isReadOnly}
+              onClick={() => setConfirmOpen(true)}
+            >
+              删除此走廊
+            </button>
           </div>
           {isReadOnly ? (
             <div style={{ fontSize: 11.5, color: 'var(--color-text-muted)' }}>
@@ -611,32 +821,139 @@ function EdgePanel({ edgeId }: { edgeId: string }) {
           </Section>
         </TechFold>
       </Tabs.Content>
+
+      <AlertDialog.Root open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialog.Portal>
+          <AlertDialog.Overlay className="modal-backdrop" />
+          <AlertDialog.Content className="modal-card" aria-describedby={undefined}>
+            <div className="modal-head">
+              <AlertDialog.Title asChild>
+                <h3>确认删除走廊</h3>
+              </AlertDialog.Title>
+            </div>
+            <div className="modal-body">
+              <p className="panel-lead">对象：{edge.label || '走廊'}</p>
+              <p style={{ fontSize: 12.5, color: 'var(--color-text-secondary)', margin: 0 }}>
+                将从草稿通道网中删除该走廊段，途经该段的流线可能转为断路；节点保持不动，删除后立即重算并可撤回。
+              </p>
+            </div>
+            <div className="modal-foot">
+              <AlertDialog.Cancel asChild>
+                <button type="button" className="btn btn-ghost">
+                  取消
+                </button>
+              </AlertDialog.Cancel>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setConfirmOpen(false);
+                  deleteAisleEdge(edgeId);
+                }}
+              >
+                确认删除
+              </button>
+            </div>
+          </AlertDialog.Content>
+        </AlertDialog.Portal>
+      </AlertDialog.Root>
     </>
   );
 }
 
 function NodePanel({ nodeId }: { nodeId: string }) {
   const layout = useWorkbench((s) => s.layout);
+  const isReadOnly = useWorkbench((s) => s.scenario?.isReadOnly ?? true);
+  const updateAisleNode = useWorkbench((s) => s.updateAisleNode);
+  const deleteAisleNode = useWorkbench((s) => s.deleteAisleNode);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const node = layout?.aisleGraph.nodes.find((item) => item.nodeId === nodeId);
-  if (!node) {
+  if (!node || !layout) {
     return (
       <Tabs.Content value="basic" className="inspector-body">
         <div style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>未找到该通道节点</div>
       </Tabs.Content>
     );
   }
+  const connectedEdgeCount = countConnectedEdges(layout, nodeId);
   return (
     <>
       <Tabs.Content value="basic" className="inspector-body">
         <Section title="通道节点属性">
-          <KV
-            rows={[
-              ['名称', node.label ?? '通道节点'],
-              ['节点类型', node.nodeType ? NODE_TYPE_LABEL[node.nodeType] ?? node.nodeType : '—'],
-              ['X 坐标', `${fmt(node.x, 2)} m`],
-              ['Y 坐标', `${fmt(node.y, 2)} m`],
-            ]}
-          />
+          <div className="form-row">
+            <div className="field">
+              <label>名称</label>
+              <CommitTextInput
+                value={node.label ?? ''}
+                placeholder="通道节点"
+                disabled={isReadOnly}
+                onCommit={(next) => updateAisleNode(nodeId, { label: next })}
+              />
+            </div>
+            <div className="field">
+              <label>节点类型</label>
+              <select
+                value={node.nodeType ?? ''}
+                disabled={isReadOnly}
+                onChange={(event) => {
+                  if (!event.target.value) return;
+                  updateAisleNode(nodeId, { nodeType: event.target.value });
+                }}
+              >
+                <option value="" disabled>
+                  未设置
+                </option>
+                {NODE_TYPE_OPTIONS.map((type) => (
+                  <option key={type} value={type}>
+                    {NODE_TYPE_LABEL[type] ?? type}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="form-row">
+            <div className="field">
+              <label>X 坐标 (m)</label>
+              <CommitNumberInput
+                value={node.x}
+                step="0.5"
+                disabled={isReadOnly}
+                onCommit={(next) => {
+                  if (next !== null) updateAisleNode(nodeId, { x: next });
+                }}
+              />
+            </div>
+            <div className="field">
+              <label>Y 坐标 (m)</label>
+              <CommitNumberInput
+                value={node.y}
+                step="0.5"
+                disabled={isReadOnly}
+                onCommit={(next) => {
+                  if (next !== null) updateAisleNode(nodeId, { y: next });
+                }}
+              />
+            </div>
+          </div>
+          <div style={{ fontSize: 11.5, color: 'var(--color-text-muted)' }}>
+            修改坐标后自动重算相连走廊长度；也可在画布上直接拖动该节点。
+          </div>
+          <div className="chip-row">
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              style={{ color: 'var(--color-bad)' }}
+              disabled={isReadOnly}
+              onClick={() => setConfirmOpen(true)}
+            >
+              删除此节点
+            </button>
+          </div>
+          {isReadOnly ? (
+            <div style={{ fontSize: 11.5, color: 'var(--color-text-muted)' }}>
+              只读基准不可编辑。
+            </div>
+          ) : null}
         </Section>
       </Tabs.Content>
       <Tabs.Content value="metrics" className="inspector-body">
@@ -657,6 +974,46 @@ function NodePanel({ nodeId }: { nodeId: string }) {
           </Section>
         </TechFold>
       </Tabs.Content>
+
+      <AlertDialog.Root open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialog.Portal>
+          <AlertDialog.Overlay className="modal-backdrop" />
+          <AlertDialog.Content className="modal-card" aria-describedby={undefined}>
+            <div className="modal-head">
+              <AlertDialog.Title asChild>
+                <h3>确认删除通道节点</h3>
+              </AlertDialog.Title>
+            </div>
+            <div className="modal-body">
+              <p className="panel-lead">对象：{node.label || '通道节点'}</p>
+              <p style={{ fontSize: 12.5, color: 'var(--color-text-secondary)', margin: 0 }}>
+                {connectedEdgeCount > 0
+                  ? `将同步移除与该节点相连的 ${connectedEdgeCount} 条走廊，不留悬空引用；途经的流线可能转为断路，删除后立即重算并可撤回。`
+                  : '该节点当前没有相连走廊，删除后立即重算并可撤回。'}
+              </p>
+            </div>
+            <div className="modal-foot">
+              <AlertDialog.Cancel asChild>
+                <button type="button" className="btn btn-ghost">
+                  取消
+                </button>
+              </AlertDialog.Cancel>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setConfirmOpen(false);
+                  deleteAisleNode(nodeId);
+                }}
+              >
+                {connectedEdgeCount > 0
+                  ? `确认删除节点与 ${connectedEdgeCount} 条走廊`
+                  : '确认删除'}
+              </button>
+            </div>
+          </AlertDialog.Content>
+        </AlertDialog.Portal>
+      </AlertDialog.Root>
     </>
   );
 }

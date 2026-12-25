@@ -3,7 +3,12 @@
  * 色值一律引用 tokens.css 中的 CSS 变量，组件内不写死颜色。
  */
 
-import type { FlowEvaluation, Layout2D } from '../api/types';
+import type {
+  CoverageReport,
+  FlowEvaluation,
+  ImportSummary,
+  Layout2D,
+} from '../api/types';
 
 export interface SpaceStyle {
   label: string;
@@ -122,6 +127,10 @@ export const MODE_LABEL: Record<string, string> = {
   manual_cart: '手推车',
   agv: 'AGV',
   pedestrian: '人行',
+  // 阶段 4A-2：走廊通行方式多选补齐冻结 TransportMode 枚举的中文名，避免业务视角直出英文枚举
+  pallet_jack: '手动液压车',
+  conveyor: '输送线',
+  crane: '行车',
   subjective: '主观关系',
 };
 
@@ -356,6 +365,14 @@ export function flowMarkerId(flow: FlowEvaluation, isFocus: boolean): string {
 
 /** 通道段净宽快捷切换档位（画布右键菜单与属性栏共用） */
 export const QUICK_EDGE_WIDTHS = [1.8, 3.0, 3.5];
+
+/**
+ * 候选槽位业务视角中文序号标签（阶段 4A-2 收口）：
+ * 默认业务视角只显示「候选槽位 N」，不裸露 slot-* 内部编号；工程视角另行显示原始 slotId。
+ */
+export function slotBusinessLabel(index: number): string {
+  return `候选槽位 ${index + 1}`;
+}
 
 export interface BusinessTextContext {
   layout?: Layout2D | null;
@@ -799,5 +816,64 @@ export function warningsSummaryText(warnings: readonly string[]): string {
     return `已自动排除 ${excluded} 项不满足尺寸、能力或安全净距要求的槽位组合（查看明细）`;
   }
   return `已自动排除 ${excluded} 项不满足尺寸、能力或安全净距要求的槽位组合，另有 ${total - excluded} 条其他提示（查看明细）`;
+}
+
+// ---------------------------------------------------------------------------
+// 阶段 4A-2 收尾：CDM_UNS 预检汇总计数回退 + 映射覆盖率集合名中文化。
+// 全部为纯函数，便于 vitest 直接覆盖；未登记的集合名保持原样，绝不静默丢弃。
+// ---------------------------------------------------------------------------
+
+/** CDM_UNS 覆盖率集合名（= anchors 集合键）→ 中文业务名 */
+export const COVERAGE_COLLECTION_LABEL: Record<string, string> = {
+  manufacturingRoles: '工位与区域',
+  physicalAssets: '物理资产',
+  bopRoutes: '工艺路线',
+  operationDefinitions: '工序定义',
+  materialDefinitions: '物料定义',
+  handlingEquipmentProfiles: '搬运设备',
+  materialFlowSpecs: '物料流线',
+  spatialConstraintRules: '空间约束规则',
+  zoneObservations: '区域观测记录',
+  evaluatorProfiles: '评估人员/岗位画像',
+  canonicalRelations: '标准关系',
+};
+
+/**
+ * 映射覆盖率集合名 → 展示文案。
+ * 业务视角只给中文业务名；工程视角附英文原名，便于与上游快照逐项核对。
+ * 未登记的集合名（如上游未识别集合）保持原样，绝不静默丢弃。
+ */
+export function coverageCollectionText(key: string, engineering = false): string {
+  const label = COVERAGE_COLLECTION_LABEL[key];
+  if (!label) return key;
+  return engineering ? `${label}（${key}）` : label;
+}
+
+export interface ImportPreviewCounts {
+  roleCount: number;
+  materialCount: number;
+  equipmentCount: number;
+  flowCount: number;
+  ruleCount: number;
+}
+
+/**
+ * 预检汇总 5 项计数：
+ * - Excel 台账导入由 `summary` 给出（`roleCount` 等）；
+ * - CDM_UNS 快照的 `summary` 不含这 5 项计数（后端只给 `coverageReport`），回退读
+ *   `coverage.mappedCounts` 对应集合；两者皆缺时兜底 0。
+ */
+export function importPreviewCounts(
+  summary: ImportSummary | null | undefined,
+  coverage: CoverageReport | null | undefined,
+): ImportPreviewCounts {
+  const mapped = coverage?.mappedCounts ?? {};
+  return {
+    roleCount: summary?.roleCount ?? mapped.manufacturingRoles ?? 0,
+    materialCount: summary?.materialCount ?? mapped.materialDefinitions ?? 0,
+    equipmentCount: summary?.equipmentCount ?? mapped.handlingEquipmentProfiles ?? 0,
+    flowCount: summary?.flowCount ?? mapped.materialFlowSpecs ?? 0,
+    ruleCount: summary?.ruleCount ?? mapped.spatialConstraintRules ?? 0,
+  };
 }
 

@@ -70,12 +70,27 @@ export interface CoordinateSystem {
   originLabel: string;
 }
 
+/** 底图标定点：图像像素坐标 ↔ 世界米制坐标（严格对齐冻结 layout_2d.schema.json） */
+export interface CalibrationPoint {
+  pixelX: number;
+  pixelY: number;
+  worldX: number;
+  worldY: number;
+}
+
+/** 底图垫图层：仅用于视觉描图，不参与几何碰撞与寻路计算 */
+export interface BackgroundLayer {
+  sourceUri: string;
+  calibrationPoints: [CalibrationPoint, CalibrationPoint];
+  opacity?: number;
+}
+
 export interface Layout2D {
   viewDomain: string;
   schemaVersion: string;
   coordinateSystem: CoordinateSystem;
   floorBoundary: Point[];
-  backgroundLayer?: unknown;
+  backgroundLayer?: BackgroundLayer;
   obstacles: Obstacle[];
   placements: Placement[];
   aisleGraph: {
@@ -934,5 +949,163 @@ export interface GovernanceReviewList {
   scenarioId: string;
   currentHashes: GovernanceBoundHashes;
   reviews: GovernanceReviewSummary[];
+}
+
+/* ---------------------------------------------------------------------------
+   阶段 4A-1 新增接口（#28–#34）契约类型
+   --------------------------------------------------------------------------- */
+
+export type EvaluationPeriod = 'per_shift' | 'per_day' | 'per_week' | 'per_month' | 'per_year';
+export type DataOrigin = 'production' | 'synthetic_demo' | 'simulation';
+export type ImportMode = 'create_case' | 'update_anchors';
+export type AuthorityStatusDefault = 'candidate_not_approved' | 'field_verified';
+
+/** #28 POST /api/cases 请求体（后端 extra="forbid"，不得多传字段） */
+export interface CreateCaseRequest {
+  caseId: string;
+  caseName: string;
+  floorWidthM: number;
+  floorLengthM: number;
+  evaluationPeriod?: EvaluationPeriod;
+  periodWorkHours?: number;
+  periodsPerYear?: number;
+  targetUtilization?: number;
+  dataOrigin?: DataOrigin;
+  description?: string;
+  includeDefaultEquipment?: boolean;
+  includePerimeterAisle?: boolean;
+  includeDefaultPeakAssumption?: boolean;
+}
+
+export interface CreateCaseResponse {
+  caseId: string;
+  caseName: string;
+  source: string;
+  isReadOnly: boolean;
+  hasWorkspace: boolean;
+  scenarioCount: number;
+  scenarioIds: string[];
+  floorWidthM: number | null;
+  floorLengthM: number | null;
+  evaluationPeriod: string | null;
+  dataOrigin: string | null;
+}
+
+/** Excel 两阶段导入的逐行中文问题（sheet / row / column / severity / message） */
+export interface ImportIssue {
+  sheet: string;
+  row: number;
+  column: string;
+  severity: string;
+  message: string;
+}
+
+/** CDM_UNS 快照导入的结构化问题（集合 / 上游 ID / 字段 / 级别 / 中文原因） */
+export interface CdmUnsIssue {
+  collection: string;
+  upstreamId: string;
+  field: string;
+  severity: string;
+  message: string;
+}
+
+export interface SkippedCollection {
+  collection: string;
+  itemCount: number;
+  reason: string;
+}
+
+export interface SkippedItem {
+  collection: string;
+  upstreamId: string;
+  reason: string;
+}
+
+/** CDM_UNS 映射覆盖率报告：映射条数、默认值补齐、跳过集合与忽略字段 */
+export interface CoverageReport {
+  sourceStandard: string;
+  mappedCounts: Record<string, number>;
+  defaultedFields: string[];
+  skippedCollections: SkippedCollection[];
+  skippedItems: SkippedItem[];
+  ignoredFields: string[];
+  stagedRoleIds: string[];
+}
+
+export interface ImportSummary {
+  caseId?: string | null;
+  caseName?: string | null;
+  floorWidthM?: number | null;
+  floorLengthM?: number | null;
+  dataOrigin?: string | null;
+  sourceStandard?: string | null;
+  authorityStatusDefault?: string | null;
+  roleCount?: number;
+  materialCount?: number;
+  equipmentCount?: number;
+  flowCount?: number;
+  ruleCount?: number;
+  evaluatorCount?: number;
+  stagedRoleIds?: string[];
+  stagedRoleCount?: number;
+  errorCount?: number;
+  warningCount?: number;
+  warnings?: string[];
+  staleHint?: string;
+  evaluationWarnings?: string[];
+  addedRoleIds?: string[];
+  removedRoleIds?: string[];
+  keptPlacementCount?: number;
+  scenarioIds?: string[];
+  note?: string;
+}
+
+export interface PreviewPlacement {
+  roleId: string;
+  displayName: string;
+  posX: number;
+  posY: number;
+  staged: boolean;
+}
+
+export interface ImportPreview {
+  caseId: string | null;
+  caseName: string | null;
+  floorWidthM: number | null;
+  floorLengthM: number | null;
+  anchorCounts: Record<string, number>;
+  stagedRoleIds: string[];
+  placements?: PreviewPlacement[];
+  aisle?: { nodeCount: number; edgeCount: number };
+}
+
+/** #30 / #31 两阶段导入统一返回体（预检 dryRun=true 零落盘） */
+export interface ImportResult {
+  valid: boolean;
+  dryRun: boolean;
+  mode: ImportMode | string;
+  caseId: string | null;
+  summary: ImportSummary;
+  issues: Array<ImportIssue | CdmUnsIssue>;
+  preview?: ImportPreview;
+  receiptSummary?: unknown;
+  coverageReport?: CoverageReport;
+  skippedCollections?: SkippedCollection[];
+  ignoredFields?: string[];
+}
+
+/** #32 底图上传返回体（落盘文件名固定为 floorplan_<sha256 前 8 位>.<ext>） */
+export interface FloorplanUploadResponse {
+  filename: string;
+  url: string;
+  widthPx: number;
+  heightPx: number;
+  sizeBytes: number;
+}
+
+/** #34 删除工作区自建案例返回体 */
+export interface DeleteCaseResponse {
+  caseId: string;
+  deleted: boolean;
 }
 

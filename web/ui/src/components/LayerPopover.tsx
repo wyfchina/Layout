@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 import { useWorkbench, type Layers } from '../store/useWorkbench';
 
 const LAYER_ROWS: Array<{ key: keyof Layers; label: string }> = [
@@ -15,8 +17,21 @@ export function LayerPopover() {
   const layers = useWorkbench((s) => s.layers);
   const toggleLayer = useWorkbench((s) => s.toggleLayer);
   const setHeatmapMode = useWorkbench((s) => s.setHeatmapMode);
+  const background = useWorkbench((s) => s.layout?.backgroundLayer ?? null);
+  const isReadOnly = useWorkbench((s) => s.scenario?.isReadOnly ?? true);
+  const setBackgroundOpacity = useWorkbench((s) => s.setBackgroundOpacity);
+  const setFloorplanOpen = useWorkbench((s) => s.setFloorplanOpen);
+
+  // 透明度滑块：拖动过程只改本地显示，松手 / 键盘 / 失焦才落一次撤回栈，避免历史被滑块灌满
+  const [opacityPct, setOpacityPct] = useState(() => Math.round((background?.opacity ?? 0.35) * 100));
+
+  useEffect(() => {
+    setOpacityPct(Math.round((background?.opacity ?? 0.35) * 100));
+  }, [background?.opacity]);
 
   if (!open) return null;
+
+  const hasBackground = Boolean(background);
 
   return (
     <div
@@ -25,6 +40,53 @@ export function LayerPopover() {
       onClick={(event) => event.stopPropagation()}
     >
       <h4>画布图层显示控制</h4>
+
+      <label className="layer-row">
+        <span>底图垫图（最底层）</span>
+        <input
+          type="checkbox"
+          checked={layers.background}
+          onChange={() => toggleLayer('background')}
+        />
+      </label>
+      <label className="layer-row">
+        <span>{`底图透明度 ${opacityPct}%`}</span>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={5}
+          value={opacityPct}
+          disabled={!hasBackground || isReadOnly}
+          aria-label="底图透明度"
+          onChange={(event) => setOpacityPct(Number(event.target.value))}
+          onPointerUp={(event) => setBackgroundOpacity(Number(event.currentTarget.value) / 100)}
+          onKeyUp={(event) => setBackgroundOpacity(Number(event.currentTarget.value) / 100)}
+          onBlur={(event) => setBackgroundOpacity(Number(event.currentTarget.value) / 100)}
+        />
+      </label>
+      <div className="layer-sub">
+        <button
+          type="button"
+          className="chip"
+          style={{ height: 22, fontSize: 11 }}
+          disabled={isReadOnly}
+          title={
+            isReadOnly
+              ? '只读基准不可上传底图，请先克隆为草稿或新建案例'
+              : '上传车间平面图并用两点校准比例尺'
+          }
+          onClick={() => setFloorplanOpen(true)}
+        >
+          {hasBackground ? '重新上传 / 校准底图' : '上传 / 校准底图'}
+        </button>
+        {isReadOnly ? (
+          <span style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>
+            只读基准不可上传
+          </span>
+        ) : null}
+      </div>
+
       {LAYER_ROWS.slice(0, 3).map((row) => (
         <label className="layer-row" key={row.key}>
           <span>{row.label}</span>

@@ -1,0 +1,426 @@
+{
+  "startedAt": "2026-12-25T21:30:45.527Z",
+  "viewport": "1440x900@1x",
+  "base": "http://127.0.0.1:5174",
+  "api": "http://127.0.0.1:8010",
+  "steps": [
+    {
+      "id": "00",
+      "title": "打开工作台（隔离后端 + 隔离 Vite，1440×900）",
+      "ok": true,
+      "ms": 53,
+      "detail": {
+        "caseTitle": "精益壳体机加与仓储配送车间基准算例",
+        "shot": "00-workbench-initial.png"
+      }
+    },
+    {
+      "id": "01",
+      "title": "顶栏新建空白案例（40×24 m + 预置设备 + 环形主通道）",
+      "ok": true,
+      "ms": 1701,
+      "detail": {
+        "suggestedCaseId": "4a-2",
+        "source": "workspace",
+        "isReadOnly": false,
+        "scenarioId": "s01_baseline",
+        "nodeCount": 4,
+        "edgeCount": 4,
+        "floorBoundary": 4,
+        "shot": "01-new-case-canvas.png"
+      }
+    },
+    {
+      "id": "02",
+      "title": "导入弹窗：故意改错的 Excel 预检（逐行中文报错 + 落盘按钮禁用）",
+      "ok": true,
+      "ms": 905,
+      "detail": {
+        "ignoreSampleRowsUnchecked": true,
+        "issueRows": [
+          "2_工位与区域3工位名称错误工位名称为必填项，请填写中文名称。",
+          "5_物料流线3起点工位错误找不到名为「不存在的工位」的工位，请先在 2_工位与区域 登记。",
+          "2_工位与区域5中心X(m)预警工位「成品检验区」未填坐标，已自动排入暂存带（4, 4），待人工拖拽确认位置。",
+          "契约校验—anchors.json/materialFlowSpecs/0错误'fromRoleRef' is a required property",
+          "契约校验—anchors.json/materialFlowSpecs/0错误Unevaluated properties are not allowed ('displayName', 'equipmentProfileRef', 'flowCode', 'flowFactor', 'materialRef', 'toRoleRef', 'unitLoad' were unexpected)"
+        ],
+        "confirmDisabled": true,
+        "hasMissingRoleName": true,
+        "hasUnknownRole": true,
+        "shot": "02-import-wrong-preview.png"
+      }
+    },
+    {
+      "id": "03",
+      "title": "合法 6 页签模板预检通过并落盘 → 自动切入新案例并展示 KPI",
+      "ok": true,
+      "ms": 2913,
+      "detail": {
+        "summary": "预检汇总工位3物料1设备2流线2规则1错误 / 预警0 / 1自动排入暂存带工位 1 个（尚未赋予正式坐标，可拖动到目标位置）",
+        "kpi": [
+          "实际搬运总距离（工艺路线）471.8m/日当前情景为对比基线",
+          "通道利用效率43.70%直线参考 206 m/日",
+          "日总搬运工时0.82h/日叉车 0.41 · 手推车 0.41 · 年化成本 16,387 元",
+          "硬阻断与断路0条硬约束 0 条 · 预警 0 条 · 断路 0 条"
+        ],
+        "previewShot": "03-import-valid-preview.png",
+        "landedShot": "04-import-landed.png"
+      }
+    },
+    {
+      "id": "04",
+      "title": "CDM_UNS 快照（含多余扩展键）预检覆盖率与忽略字段 → 落盘",
+      "ok": true,
+      "ms": 2809,
+      "detail": {
+        "summary": "预检汇总工位0物料0设备0流线0规则0错误 / 预警0 / 0自动排入暂存带工位 1 个（尚未赋予正式坐标，可拖动到目标位置）",
+        "coverage": "映射覆盖率来源标准ISA-95 / CDM_UNS映射 · manufacturingRoles3映射 · physicalAssets1映射 · bopRoutes1映射 · operationDefinitions2映射 · materialDefinitions1映射 · handlingEquipmentProfiles1映射 · materialFlowSpecs1映射 · spatialConstraintRules1映射 · zoneObservations0映射 · evaluatorProfiles0映射 · canonicalRelations0被跳过集合：toolSpecificExtension（1 条，未识别的上游集合，未写入主锚点。）；unknownCollection（2 条，未识别的上游集合，未写入主锚点。）忽略的多余字段：equipment.extraVendorField按默认值补齐：bopRoutes.flowFactor、constraints.businessExplanation.shopfloorHandling、constraints.businessExplanation.systemAction、constraints.businessExplanation.trigger、constraints.distanceBasis、equipment.assetClass、equipment.heightM、equipment.hierarchyScope.area、equipment.hierarchyScope.enterprise、equipment.hierarchyScope.site、equipment.hierarchyScope.workCenter、equipment.hierarchyScope.workUnit、materialFlowSpecs.equipmentProfileRef、materialHandlingEquipment.clearanceHeightM、materialHandlingEquipment.clearanceWidthM、materialHandlingEquipment.effectivenessFactor、materialHandlingEquipment.pickUpDropOffTimeSec、materialHandlingEquipment.turningRadiusM、materials.periodUnit",
+        "landedCase": {
+          "caseId": "uns-4a2-01",
+          "source": "workspace",
+          "isReadOnly": false
+        },
+        "previewShot": "05-cdm-preview.png",
+        "landedShot": "06-cdm-landed.png"
+      }
+    },
+    {
+      "id": "05",
+      "title": "上传 PNG 底图 → 两点校准 + 透明度 → 应用到画布最底层",
+      "ok": true,
+      "ms": 3020,
+      "detail": {
+        "scaleText": "1 像素 ≈ 0.025 米 · 预计底图覆盖 20.00 × 12.00 米",
+        "opacityLabel": "透明度 50%",
+        "image": {
+          "href": "/api/cases/4a-2/assets/floorplan_1ce1504a.png",
+          "opacity": "0.5",
+          "transform": "matrix(0.61 0 0 0.61 -4.250999999999998 572.1745)",
+          "width": "800",
+          "height": "480"
+        },
+        "backgroundVisible": true,
+        "visibilityClip": {
+          "x": 104,
+          "y": 624,
+          "width": 432,
+          "height": 138
+        },
+        "floorFillOpacity": "0.18",
+        "dialogShot": "07-floorplan-calibrated.png",
+        "canvasShot": "08-canvas-background.png"
+      }
+    },
+    {
+      "id": "06",
+      "title": "Ctrl+S 保存后刷新页面，底图仍然保留",
+      "ok": true,
+      "ms": 2034,
+      "detail": {
+        "image": {
+          "href": "/api/cases/4a-2/assets/floorplan_1ce1504a.png",
+          "opacity": "0.5"
+        },
+        "shot": "09-background-after-reload.png",
+        "persistedBackground": {
+          "sourceUri": "/api/cases/4a-2/assets/floorplan_1ce1504a.png",
+          "calibrationPoints": [
+            {
+              "pixelX": 79.1,
+              "pixelY": 239.55,
+              "worldX": 0,
+              "worldY": 0
+            },
+            {
+              "pixelX": 479.1,
+              "pixelY": 239.55,
+              "worldX": 10,
+              "worldY": 0
+            }
+          ],
+          "opacity": 0.5
+        }
+      }
+    },
+    {
+      "id": "07",
+      "title": "画布拖动走廊节点 → 相邻走廊长度自动重算",
+      "ok": true,
+      "ms": 1572,
+      "detail": {
+        "targetNodeId": "n-ring-se",
+        "nodeCount": 4,
+        "beforeNode": {
+          "nodeId": "n-ring-se",
+          "label": "东南角路口",
+          "x": 38,
+          "y": 2,
+          "nodeType": "intersection"
+        },
+        "screenMoved": {
+          "dx": 85,
+          "dy": -61
+        },
+        "persistedYet": false,
+        "shot": "10-node-dragged.png"
+      }
+    },
+    {
+      "id": "08",
+      "title": "通道段面板：限高 + 通行方式多选（含「至少保留 1 项」保护）",
+      "ok": true,
+      "ms": 2955,
+      "detail": {
+        "edgeId": "e-ring-s",
+        "beforeModes": [
+          "forklift",
+          "agv",
+          "manual_cart",
+          "pedestrian"
+        ],
+        "beforeActive": [
+          "手推车",
+          "叉车",
+          "AGV",
+          "人行"
+        ],
+        "addedMode": "pallet_jack",
+        "afterAddActive": [
+          "手推车",
+          "手动液压车",
+          "叉车",
+          "AGV",
+          "人行"
+        ],
+        "afterTrim": [
+          "人行"
+        ],
+        "guardToastShown": true,
+        "finalActive": [
+          "人行"
+        ],
+        "panelText": "当前允许：人行",
+        "shot": "11-edge-panel-edited.png"
+      }
+    },
+    {
+      "id": "09",
+      "title": "删除走廊节点（二次确认，同步清理关联边）→ Ctrl+Z 撤回",
+      "ok": true,
+      "ms": 1619,
+      "detail": {
+        "targetNodeId": "n-ring-sw",
+        "connectedEdges": 2,
+        "dialogText": "对象：西南角路口将同步移除与该节点相连的 2 条走廊，不留悬空引用；途经的流线可能转为断路，删除后立即重算并可撤回。",
+        "confirmButtonText": "确认删除节点与 2 条走廊",
+        "nodesBefore": 4,
+        "nodesAfterDelete": 3,
+        "nodesAfterUndo": 4,
+        "shot": "12-delete-node-confirm.png"
+      }
+    },
+    {
+      "id": "10",
+      "title": "Ctrl+S 保存走廊编辑并核对落盘 JSON（底图 / 限高 / 通行方式 / 无悬空边）",
+      "ok": true,
+      "ms": 392,
+      "detail": {
+        "backgroundLayer": {
+          "sourceUri": "/api/cases/4a-2/assets/floorplan_1ce1504a.png",
+          "calibrationPoints": [
+            {
+              "pixelX": 79.1,
+              "pixelY": 239.55,
+              "worldX": 0,
+              "worldY": 0
+            },
+            {
+              "pixelX": 479.1,
+              "pixelY": 239.55,
+              "worldX": 10,
+              "worldY": 0
+            }
+          ],
+          "opacity": 0.5
+        },
+        "edge": {
+          "edgeId": "e-ring-s",
+          "heightLimitM": 3.2,
+          "allowedModes": [
+            "pedestrian"
+          ]
+        },
+        "nodeCount": 4,
+        "edgeCount": 4,
+        "danglingEdges": 0,
+        "shot": "13-aisle-saved.png"
+      }
+    },
+    {
+      "id": "11",
+      "title": "切至只读基准 bm_mfg_wh_01：无删除案例入口、底图上传禁用",
+      "ok": true,
+      "ms": 1816,
+      "detail": {
+        "caseName": "精益壳体机加与仓储配送车间基准算例",
+        "hasDeleteEntry": false,
+        "uploadState": {
+          "text": "上传 / 校准底图",
+          "disabled": true,
+          "title": "只读基准不可上传底图，请先克隆为草稿或新建案例"
+        },
+        "menuShot": "14-readonly-menu.png",
+        "layerShot": "15-readonly-layer-popover.png"
+      }
+    },
+    {
+      "id": "12",
+      "title": "寻优页候选槽位表：业务视角中文序号、工程视角原始 slotId",
+      "ok": true,
+      "ms": 2855,
+      "detail": {
+        "business": {
+          "firstCol": [
+            "候选槽位 1",
+            "候选槽位 2",
+            "候选槽位 3",
+            "候选槽位 4",
+            "候选槽位 5"
+          ],
+          "hasRawSlotId": false
+        },
+        "engineering": {
+          "firstCol": [
+            "slot-w-n1",
+            "slot-e-n1",
+            "slot-e-n2",
+            "slot-e-s1",
+            "slot-e-s2"
+          ],
+          "hasRawSlotId": true
+        },
+        "businessShot": "16-optimize-slot-business.png",
+        "engineeringShot": "17-optimize-slot-engineering.png"
+      }
+    },
+    {
+      "id": "13",
+      "title": "删除当前自建案例（Radix 二次确认）→ 自动切回基准案例",
+      "ok": true,
+      "ms": 1694,
+      "detail": {
+        "deletedCaseId": "uns-4a2-01",
+        "hasDeleteEntry": true,
+        "dialogBody": "将永久删除工作区案例「4A-2 快照车间」及其全部情景与草稿布局，删除后自动切回基准案例。该操作不可撤销。",
+        "caseStillExists": false,
+        "caseCountAfter": 3,
+        "shot": "18-delete-case-confirm.png"
+      }
+    }
+  ],
+  "apiCalls": [
+    "GET /src/api/client.ts",
+    "GET /api/cases",
+    "GET /api/cases",
+    "GET /api/cases/bm_mfg_wh_01",
+    "GET /api/cases/bm_mfg_wh_01",
+    "POST /api/cases/bm_mfg_wh_01/compare",
+    "POST /api/cases/bm_mfg_wh_01/compare",
+    "GET /api/cases/bm_mfg_wh_01/scenarios/s01_baseline",
+    "GET /api/cases/bm_mfg_wh_01/scenarios/s01_baseline",
+    "POST /api/cases",
+    "GET /api/cases",
+    "GET /api/cases/4a-2",
+    "POST /api/cases/4a-2/compare",
+    "GET /api/cases/4a-2/scenarios/s01_baseline",
+    "POST /api/cases/import/excel",
+    "POST /api/cases/import/excel",
+    "POST /api/cases/import/excel",
+    "GET /api/cases",
+    "GET /api/cases/demo-shop-01",
+    "POST /api/cases/demo-shop-01/compare",
+    "GET /api/cases/demo-shop-01/scenarios/s01_baseline",
+    "POST /api/cases/import/cdm-uns",
+    "POST /api/cases/import/cdm-uns",
+    "GET /api/cases",
+    "GET /api/cases/uns-4a2-01",
+    "POST /api/cases/uns-4a2-01/compare",
+    "GET /api/cases/uns-4a2-01/scenarios/s01_baseline",
+    "GET /api/cases/4a-2",
+    "POST /api/cases/4a-2/compare",
+    "GET /api/cases/4a-2/scenarios/s01_baseline",
+    "POST /api/cases/4a-2/assets/floorplan",
+    "GET /api/cases/4a-2/assets/floorplan_1ce1504a.png",
+    "POST /api/cases/4a-2/scenarios/s01_baseline/evaluate",
+    "PUT /api/cases/4a-2/scenarios/s01_baseline/views/layout_2d",
+    "GET /api/cases/4a-2/scenarios/s01_baseline",
+    "POST /api/cases/4a-2/compare",
+    "GET /src/api/client.ts",
+    "GET /api/cases",
+    "GET /api/cases",
+    "GET /api/cases/bm_mfg_wh_01",
+    "GET /api/cases/bm_mfg_wh_01",
+    "POST /api/cases/bm_mfg_wh_01/compare",
+    "POST /api/cases/bm_mfg_wh_01/compare",
+    "GET /api/cases/bm_mfg_wh_01/scenarios/s01_baseline",
+    "GET /api/cases/bm_mfg_wh_01/scenarios/s01_baseline",
+    "GET /api/cases/4a-2",
+    "POST /api/cases/4a-2/compare",
+    "GET /api/cases/4a-2/scenarios/s01_baseline",
+    "GET /api/cases/4a-2/assets/floorplan_1ce1504a.png",
+    "POST /api/cases/4a-2/scenarios/s01_baseline/evaluate",
+    "POST /api/cases/4a-2/scenarios/s01_baseline/evaluate",
+    "POST /api/cases/4a-2/scenarios/s01_baseline/evaluate",
+    "POST /api/cases/4a-2/scenarios/s01_baseline/evaluate",
+    "POST /api/cases/4a-2/scenarios/s01_baseline/evaluate",
+    "POST /api/cases/4a-2/scenarios/s01_baseline/evaluate",
+    "POST /api/cases/4a-2/scenarios/s01_baseline/evaluate",
+    "POST /api/cases/4a-2/scenarios/s01_baseline/evaluate",
+    "POST /api/cases/4a-2/scenarios/s01_baseline/evaluate",
+    "PUT /api/cases/4a-2/scenarios/s01_baseline/views/layout_2d",
+    "GET /api/cases/4a-2/scenarios/s01_baseline",
+    "POST /api/cases/4a-2/compare",
+    "GET /api/cases/bm_mfg_wh_01",
+    "POST /api/cases/bm_mfg_wh_01/compare",
+    "GET /api/cases/bm_mfg_wh_01/scenarios/s01_baseline",
+    "GET /api/cases/bm_mfg_wh_01/scenarios/s02_improved",
+    "GET /api/cases/bm_mfg_wh_01/scenarios/s02_improved",
+    "GET /api/cases/uns-4a2-01",
+    "POST /api/cases/uns-4a2-01/compare",
+    "GET /api/cases/uns-4a2-01/scenarios/s01_baseline",
+    "DELETE /api/cases/uns-4a2-01",
+    "GET /api/cases",
+    "GET /api/cases/bm_mfg_wh_01",
+    "POST /api/cases/bm_mfg_wh_01/compare",
+    "GET /api/cases/bm_mfg_wh_01/scenarios/s01_baseline"
+  ],
+  "consoleErrors": [],
+  "exceptions": [],
+  "finishedAt": "2026-12-25T21:31:14.610Z",
+  "apiCallCounts": {
+    "GET /src/api/client.ts": 2,
+    "GET /api/cases": 8,
+    "GET /api/cases/bm_mfg_wh_01": 6,
+    "POST /api/cases/bm_mfg_wh_01/compare": 6,
+    "GET /api/cases/bm_mfg_wh_01/scenarios/s01_baseline": 6,
+    "POST /api/cases": 1,
+    "GET /api/cases/4a-2": 3,
+    "POST /api/cases/4a-2/compare": 5,
+    "GET /api/cases/4a-2/scenarios/s01_baseline": 5,
+    "POST /api/cases/import/excel": 3,
+    "GET /api/cases/demo-shop-01": 1,
+    "POST /api/cases/demo-shop-01/compare": 1,
+    "GET /api/cases/demo-shop-01/scenarios/s01_baseline": 1,
+    "POST /api/cases/import/cdm-uns": 2,
+    "GET /api/cases/uns-4a2-01": 2,
+    "POST /api/cases/uns-4a2-01/compare": 2,
+    "GET /api/cases/uns-4a2-01/scenarios/s01_baseline": 2,
+    "POST /api/cases/4a-2/assets/floorplan": 1,
+    "GET /api/cases/4a-2/assets/floorplan_1ce1504a.png": 2,
+    "POST /api/cases/4a-2/scenarios/s01_baseline/evaluate": 10,
+    "PUT /api/cases/4a-2/scenarios/s01_baseline/views/layout_2d": 2,
+    "GET /api/cases/bm_mfg_wh_01/scenarios/s02_improved": 2,
+    "DELETE /api/cases/uns-4a2-01": 1
+  },
+  "ok": true
+}

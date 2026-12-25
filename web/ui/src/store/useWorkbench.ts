@@ -1,7 +1,9 @@
 import { api, ApiError, isAbortError } from '../api/client';
 import type {
+  AisleEdge,
   AnchorFlowSpec,
   AnchorRole,
+  BackgroundLayer,
   CaseDetail,
   CaseSummary,
   ComparisonPayload,
@@ -12,6 +14,12 @@ import type {
   ScenarioPayload,
   StationElementRequest,
 } from '../api/types';
+import {
+  flipEdgeDirection,
+  recomputeConnectedEdgeLengths,
+  removeAisleEdge,
+  removeAisleNode,
+} from '../utils/aisleEditing';
 import {
   distance,
   snapToGrid,
@@ -34,6 +42,8 @@ export interface Selection {
 }
 
 export interface Layers {
+  /** 底图垫图层（阶段 4A-2）：画布最底层，仅视觉描图，不参与几何与寻路 */
+  background: boolean;
   floor: boolean;
   obstacles: boolean;
   aisles: boolean;
@@ -43,6 +53,30 @@ export interface Layers {
   heatmap: boolean;
   heatmapMode: 'abs' | 'delta';
   violations: boolean;
+}
+
+/** 顶栏案例切换菜单触发的案例级弹窗（阶段 4A-2） */
+export type CaseDialog = 'new' | 'import' | 'delete' | null;
+
+/** 通道节点属性编辑补丁（草稿态） */
+export interface AisleNodePatch {
+  label?: string;
+  nodeType?: string;
+  x?: number;
+  y?: number;
+}
+
+/** 通道段属性编辑补丁（草稿态）；flipDirection 表示对调起止节点 */
+export interface AisleEdgePatch {
+  label?: string;
+  widthM?: number;
+  /** 传 null 表示取消限高（Schema 中 heightLimitM 为可选） */
+  heightLimitM?: number | null;
+  lengthM?: number;
+  costMultiplier?: number;
+  oneWay?: boolean;
+  allowedModes?: string[];
+  flipDirection?: boolean;
 }
 
 export interface Toast {
@@ -110,6 +144,10 @@ export interface WorkbenchState {
   cloneOpen: boolean;
   pendingDelete: Selection | null;
   helpOpen: boolean;
+  /** 底图上传 / 两点校准弹窗（阶段 4A-2） */
+  floorplanOpen: boolean;
+  /** 案例级弹窗：新建 / 导入 / 删除确认（阶段 4A-2） */
+  caseDialog: CaseDialog;
 
   bootstrap: () => Promise<void>;
   selectCase: (caseId: string) => Promise<void>;
@@ -174,6 +212,30 @@ export interface WorkbenchState {
   deleteFlow: (flowId: string) => Promise<void>;
   exportHtml: () => void;
   exportCanvasSvg: () => void;
+
+  /* ---------------- 阶段 4A-2：底图垫图 / 走廊骨架编辑 / 案例级动作 ---------------- */
+  setFloorplanOpen: (open: boolean) => void;
+  setCaseDialog: (dialog: CaseDialog) => void;
+  /** 应用底图垫图层（含两点校准结果），压入撤回栈并重算 */
+  setBackgroundLayer: (layer: BackgroundLayer) => void;
+  /** 调整底图透明度（0–1） */
+  setBackgroundOpacity: (opacity: number) => void;
+  /** 移除底图垫图层 */
+  clearBackgroundLayer: () => void;
+  /** 拖动通道节点：实时更新坐标并重算相连走廊长度（不压栈，由拖拽起点压栈） */
+  moveAisleNode: (nodeId: string, x: number, y: number, snap: boolean) => void;
+  /** 通道节点属性编辑（压栈 + 重算） */
+  updateAisleNode: (nodeId: string, patch: AisleNodePatch) => void;
+  /** 删除通道节点并同步清理相连走廊（不留悬空引用） */
+  deleteAisleNode: (nodeId: string) => void;
+  /** 通道段属性编辑（名称/净宽/限高/长度/代价倍率/单双向/通行方式/方向翻转） */
+  updateAisleEdge: (edgeId: string, patch: AisleEdgePatch) => void;
+  /** 删除单条走廊 */
+  deleteAisleEdge: (edgeId: string) => void;
+  /** 刷新案例列表并切入指定案例（新建 / 导入落盘后调用） */
+  refreshCasesAndSelect: (caseId: string) => Promise<void>;
+  /** 删除当前自建工作区案例，成功后自动切回基准案例 */
+  deleteCurrentWorkspaceCase: () => Promise<void>;
 }
 
 const DEBOUNCE_MS = 150;
@@ -217,6 +279,15 @@ function modesForWidth(widthM: number): string[] {
   return widthM < 2.5
     ? ['manual_cart', 'pedestrian']
     : ['forklift', 'agv', 'manual_cart', 'pedestrian'];
+}
+
+/** 草稿编辑统一守卫：只读基准一律拦截并给出中文引导 */
+function guardWritable(state: WorkbenchState): boolean {
+  if (state.scenario?.isReadOnly) {
+    state.pushToast('只读基准不可编辑，请先克隆为草稿或新建案例', 'warn');
+    return false;
+  }
+  return true;
 }
 
 function scheduleEvaluate(
@@ -315,6 +386,7 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
   routeMode: 'actual',
   modeFilter: 'all',
   layers: {
+    background: true,
     floor: true,
     obstacles: true,
     aisles: true,
@@ -368,6 +440,8 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
   cloneOpen: false,
   pendingDelete: null,
   helpOpen: false,
+  floorplanOpen: false,
+  caseDialog: null,
 
   async bootstrap() {
     set({ loading: true, error: null });
@@ -953,6 +1027,242 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
       return;
     }
     get().pushToast('已导出当前画布矢量图（SVG）', 'ok');
+  },
+
+  /* ---------------- 阶段 4A-2：底图垫图 ---------------- */
+
+  setFloorplanOpen: (floorplanOpen) => set({ floorplanOpen }),
+
+  setCaseDialog: (caseDialog) => set({ caseDialog }),
+
+  setBackgroundLayer(layer) {
+    const state = get();
+    if (!state.layout || !guardWritable(state)) return;
+    state.pushHistory();
+    const next = clone(state.layout);
+    next.backgroundLayer = {
+      sourceUri: layer.sourceUri,
+      calibrationPoints: [
+        { ...layer.calibrationPoints[0] },
+        { ...layer.calibrationPoints[1] },
+      ],
+      opacity: layer.opacity ?? 0.35,
+    };
+    set({ layout: next, dirty: true });
+    scheduleEvaluate(get, set);
+  },
+
+  setBackgroundOpacity(opacity) {
+    const state = get();
+    const background = state.layout?.backgroundLayer;
+    if (!state.layout || !background || !guardWritable(state)) return;
+    if (!Number.isFinite(opacity)) return;
+    const clamped = Math.min(1, Math.max(0, round3(opacity)));
+    if ((background.opacity ?? 0.35) === clamped) return;
+    state.pushHistory();
+    const next = clone(state.layout);
+    if (!next.backgroundLayer) return;
+    next.backgroundLayer.opacity = clamped;
+    set({ layout: next, dirty: true });
+    scheduleEvaluate(get, set);
+  },
+
+  clearBackgroundLayer() {
+    const state = get();
+    if (!state.layout?.backgroundLayer || !guardWritable(state)) return;
+    state.pushHistory();
+    const next = clone(state.layout);
+    delete next.backgroundLayer;
+    set({ layout: next, dirty: true });
+    scheduleEvaluate(get, set);
+    state.pushToast('已移除底图垫图', 'ok');
+  },
+
+  /* ---------------- 阶段 4A-2：走廊骨架编辑 ---------------- */
+
+  moveAisleNode(nodeId, x, y, snap) {
+    const { layout } = get();
+    if (!layout || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    const node = layout.aisleGraph.nodes.find((item) => item.nodeId === nodeId);
+    if (!node) return;
+    const nextX = snap ? snapToGrid(x) : round3(x);
+    const nextY = snap ? snapToGrid(y) : round3(y);
+    if (node.x === nextX && node.y === nextY) return;
+    const moved = clone(layout);
+    const target = moved.aisleGraph.nodes.find((item) => item.nodeId === nodeId);
+    if (!target) return;
+    target.x = nextX;
+    target.y = nextY;
+    // 相邻走廊长度按两端节点当前坐标重算（冻结 Schema 无“锁定长度”字段，故全部重算）
+    set({ layout: recomputeConnectedEdgeLengths(moved, nodeId), dirty: true });
+    scheduleEvaluate(get, set);
+  },
+
+  updateAisleNode(nodeId, patch) {
+    const state = get();
+    const current = state.layout?.aisleGraph.nodes.find((item) => item.nodeId === nodeId);
+    if (!state.layout || !current || !guardWritable(state)) return;
+    const nextNode = { ...current };
+    if (patch.label !== undefined) nextNode.label = patch.label;
+    if (patch.nodeType !== undefined) nextNode.nodeType = patch.nodeType;
+    if (patch.x !== undefined && Number.isFinite(patch.x)) nextNode.x = round3(patch.x);
+    if (patch.y !== undefined && Number.isFinite(patch.y)) nextNode.y = round3(patch.y);
+    if (JSON.stringify(nextNode) === JSON.stringify(current)) return;
+    state.pushHistory();
+    const next = clone(state.layout);
+    const target = next.aisleGraph.nodes.find((item) => item.nodeId === nodeId);
+    if (!target) return;
+    Object.assign(target, nextNode);
+    const coordsChanged = patch.x !== undefined || patch.y !== undefined;
+    set({
+      layout: coordsChanged ? recomputeConnectedEdgeLengths(next, nodeId) : next,
+      dirty: true,
+    });
+    scheduleEvaluate(get, set);
+  },
+
+  deleteAisleNode(nodeId) {
+    const state = get();
+    if (!state.layout || !guardWritable(state)) return;
+    if (!state.layout.aisleGraph.nodes.some((item) => item.nodeId === nodeId)) return;
+    state.pushHistory();
+    const { layout: next, removedEdgeCount } = removeAisleNode(state.layout, nodeId);
+    set({ layout: next, dirty: true, selection: null, pendingDelete: null });
+    scheduleEvaluate(get, set);
+    state.pushToast(
+      removedEdgeCount > 0
+        ? `已删除节点并同步移除 ${removedEdgeCount} 条相连走廊`
+        : '已删除通道节点',
+      'ok',
+    );
+  },
+
+  updateAisleEdge(edgeId, patch) {
+    const state = get();
+    const edge = state.layout?.aisleGraph.edges.find((item) => item.edgeId === edgeId);
+    if (!state.layout || !edge || !guardWritable(state)) return;
+    const nextEdge: AisleEdge = { ...edge };
+    if (patch.label !== undefined) nextEdge.label = patch.label;
+    if (patch.widthM !== undefined) {
+      if (!Number.isFinite(patch.widthM) || patch.widthM <= 0) {
+        state.pushToast('净宽必须为大于 0 的数值', 'warn');
+        return;
+      }
+      nextEdge.widthM = round3(patch.widthM);
+    }
+    if (patch.heightLimitM !== undefined) {
+      if (patch.heightLimitM === null) {
+        delete nextEdge.heightLimitM;
+      } else if (!Number.isFinite(patch.heightLimitM) || patch.heightLimitM <= 0) {
+        state.pushToast('限高必须为大于 0 的数值，留空表示不限高', 'warn');
+        return;
+      } else {
+        nextEdge.heightLimitM = round3(patch.heightLimitM);
+      }
+    }
+    if (patch.lengthM !== undefined) {
+      if (!Number.isFinite(patch.lengthM) || patch.lengthM < 0) {
+        state.pushToast('长度必须为不小于 0 的数值', 'warn');
+        return;
+      }
+      nextEdge.lengthM = round3(patch.lengthM);
+    }
+    if (patch.costMultiplier !== undefined) {
+      if (!Number.isFinite(patch.costMultiplier) || patch.costMultiplier <= 0) {
+        state.pushToast('代价倍率必须为大于 0 的数值', 'warn');
+        return;
+      }
+      nextEdge.costMultiplier = round3(patch.costMultiplier);
+    }
+    if (patch.oneWay !== undefined) nextEdge.oneWay = patch.oneWay;
+    if (patch.allowedModes !== undefined) {
+      if (patch.allowedModes.length === 0) {
+        state.pushToast('至少保留 1 种允许通行方式', 'warn');
+        return;
+      }
+      nextEdge.allowedModes = [...patch.allowedModes];
+    }
+    const finalEdge = patch.flipDirection ? flipEdgeDirection(nextEdge) : nextEdge;
+    if (JSON.stringify(finalEdge) === JSON.stringify(edge)) return;
+    state.pushHistory();
+    const next = clone(state.layout);
+    const target = next.aisleGraph.edges.find((item) => item.edgeId === edgeId);
+    if (!target) return;
+    // 先清空再赋值，确保 heightLimitM 被取消时不会残留旧值
+    for (const key of Object.keys(target) as Array<keyof AisleEdge>) {
+      if (!(key in finalEdge)) delete target[key];
+    }
+    Object.assign(target, finalEdge);
+    set({ layout: next, dirty: true });
+    scheduleEvaluate(get, set);
+  },
+
+  deleteAisleEdge(edgeId) {
+    const state = get();
+    if (!state.layout || !guardWritable(state)) return;
+    if (!state.layout.aisleGraph.edges.some((item) => item.edgeId === edgeId)) return;
+    state.pushHistory();
+    set({
+      layout: removeAisleEdge(state.layout, edgeId),
+      dirty: true,
+      selection: null,
+      pendingDelete: null,
+    });
+    scheduleEvaluate(get, set);
+    state.pushToast('已删除走廊并重算评估', 'ok');
+  },
+
+  /* ---------------- 阶段 4A-2：案例级动作 ---------------- */
+
+  async refreshCasesAndSelect(caseId) {
+    set({ mutating: true });
+    try {
+      const cases = await api.listCases();
+      set({ cases });
+      await get().selectCase(caseId);
+    } catch (error) {
+      set({ loading: false });
+      get().pushToast(`刷新案例列表失败：${errorMessage(error)}`, 'bad');
+    } finally {
+      set({ mutating: false });
+    }
+  },
+
+  async deleteCurrentWorkspaceCase() {
+    const { caseId, cases } = get();
+    if (!caseId) return;
+    const target = cases.find((item) => item.caseId === caseId);
+    if (!target || target.source !== 'workspace' || target.isReadOnly) {
+      get().pushToast('仅可删除自建的工作区案例（只读基准与示例不可删除）', 'warn');
+      return;
+    }
+    set({ mutating: true, loading: true });
+    try {
+      await api.deleteCase(caseId);
+      const list = await api.listCases();
+      set({ cases: list });
+      const fallback = list.find((item) => item.source === 'benchmark') ?? list[0];
+      if (fallback) {
+        await get().selectCase(fallback.caseId);
+        get().pushToast(`已删除自建案例「${target.caseName}」，已切回「${fallback.caseName}」`, 'ok');
+      } else {
+        set({
+          caseId: null,
+          caseDetail: null,
+          scenario: null,
+          scenarioId: null,
+          layout: null,
+          evaluation: null,
+          comparison: null,
+          loading: false,
+        });
+      }
+    } catch (error) {
+      set({ loading: false });
+      get().pushToast(`删除案例失败：${errorMessage(error)}`, 'bad');
+    } finally {
+      set({ mutating: false });
+    }
   },
 }));
 

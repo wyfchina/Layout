@@ -30,6 +30,7 @@ import {
   parseMultipliers,
   peakFactorSourceLabel,
   reasonLabel,
+  slotBusinessLabel,
   warningsSummaryText,
   type WarningTextContext,
 } from '../utils/labels';
@@ -121,7 +122,7 @@ export function OptimizePage() {
     return {
       roleNameById: Object.fromEntries(roles.map((item) => [item.id, item.displayName])),
       slotLabelById: Object.fromEntries(
-        slots.map((item, index) => [item.slotId, `候选位置 ${index + 1}`]),
+        slots.map((item, index) => [item.slotId, slotBusinessLabel(index)]),
       ),
       equipmentNameById: Object.fromEntries(equipments.map((item) => [item.id, item.displayName])),
       flows: flows.map((item) => ({ flowId: item.id, displayName: item.displayName })),

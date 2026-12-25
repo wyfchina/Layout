@@ -210,6 +210,8 @@
   .dropdown-item:hover { background: var(--color-canvas); }
   .dropdown-item.active { background: var(--color-primary-soft); color: var(--color-primary); }
   .dropdown-item .sub { font-size: 11.5px; color: var(--color-text-muted); }
+  .dropdown-item.danger { color: var(--color-bad); }
+  .dropdown-item.danger:hover { background: var(--color-bad-bg); color: var(--color-bad-text); }
   .dropdown-sep { height: 1px; background: var(--color-border); margin: 4px 6px; }
   .mini-pill {
     display: inline-flex; align-items: center; gap: 3px;

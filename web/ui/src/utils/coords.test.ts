@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  backgroundMatrixAttr,
+  computeBackgroundTransform,
   distance,
   fitViewport,
+  pixelToWorld,
   rectBBox,
   rotateLocal,
   screenToWorld,
@@ -10,8 +13,10 @@ import {
   snapToGrid,
   worldPolygon,
   worldPortPoint,
+  worldToPixel,
   worldToScreen,
   zoomAt,
+  type CalibrationPoint,
   type Viewport,
 } from './coords';
 
@@ -120,5 +125,100 @@ describe('视口适配与缩放', () => {
     expect(snapToGrid(12.24)).toBe(12);
     expect(snapToGrid(12.26)).toBe(12.5);
     expect(snapToGrid(-3.74)).toBe(-3.5);
+  });
+});
+
+describe('底图垫图两点校准（computeBackgroundTransform）', () => {
+  /** 水平标尺：图像上向右 500 像素对应真实 10 米 */
+  const horizontal: [CalibrationPoint, CalibrationPoint] = [
+    { pixelX: 100, pixelY: 500, worldX: 0, worldY: 0 },
+    { pixelX: 600, pixelY: 500, worldX: 10, worldY: 0 },
+  ];
+
+  it('水平标尺校准得到比例尺、零旋转与覆盖尺寸', () => {
+    const result = computeBackgroundTransform(horizontal, 2000, 1000);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.transform.metersPerPixel).toBeCloseTo(0.02, 12);
+    expect(result.transform.rotationRad).toBeCloseTo(0, 12);
+    expect(result.transform.worldWidthM).toBeCloseTo(40, 10);
+    expect(result.transform.worldHeightM).toBeCloseTo(20, 10);
+    const p1 = pixelToWorld(result.transform, 100, 500);
+    const p2 = pixelToWorld(result.transform, 600, 500);
+    expect(p1.x).toBeCloseTo(0, 10);
+    expect(p1.y).toBeCloseTo(0, 10);
+    expect(p2.x).toBeCloseTo(10, 10);
+    expect(p2.y).toBeCloseTo(0, 10);
+  });
+
+  it('带旋转标尺校准：图像向右对应世界 +Y（逆时针 90°）', () => {
+    const rotated: [CalibrationPoint, CalibrationPoint] = [
+      { pixelX: 100, pixelY: 100, worldX: 0, worldY: 0 },
+      { pixelX: 300, pixelY: 100, worldX: 0, worldY: 8 },
+    ];
+    const result = computeBackgroundTransform(rotated, 800, 600);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.transform.metersPerPixel).toBeCloseTo(0.04, 12);
+    expect(result.transform.rotationRad).toBeCloseTo(Math.PI / 2, 12);
+    const p2 = pixelToWorld(result.transform, 300, 100);
+    expect(p2.x).toBeCloseTo(0, 10);
+    expect(p2.y).toBeCloseTo(8, 10);
+  });
+
+  it('世界 ↔ 像素往返误差 < 1e-6 m', () => {
+    const result = computeBackgroundTransform(horizontal, 2000, 1000);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const samples: Array<[number, number]> = [
+      [0, 0],
+      [123.5, 456.25],
+      [1999, 999],
+      [640, 12],
+    ];
+    for (const [px, py] of samples) {
+      const world = pixelToWorld(result.transform, px, py);
+      const back = worldToPixel(result.transform, world.x, world.y);
+      const worldAgain = pixelToWorld(result.transform, back.x, back.y);
+      expect(distance(world, worldAgain)).toBeLessThan(1e-6);
+      expect(back.x).toBeCloseTo(px, 6);
+      expect(back.y).toBeCloseTo(py, 6);
+    }
+  });
+
+  it('两点过近（< 10 像素）时拒绝校准', () => {
+    const tooClose: [CalibrationPoint, CalibrationPoint] = [
+      { pixelX: 100, pixelY: 100, worldX: 0, worldY: 0 },
+      { pixelX: 105, pixelY: 100, worldX: 1, worldY: 0 },
+    ];
+    const result = computeBackgroundTransform(tooClose, 2000, 1000);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain('10 像素');
+  });
+
+  it('真实距离过小（<= 0.01 m）时拒绝校准', () => {
+    const sameWorld: [CalibrationPoint, CalibrationPoint] = [
+      { pixelX: 100, pixelY: 100, worldX: 5, worldY: 5 },
+      { pixelX: 600, pixelY: 100, worldX: 5.005, worldY: 5 },
+    ];
+    const result = computeBackgroundTransform(sameWorld, 2000, 1000);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain('0.01 米');
+  });
+
+  it('视口矩阵把像素点映射到与 worldToScreen 一致的屏幕坐标', () => {
+    const result = computeBackgroundTransform(horizontal, 2000, 1000, VP);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const m = result.transform.matrix;
+    const world = pixelToWorld(result.transform, 600, 500);
+    const expected = worldToScreen(VP, world.x, world.y);
+    const screenX = m.a * 600 + m.c * 500 + m.e;
+    const screenY = m.b * 600 + m.d * 500 + m.f;
+    expect(screenX).toBeCloseTo(expected.x, 8);
+    expect(screenY).toBeCloseTo(expected.y, 8);
+    expect(backgroundMatrixAttr(result.transform)).toContain('matrix(');
   });
 });

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import type { IdentityRef, SolverOptView } from '../api/types';
 import { findRole, useWorkbench } from '../store/useWorkbench';
-import { capabilityLabel, objectiveWeightLabel, solverMethodLabel } from '../utils/labels';
+import { capabilityLabel, objectiveWeightLabel, slotBusinessLabel, solverMethodLabel } from '../utils/labels';
 
 const ROTATION_OPTIONS = [0, 90, 180, 270];
 const WEIGHT_KEYS = ['tvdActual', 'handlingHours', 'crossings', 'relocationPenalty'];
@@ -90,6 +90,8 @@ export function SolverSettingsForm({
 }: SolverSettingsFormProps) {
   const caseDetail = useWorkbench((s) => s.caseDetail);
   const layout = useWorkbench((s) => s.layout);
+  /** 阶段 4A-2：业务视角隐藏 slot-* 内部编号，改用中文序号标签；工程视角显示原始 slotId */
+  const viewMode = useWorkbench((s) => s.viewMode);
 
   const [draft, setDraft] = useState<SolverOptView>(() => cloneView(view));
   const [localError, setLocalError] = useState<string | null>(null);
@@ -391,7 +393,7 @@ export function SolverSettingsForm({
         <table className="data-table">
           <thead>
             <tr>
-              <th>槽位</th>
+              <th>{viewMode === 'engineering' ? '槽位编号' : '候选槽位'}</th>
               <th className="r">中心 X m</th>
               <th className="r">中心 Y m</th>
               <th className="r">最大宽 m</th>
@@ -401,10 +403,17 @@ export function SolverSettingsForm({
             </tr>
           </thead>
           <tbody>
-            {draft.candidateSlots.map((slot, index) => (
+            {draft.candidateSlots.map((slot, index) => {
+              const slotLabel =
+                viewMode === 'engineering' ? slot.slotId : slotBusinessLabel(index);
+              return (
               <tr key={slot.slotId}>
                 <td>
-                  <span className="mono">{slot.slotId}</span>
+                  {viewMode === 'engineering' ? (
+                    <span className="mono">{slot.slotId}</span>
+                  ) : (
+                    <span>{slotLabel}</span>
+                  )}
                 </td>
                 {(['x', 'y', 'maxWidthM', 'maxLengthM'] as const).map((field) => (
                   <td className="r" key={field}>
@@ -415,7 +424,7 @@ export function SolverSettingsForm({
                         type="number"
                         className="cell-input"
                         step={0.1}
-                        aria-label={`${slot.slotId} ${field}`}
+                        aria-label={`${slotLabel} ${field}`}
                         value={slot[field]}
                         onChange={(event) =>
                           update((next) => {
@@ -436,7 +445,7 @@ export function SolverSettingsForm({
                     <input
                       type="text"
                       className="cell-input wide"
-                      aria-label={`${slot.slotId} 允许能力`}
+                      aria-label={`${slotLabel} 允许能力`}
                       value={slot.allowedCapabilities.join(', ')}
                       placeholder="留空表示不限制"
                       onChange={(event) =>
@@ -466,7 +475,8 @@ export function SolverSettingsForm({
                   </td>
                 )}
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
         {isReadOnly ? null : (
