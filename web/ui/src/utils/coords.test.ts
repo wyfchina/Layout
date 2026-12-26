@@ -5,6 +5,7 @@ import {
   computeBackgroundTransform,
   distance,
   fitViewport,
+  isAxisAlignedRect,
   pixelToWorld,
   rectBBox,
   rotateLocal,
@@ -220,5 +221,75 @@ describe('底图垫图两点校准（computeBackgroundTransform）', () => {
     expect(screenX).toBeCloseTo(expected.x, 8);
     expect(screenY).toBeCloseTo(expected.y, 8);
     expect(backgroundMatrixAttr(result.transform)).toContain('matrix(');
+  });
+});
+
+describe('厂房边界形状判定（阶段 4C-2 非矩形多边形）', () => {
+  it('轴对齐矩形（含首尾重合的 5 顶点）判为矩形', () => {
+    expect(
+      isAxisAlignedRect([
+        { x: 0, y: 0 },
+        { x: 40, y: 0 },
+        { x: 40, y: 30 },
+        { x: 0, y: 30 },
+      ]),
+    ).toBe(true);
+    expect(
+      isAxisAlignedRect([
+        { x: 0, y: 0 },
+        { x: 40, y: 0 },
+        { x: 40, y: 30 },
+        { x: 0, y: 30 },
+        { x: 0, y: 0 },
+      ]),
+    ).toBe(true);
+  });
+
+  it('L 型 / 切角 / 旋转矩形一律判为非矩形', () => {
+    const lShape = [
+      { x: 0, y: 0 },
+      { x: 40, y: 0 },
+      { x: 40, y: 12 },
+      { x: 18, y: 12 },
+      { x: 18, y: 30 },
+      { x: 0, y: 30 },
+    ];
+    expect(isAxisAlignedRect(lShape)).toBe(false);
+
+    const chamfer = [
+      { x: 0, y: 0 },
+      { x: 40, y: 0 },
+      { x: 40, y: 24 },
+      { x: 34, y: 30 },
+      { x: 0, y: 30 },
+    ];
+    expect(isAxisAlignedRect(chamfer)).toBe(false);
+
+    const rotated = [
+      { x: 0, y: 10 },
+      { x: 10, y: 0 },
+      { x: 20, y: 10 },
+      { x: 10, y: 20 },
+    ];
+    expect(isAxisAlignedRect(rotated)).toBe(false);
+  });
+
+  it('顶点数不足或退化（面积为 0）时不判为矩形', () => {
+    expect(isAxisAlignedRect([])).toBe(false);
+    expect(
+      isAxisAlignedRect([
+        { x: 0, y: 0 },
+        { x: 10, y: 0 },
+        { x: 20, y: 0 },
+      ]),
+    ).toBe(false);
+    expect(
+      isAxisAlignedRect([
+        { x: 0, y: 0 },
+        { x: 10, y: 0 },
+        { x: 10, y: 0 },
+        { x: 0, y: 0 },
+      ]),
+    ).toBe(false);
   });
 });

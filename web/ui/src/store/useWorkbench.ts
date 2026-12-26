@@ -146,6 +146,8 @@ export interface WorkbenchState {
   helpOpen: boolean;
   /** 底图上传 / 两点校准弹窗（阶段 4A-2） */
   floorplanOpen: boolean;
+  /** DXF 四步导入向导弹窗（阶段 4C-2；只读基准亦可打开，产出只落工作区未批准草稿） */
+  dxfImportOpen: boolean;
   /** 案例级弹窗：新建 / 导入 / 删除确认（阶段 4A-2） */
   caseDialog: CaseDialog;
 
@@ -217,6 +219,7 @@ export interface WorkbenchState {
 
   /* ---------------- 阶段 4A-2：底图垫图 / 走廊骨架编辑 / 案例级动作 ---------------- */
   setFloorplanOpen: (open: boolean) => void;
+  setDxfImportOpen: (open: boolean) => void;
   setCaseDialog: (dialog: CaseDialog) => void;
   /** 应用底图垫图层（含两点校准结果），压入撤回栈并重算 */
   setBackgroundLayer: (layer: BackgroundLayer) => void;
@@ -443,6 +446,7 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
   pendingDelete: null,
   helpOpen: false,
   floorplanOpen: false,
+  dxfImportOpen: false,
   caseDialog: null,
 
   async bootstrap() {
@@ -1036,6 +1040,10 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
   /* ---------------- 阶段 4A-2：底图垫图 ---------------- */
 
   setFloorplanOpen: (floorplanOpen) => set({ floorplanOpen }),
+
+  /* ---------------- 阶段 4C-2：DXF 四步导入向导 ---------------- */
+
+  setDxfImportOpen: (dxfImportOpen) => set({ dxfImportOpen }),
 
   setCaseDialog: (caseDialog) => set({ caseDialog }),
 

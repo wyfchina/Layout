@@ -21,6 +21,7 @@ export function LayerPopover() {
   const isReadOnly = useWorkbench((s) => s.scenario?.isReadOnly ?? true);
   const setBackgroundOpacity = useWorkbench((s) => s.setBackgroundOpacity);
   const setFloorplanOpen = useWorkbench((s) => s.setFloorplanOpen);
+  const setDxfImportOpen = useWorkbench((s) => s.setDxfImportOpen);
 
   // 透明度滑块：拖动过程只改本地显示，松手 / 键盘 / 失焦才落一次撤回栈，避免历史被滑块灌满
   const [opacityPct, setOpacityPct] = useState(() => Math.round((background?.opacity ?? 0.35) * 100));
@@ -83,6 +84,22 @@ export function LayerPopover() {
         {isReadOnly ? (
           <span style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>
             只读基准不可上传
+          </span>
+        ) : null}
+      </div>
+      <div className="layer-sub">
+        <button
+          type="button"
+          className="chip"
+          style={{ height: 22, fontSize: 11 }}
+          title="导入车间 CAD（DXF）矢量图：四步向导，产出仅落工作区未批准草稿"
+          onClick={() => setDxfImportOpen(true)}
+        >
+          导入 CAD（DXF）
+        </button>
+        {isReadOnly ? (
+          <span style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>
+            只读基准亦可导入，产出为未批准草稿
           </span>
         ) : null}
       </div>

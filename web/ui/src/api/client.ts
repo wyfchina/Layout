@@ -17,6 +17,8 @@ import type {
   CreateCaseResponse,
   DeleteCaseResponse,
   DraftPreviewPayload,
+  DxfImportResponse,
+  DxfMappingListResponse,
   ErrorEnvelope,
   EvaluationPayload,
   FloorplanUploadResponse,
@@ -447,6 +449,23 @@ export const api = {
       `/api/cases/${encodeURIComponent(caseId)}/scenarios/${encodeURIComponent(scenarioId)}/import/hexaly-excel`,
       form,
     ),
+
+  /**
+   * 38. POST .../import/dxf —— DXF 矢量直读导入（multipart/form-data）。
+   * 表单字段：file、dryRun、mapping?（JSON 字符串）、newScenarioId?、scenarioName?。
+   * 未传 mapping → 200 mode="layers"（图层清单，零写盘）；
+   * 传 mapping 且 dryRun=true → 200 mode="preview"（预检，零写盘）；
+   * dryRun=false 且 errorCount=0 → 201 落盘未批准候选草稿。
+   */
+  importDxfScenario: (caseId: string, scenarioId: string, form: FormData) =>
+    requestForm<DxfImportResponse>(
+      `/api/cases/${encodeURIComponent(caseId)}/scenarios/${encodeURIComponent(scenarioId)}/import/dxf`,
+      form,
+    ),
+
+  /** 40. GET /api/cases/{case_id}/import/dxf/mappings —— 列示工作区已保存的映射配置（目录不存在返回空列表） */
+  listDxfMappings: (caseId: string) =>
+    request<DxfMappingListResponse>(`/api/cases/${encodeURIComponent(caseId)}/import/dxf/mappings`),
 };
 
 export type { EvaluationPayload };

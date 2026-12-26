@@ -1,0 +1,493 @@
+{
+  "steps": [
+    {
+      "name": "open-dialog",
+      "readOnlyNotice": true,
+      "engineNotice": false,
+      "steps": [
+        "1. 选文件 · 读图层",
+        "2. 刚体对齐 · 图层语义",
+        "3. 零写盘预检复核",
+        "4. 采纳为草稿"
+      ]
+    },
+    {
+      "name": "crlf-fixture",
+      "note": "模型空间实体 0 个 · 图纸空间实体 0 个 · $INSUNITS 探测值：Meters",
+      "rowCount": 0,
+      "hintShown": true,
+      "hintText": "未读到任何图层与模型空间实体\n无法继续映射\n可能原因\n图纸为二进制 DXF、换行格式不被解析器支持（CRLF），或全部实体位于图纸空间。\n处理建议\n请在 AutoCAD / 浩辰 / 中望中另存为 DXF 2010 或 DXF 2018（ASCII 文本格式）后重试。"
+    },
+    {
+      "name": "layers",
+      "layerRows": [
+        [
+          "AISLE",
+          "2",
+          "LINE ×2",
+          "0",
+          "0 / 0",
+          "—"
+        ],
+        [
+          "COLUMN",
+          "2",
+          "CIRCLE ×2",
+          "0",
+          "2 / 0",
+          "—"
+        ],
+        [
+          "FLOOR",
+          "1",
+          "LWPOLYLINE ×1",
+          "1",
+          "0 / 0",
+          "—"
+        ],
+        [
+          "LABEL",
+          "1",
+          "TEXT ×1",
+          "0",
+          "0 / 0",
+          "—"
+        ],
+        [
+          "MISC",
+          "2",
+          "LINE ×2",
+          "0",
+          "0 / 0",
+          "—"
+        ],
+        [
+          "STATION",
+          "2",
+          "INSERT ×2",
+          "0",
+          "0 / 0",
+          "WORKSTATION"
+        ],
+        [
+          "WALL_LINE",
+          "1",
+          "LINE ×1",
+          "0",
+          "0 / 0",
+          "—"
+        ]
+      ],
+      "insunitsNote": "模型空间实体 11 个 · 图纸空间实体 0 个 · $INSUNITS 探测值：Millimeters",
+      "savedMappingSelect": {
+        "disabled": true,
+        "firstOption": "工作区暂无已保存映射",
+        "optionCount": 1
+      }
+    },
+    {
+      "name": "mapping",
+      "presetRoles": [
+        {
+          "layer": "AISLE",
+          "role": "aisle"
+        },
+        {
+          "layer": "COLUMN",
+          "role": "obstacle"
+        },
+        {
+          "layer": "FLOOR",
+          "role": "floor_boundary"
+        },
+        {
+          "layer": "LABEL",
+          "role": "label_hint"
+        },
+        {
+          "layer": "MISC",
+          "role": "ignore"
+        },
+        {
+          "layer": "STATION",
+          "role": "station_hint"
+        },
+        {
+          "layer": "WALL_LINE",
+          "role": "obstacle"
+        }
+      ],
+      "unitValue": "mm",
+      "mappingSnapshot": {
+        "unit": "mm",
+        "originLabel": "厂房西南角柱心",
+        "dxfX": "0",
+        "dxfY": "0",
+        "worldX": "0",
+        "worldY": "0",
+        "rotation": "0",
+        "scaleCheck": {
+          "enabled": true,
+          "x2": "40000",
+          "y2": "0",
+          "dist": "40"
+        },
+        "renderFloorplanPng": true,
+        "rows": [
+          {
+            "layer": "AISLE",
+            "role": "aisle",
+            "fields": [
+              {
+                "kind": "input",
+                "label": "图层 AISLE 净宽",
+                "value": "2"
+              },
+              {
+                "kind": "input",
+                "label": null,
+                "value": true
+              },
+              {
+                "kind": "input",
+                "label": null,
+                "value": false
+              },
+              {
+                "kind": "input",
+                "label": null,
+                "value": false
+              },
+              {
+                "kind": "input",
+                "label": null,
+                "value": true
+              },
+              {
+                "kind": "input",
+                "label": null,
+                "value": false
+              },
+              {
+                "kind": "input",
+                "label": null,
+                "value": false
+              },
+              {
+                "kind": "input",
+                "label": null,
+                "value": false
+              },
+              {
+                "kind": "input",
+                "label": null,
+                "value": false
+              },
+              {
+                "kind": "input",
+                "label": "图层 AISLE 成本系数",
+                "value": "1"
+              },
+              {
+                "kind": "select",
+                "label": "图层 AISLE 节点类型",
+                "value": ""
+              },
+              {
+                "kind": "input",
+                "label": "图层 AISLE 限高",
+                "value": ""
+              }
+            ]
+          },
+          {
+            "layer": "COLUMN",
+            "role": "obstacle",
+            "fields": [
+              {
+                "kind": "select",
+                "label": "图层 COLUMN 障碍类型",
+                "value": "column"
+              },
+              {
+                "kind": "input",
+                "label": null,
+                "value": true
+              },
+              {
+                "kind": "input",
+                "label": "图层 COLUMN 单线墙厚",
+                "value": ""
+              }
+            ]
+          },
+          {
+            "layer": "FLOOR",
+            "role": "floor_boundary",
+            "fields": []
+          },
+          {
+            "layer": "LABEL",
+            "role": "label_hint",
+            "fields": []
+          },
+          {
+            "layer": "MISC",
+            "role": "ignore",
+            "fields": []
+          },
+          {
+            "layer": "STATION",
+            "role": "station_hint",
+            "fields": []
+          },
+          {
+            "layer": "WALL_LINE",
+            "role": "obstacle",
+            "fields": [
+              {
+                "kind": "select",
+                "label": "图层 WALL_LINE 障碍类型",
+                "value": "wall"
+              },
+              {
+                "kind": "input",
+                "label": null,
+                "value": true
+              },
+              {
+                "kind": "input",
+                "label": "图层 WALL_LINE 单线墙厚",
+                "value": "0.2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "preview",
+      "pill": "预检通过",
+      "geometryRows": [
+        {
+          "k": "厂房轮廓",
+          "v": "6 顶点"
+        },
+        {
+          "k": "障碍 / 圆柱近似 / 单线墙外扩",
+          "v": "3 / 2 / 1"
+        },
+        {
+          "k": "走廊节点 / 边 / 打断路口",
+          "v": "5 / 4 / 1"
+        },
+        {
+          "k": "圆弧近似数",
+          "v": "0"
+        },
+        {
+          "k": "工位候选提示",
+          "v": "2"
+        },
+        {
+          "k": "已忽略图层 / 实体",
+          "v": "1 / 2"
+        },
+        {
+          "k": "精确标尺底图",
+          "v": "2400 × 1824 px（57.69 px/m）"
+        },
+        {
+          "k": "单位换算",
+          "v": "1 DXF 单位 = 0.001 m（unit=mm）"
+        }
+      ],
+      "evaluationRows": [
+        {
+          "k": "主力工艺总距（实际）",
+          "v": "3,855.98 m"
+        },
+        {
+          "k": "硬约束违约 / 不可达流线",
+          "v": "5 / 5"
+        },
+        {
+          "k": "年化运行成本",
+          "v": "56,682 元"
+        }
+      ],
+      "issueTitle": "问题清单（6）",
+      "issueCards": [
+        {
+          "title": "圆已按多边形近似",
+          "severity": "提示（可继续）",
+          "body": "图层「COLUMN」的圆（半径 0.300 m）已离散为正 12 边形。",
+          "hasEngineeringFold": false
+        },
+        {
+          "title": "圆已按多边形近似",
+          "severity": "提示（可继续）",
+          "body": "图层「COLUMN」的圆（半径 0.400 m）已离散为正 12 边形。",
+          "hasEngineeringFold": false
+        },
+        {
+          "title": "单线墙已按墙厚外扩为面",
+          "severity": "提示（可继续）",
+          "body": "图层「（未标注图层）」的单线墙已按 墙厚 0.2 m 双侧偏置生成 1 段闭合墙体。",
+          "hasEngineeringFold": false
+        },
+        {
+          "title": "既有工位越出新厂房边界",
+          "severity": "提示（可继续）",
+          "body": "既有工位「（内部标识已隐藏）」越出本次导入的厂房边界，请在画布人工微调。",
+          "hasEngineeringFold": false
+        },
+        {
+          "title": "既有工位与新障碍重叠",
+          "severity": "提示（可继续）",
+          "body": "既有工位「（内部标识已隐藏）」与本次导入的障碍重叠，请在画布人工微调。",
+          "hasEngineeringFold": false
+        },
+        {
+          "title": "既有工位越出新厂房边界",
+          "severity": "提示（可继续）",
+          "body": "既有工位「（内部标识已隐藏）」越出本次导入的厂房边界，请在画布人工微调。",
+          "hasEngineeringFold": false
+        }
+      ],
+      "ignoredNote": [
+        "已忽略图层：MISC（2）",
+        "全部指标由平台确定性引擎重新核验，不采用 CAD 自带任何数值。"
+      ],
+      "splitIntersectionText": "5 / 4 / 1",
+      "businessViewLeakScan": {
+        "enumCodesRaw": [],
+        "enumCodesAfterLayerFilter": [],
+        "techIdHits": [],
+        "handleHits": [],
+        "autoSlugHits": [],
+        "internalIdHits": [],
+        "techFieldHits": [],
+        "emptyLayerHits": []
+      },
+      "businessViewZeroLeak": true
+    },
+    {
+      "name": "adopt",
+      "adoptIds": {
+        "newId": "s01_baseline-dxf",
+        "name": "现状基线方案（跨墙绕行 + 净距违约）（DXF 矢量直读）"
+      },
+      "afterAdopt": {
+        "dialogClosed": true,
+        "floorHasPath": true,
+        "floorHasRect": false,
+        "floorPathD": "M130.00,727.00 L934.00,727.00 L934.00,485.80 L491.80,485.80 L491.80,124.00 L130.00,124.00 Z",
+        "floorPathVertexCount": 6,
+        "clipPathId": "floor-clip",
+        "clipPathHasPath": true,
+        "gridLinesClipped": true,
+        "backgroundImageHref": "/api/cases/bm_mfg_wh_01/assets/dxf/dxf_floorplan_70d2296f.png",
+        "floorTitle": "厂房边界 外包 40m × 30m · 非矩形轮廓（6 顶点，实际面积 804.0 m²）（右手系 SI：原点左下角，+Y 向北）",
+        "toastText": [
+          "已采纳 DXF 导入为未批准草稿「现状基线方案（跨墙绕行 + 净距违约）（DXF 矢量直读）」",
+          "已采纳 DXF 导入为未批准草稿「现状基线方案（跨墙绕行 + 净距违约）（DXF 矢量直读）」"
+        ],
+        "kpiMentionsBaseline": false,
+        "navCanvas": true
+      },
+      "compareInfo": {
+        "status": 200,
+        "baselineScenarioId": "s01_baseline",
+        "scenarioIds": [
+          "s01_baseline",
+          "s02_improved",
+          "s03_fault_injection",
+          "s01_baseline-dxf"
+        ]
+      }
+    },
+    {
+      "name": "reopen-saved-mapping",
+      "savedSelect2": {
+        "disabled": false,
+        "options": [
+          "请选择已保存映射配置",
+          "dxf_mapping_3d40747c.json（7 图层 · 2026-12-26T12:29:07+08:00）"
+        ]
+      },
+      "savedValue": "dxf_mapping_3d40747c.json",
+      "appliedWarnings": null,
+      "reapplied": {
+        "unit": "mm",
+        "originLabel": "厂房西南角柱心",
+        "roles": [
+          {
+            "layer": "AISLE",
+            "role": "aisle"
+          },
+          {
+            "layer": "COLUMN",
+            "role": "obstacle"
+          },
+          {
+            "layer": "FLOOR",
+            "role": "floor_boundary"
+          },
+          {
+            "layer": "LABEL",
+            "role": "label_hint"
+          },
+          {
+            "layer": "MISC",
+            "role": "ignore"
+          },
+          {
+            "layer": "STATION",
+            "role": "station_hint"
+          },
+          {
+            "layer": "WALL_LINE",
+            "role": "obstacle"
+          }
+        ],
+        "wallThickness": "0.2",
+        "aisleModes": [
+          "人工推车",
+          "AGV"
+        ],
+        "renderFloorplanPng": true
+      },
+      "engineeringPreview": {
+        "foldCount": 6,
+        "rawTexts": [
+          "工程视角：原始问题码与实体标识\nCIRCLE_APPROXIMATED · layer=COLUMN · handle=37｜图层「COLUMN」的圆（半径 0.300 m）已离散为正 12 边形。",
+          "工程视角：原始问题码与实体标识",
+          "工程视角：原始问题码与实体标识",
+          "工程视角：原始问题码与实体标识",
+          "工程视角：原始问题码与实体标识",
+          "工程视角：原始问题码与实体标识"
+        ]
+      }
+    }
+  ],
+  "consoleErrors": 0,
+  "exceptions": 0,
+  "badResponses": [],
+  "viewport": {
+    "w": 1440,
+    "h": 900
+  },
+  "checks": {
+    "consoleClean": true,
+    "networkClean": true,
+    "businessViewZeroLeak": true,
+    "splitIntersectionAtLeastOne": true,
+    "nonRectFloorRendered": true,
+    "exactFloorplanBackground": true,
+    "baselineNotMislabeled": true,
+    "savedMappingReadBack": true,
+    "engineeringRawAvailable": true
+  },
+  "ok": true
+}

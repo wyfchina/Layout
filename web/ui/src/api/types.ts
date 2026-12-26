@@ -1164,6 +1164,8 @@ export interface SolverCapabilities {
   gurobi: SolverCapability;
   localSearch: SolverCapability;
   hexalyExcelExport: SolverCapability;
+  /** 阶段 4C-1 扩展：DXF 矢量直读引擎（ezdxf）可用性；缺包时 available=false 并给出中文安装指引 */
+  dxfImport?: { available: boolean; version: string | null; reason: string | null };
 }
 
 /** #36 POST .../export/hexaly-excel 请求体（后端 extra="forbid"） */
@@ -1222,5 +1224,241 @@ export interface HexalyImportResponse {
   parentScenarioId?: string;
   workspacePath?: string;
   persistedEvaluation?: { receipt: Receipt; inputHashes: InputHashes };
+}
+
+/* ===================== 阶段 4C-2：DXF 矢量直读导入（#38 / #40） ===================== */
+
+/** 图纸单位（与后端 UNIT_SCALE 一致；系统绝不默认，$INSUNITS 未指定时必须人工选择） */
+export type DxfUnit = 'mm' | 'cm' | 'm' | 'inch';
+
+/** 图层语义角色（与后端 LAYER_ROLES 一致） */
+export type DxfLayerRole =
+  | 'floor_boundary'
+  | 'obstacle'
+  | 'aisle'
+  | 'station_hint'
+  | 'label_hint'
+  | 'ignore';
+
+export type DxfObstacleType = 'wall' | 'column' | 'no_go_zone' | 'safety_barrier' | 'cleanroom_wall';
+
+export type DxfTransportMode =
+  | 'manual_cart'
+  | 'pallet_jack'
+  | 'forklift'
+  | 'agv'
+  | 'conveyor'
+  | 'crane'
+  | 'pedestrian';
+
+export type DxfNodeType = 'intersection' | 'door' | 'dock_access' | 'elevator' | 'waypoint';
+
+export type DxfArcPolicy = 'approximate' | 'reject';
+
+export type DxfMergePolicy = 'replace_mapped';
+
+/** 单个图层映射条目（前端表单 → 提交 JSON） */
+export interface DxfLayerMappingEntry {
+  layer: string;
+  role: DxfLayerRole;
+  obstacleType?: DxfObstacleType;
+  blocksRouting?: boolean;
+  wallThicknessM?: number;
+  widthM?: number;
+  allowedModes?: DxfTransportMode[];
+  oneWay?: boolean;
+  costMultiplier?: number;
+  nodeType?: DxfNodeType;
+  heightLimitM?: number;
+}
+
+/** 刚体对齐基准点：DXF 图纸坐标 → 平台世界坐标（米） */
+export interface DxfOrigin {
+  label: string;
+  dxfX: number;
+  dxfY: number;
+  worldX: number;
+  worldY: number;
+  rotationDeg: number;
+}
+
+/** 可选比例尺核验点（偏差 > 1% 报 SCALE_CHECK_MISMATCH error，系统绝不据此拉伸 CAD 坐标） */
+export interface DxfScaleCheck {
+  dxfX2: number;
+  dxfY2: number;
+  expectedDistanceM: number;
+}
+
+/** 提交给 #38 的映射表 */
+export interface DxfMapping {
+  unit: DxfUnit;
+  origin: DxfOrigin;
+  scaleCheck?: DxfScaleCheck;
+  layers: DxfLayerMappingEntry[];
+  arcPolicy?: DxfArcPolicy;
+  mergePolicy?: DxfMergePolicy;
+  renderFloorplanPng?: boolean;
+}
+
+/** 统一问题条目（code / severity / layer / handle / column / message） */
+export interface DxfIssue {
+  code: string;
+  severity: string;
+  layer: string;
+  handle: string;
+  column: string;
+  message: string;
+}
+
+export interface DxfLayerStat {
+  layer: string;
+  entityCount: number;
+  byType: Record<string, number>;
+  closedCount: number;
+  circleCount: number;
+  arcCount: number;
+  blockNames: string[];
+  /** DXF 原始单位下的包围盒 [minX, minY, maxX, maxY]；无实体时为 null */
+  bbox: [number, number, number, number] | null;
+  paperspaceEntityCount: number;
+}
+
+export interface DxfBlockHint {
+  blockName: string;
+  layer: string;
+  dxfX: number;
+  dxfY: number;
+  rotationDeg: number;
+}
+
+export interface DxfStationHint {
+  blockName: string;
+  layer: string;
+  worldX: number;
+  worldY: number;
+  rotationDeg: number;
+  label?: string | null;
+}
+
+export interface DxfIgnoredDetail {
+  layer: string;
+  reason: string;
+  entityCount: number;
+  paperspaceEntityCount?: number;
+  dxfType?: string;
+}
+
+export interface DxfGeometryPreview {
+  floorBoundary: Point[] | null;
+  obstacleCount: number;
+  circleApproximatedCount: number;
+  wallOffsetCount: number;
+  arcApproximatedCount: number;
+  nodeCount: number;
+  edgeCount: number;
+  splitIntersectionCount: number;
+  bboxM: [number, number, number, number] | null;
+  floorplan: { widthPx: number; heightPx: number; pixelsPerMeter: number } | null;
+}
+
+export interface DxfEvaluationPreview {
+  receipt: Receipt;
+  inputHashes: InputHashes;
+  warnings: string[];
+}
+
+/** #38 未传 mapping：mode="layers" 图层清单（严格零写盘） */
+export interface DxfLayersResponse {
+  caseId: string;
+  scenarioId: string;
+  dryRun: boolean;
+  insunits: number | null;
+  insunitsName: string;
+  modelspaceEntityCount: number;
+  paperspaceEntityCount: number;
+  sourceDxfSha256: string;
+  mode: 'layers';
+  valid: true;
+  layerStats: DxfLayerStat[];
+  blockHints: DxfBlockHint[];
+  warnings: DxfIssue[];
+}
+
+/**
+ * #38 传入 mapping：mode="preview" 预检（dryRun=true，HTTP 200，零写盘）
+ * / 落盘（dryRun=false，HTTP 201，追加草稿元数据）。
+ * 映射表未过校验时 valid=false、geometryPreview / evaluationPreview 为 null、summary.note 说明原因。
+ */
+export interface DxfPreviewResponse {
+  caseId: string;
+  scenarioId: string;
+  dryRun: boolean;
+  insunits: number | null;
+  insunitsName: string;
+  modelspaceEntityCount: number;
+  paperspaceEntityCount: number;
+  sourceDxfSha256: string;
+  mode: 'preview';
+  valid: boolean;
+  errorCount: number;
+  warningCount: number;
+  unit?: DxfUnit;
+  scaleFactor?: number;
+  origin?: DxfOrigin;
+  arcPolicy?: DxfArcPolicy;
+  mergePolicy?: DxfMergePolicy;
+  renderFloorplanPng?: boolean;
+  layerStats: DxfLayerStat[];
+  issues: DxfIssue[];
+  warnings: DxfIssue[];
+  ignored: {
+    layers: DxfIgnoredDetail[];
+    entityCount: number;
+    paperspaceEntityCount: number;
+    details?: DxfIgnoredDetail[];
+  };
+  geometryPreview: DxfGeometryPreview | null;
+  evaluationPreview: DxfEvaluationPreview | null;
+  backgroundLayer?: BackgroundLayer | null;
+  stationHints: DxfStationHint[];
+  summary: {
+    unitScaleText?: string;
+    mappedLayerCount?: number;
+    ignoredLayerCount?: number;
+    ignoredEntityCount?: number;
+    splitIntersectionCount?: number;
+    assetNames?: Record<string, string>;
+    note?: string;
+  };
+  /* ---- 以下仅落盘模式（dryRun=false，HTTP 201）返回 ---- */
+  newScenarioId?: string;
+  scenarioName?: string;
+  authorityStatus?: string;
+  temporalGroup?: string;
+  dataOrigin?: string;
+  parentScenarioId?: string;
+  importSource?: string;
+  assetRefs?: Record<string, string>;
+  persistedEvaluation?: { receipt: Receipt; inputHashes: InputHashes };
+}
+
+export type DxfImportResponse = DxfLayersResponse | DxfPreviewResponse;
+
+/** #40 单条已保存映射配置（mapping 可直接回传给 #38） */
+export interface DxfSavedMapping {
+  filename: string;
+  url: string;
+  sourceDxfSha256: string | null;
+  createdAt: string | null;
+  layerCount: number | null;
+  sha256: string;
+  sizeBytes: number;
+  mapping: DxfMapping | null;
+}
+
+/** #40 GET /api/cases/{case_id}/import/dxf/mappings */
+export interface DxfMappingListResponse {
+  caseId: string;
+  mappings: DxfSavedMapping[];
 }
 

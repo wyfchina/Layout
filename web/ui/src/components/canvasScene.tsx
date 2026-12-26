@@ -30,8 +30,10 @@ import {
 } from '../store/useWorkbench';
 import {
   distance,
+  isAxisAlignedRect,
   polygonCentroid,
   rectBBox,
+  signedArea,
   worldPolygon,
   worldPortPoint,
   worldToScreen,
@@ -219,7 +221,7 @@ export function CanvasDefs({ idPrefix = '' }: { idPrefix?: string }) {
 /* ------------------------------- 图层 ------------------------------- */
 
 export function FloorLayer() {
-  const { layout, vp, layers } = useScene();
+  const { layout, vp, layers, idPrefix } = useScene();
   // 底图垫图位于本图层之下：厂房面若保持不透明填充会盖住垫图，因此底图可见时改为半透明白底。
   const backgroundVisible = layers.background && Boolean(layout?.backgroundLayer?.sourceUri);
   if (!layout) return null;
@@ -232,28 +234,48 @@ export function FloorLayer() {
   for (let y = Math.ceil(bb.minY); y <= Math.floor(bb.maxY); y += 1) ys.push(y);
   const topMid = worldToScreen(vp, (bb.minX + bb.maxX) / 2, bb.maxY);
 
+  // 非矩形厂房（L 型 / 切角等）：按 floorBoundary 真实顶点绘制闭合 <path>，
+  // 网格用同一轮廓的 <clipPath> 裁剪，做到「所见即所算」；矩形厂房保持既有 <rect rx=3> 外观。
+  const isRect = isAxisAlignedRect(layout.floorBoundary);
+  const floorPath = `${pathD(layout.floorBoundary.map((pt) => worldToScreen(vp, pt.x, pt.y)))} Z`;
+  const areaM2 = Math.abs(signedArea(layout.floorBoundary));
+  const floorStyle = {
+    fill: 'var(--canvas-floor-fill)',
+    fillOpacity: backgroundVisible ? 0.18 : 1,
+    stroke: 'var(--canvas-floor-stroke)',
+    strokeWidth: 1.6,
+  };
+  const title = isRect
+    ? `厂房边界 ${bb.maxX - bb.minX}m × ${bb.maxY - bb.minY}m（右手系 SI：原点左下角，+Y 向北）`
+    : `厂房边界 外包 ${bb.maxX - bb.minX}m × ${bb.maxY - bb.minY}m · 非矩形轮廓（${layout.floorBoundary.length} 顶点，实际面积 ${fmt(areaM2, 1)} m²）（右手系 SI：原点左下角，+Y 向北）`;
+
   return (
     <g>
-      <rect
-        x={topLeft.x}
-        y={topLeft.y}
-        width={bottomRight.x - topLeft.x}
-        height={bottomRight.y - topLeft.y}
-        rx={3}
-        style={{
-          fill: 'var(--canvas-floor-fill)',
-          fillOpacity: backgroundVisible ? 0.18 : 1,
-          stroke: 'var(--canvas-floor-stroke)',
-          strokeWidth: 1.6,
-        }}
-      />
-      {xs.map((x) => {
-        const major = x % 5 === 0;
-        const a = worldToScreen(vp, x, bb.minY);
-        const b = worldToScreen(vp, x, bb.maxY);
-        return (
-          <g key={`grid-x-${x}`}>
+      <defs>
+        <clipPath id={`${idPrefix}floor-clip`}>
+          <path d={floorPath} />
+        </clipPath>
+      </defs>
+      {isRect ? (
+        <rect
+          x={topLeft.x}
+          y={topLeft.y}
+          width={bottomRight.x - topLeft.x}
+          height={bottomRight.y - topLeft.y}
+          rx={3}
+          style={floorStyle}
+        />
+      ) : (
+        <path d={floorPath} style={{ ...floorStyle, strokeLinejoin: 'round' }} />
+      )}
+      <g clipPath={`url(#${idPrefix}floor-clip)`}>
+        {xs.map((x) => {
+          const major = x % 5 === 0;
+          const a = worldToScreen(vp, x, bb.minY);
+          const b = worldToScreen(vp, x, bb.maxY);
+          return (
             <line
+              key={`grid-x-${x}`}
               x1={a.x}
               y1={a.y}
               x2={b.x}
@@ -263,50 +285,59 @@ export function FloorLayer() {
                 strokeWidth: major ? 1 : 0.7,
               }}
             />
-            {major ? (
-              <text
-                x={a.x}
-                y={a.y + 14}
-                textAnchor="middle"
-                fontSize={10.5}
-                className="num"
-                style={{ fill: 'var(--canvas-axis-text)' }}
-              >
-                {x}m
-              </text>
-            ) : null}
-          </g>
+          );
+        })}
+        {ys.map((y) => {
+          const major = y % 5 === 0;
+          const a = worldToScreen(vp, bb.minX, y);
+          const b = worldToScreen(vp, bb.maxX, y);
+          return (
+            <line
+              key={`grid-y-${y}`}
+              x1={a.x}
+              y1={a.y}
+              x2={b.x}
+              y2={b.y}
+              style={{
+                stroke: major ? 'var(--canvas-grid-major)' : 'var(--canvas-grid-minor)',
+                strokeWidth: major ? 1 : 0.7,
+              }}
+            />
+          );
+        })}
+      </g>
+      {xs.map((x) => {
+        if (x % 5 !== 0) return null;
+        const a = worldToScreen(vp, x, bb.minY);
+        return (
+          <text
+            key={`axis-x-${x}`}
+            x={a.x}
+            y={a.y + 14}
+            textAnchor="middle"
+            fontSize={10.5}
+            className="num"
+            style={{ fill: 'var(--canvas-axis-text)' }}
+          >
+            {x}m
+          </text>
         );
       })}
       {ys.map((y) => {
-        const major = y % 5 === 0;
+        if (y % 5 !== 0) return null;
         const a = worldToScreen(vp, bb.minX, y);
-        const b = worldToScreen(vp, bb.maxX, y);
         return (
-          <g key={`grid-y-${y}`}>
-            <line
-              x1={a.x}
-              y1={a.y}
-              x2={b.x}
-              y2={b.y}
-              style={{
-                stroke: major ? 'var(--canvas-grid-major)' : 'var(--canvas-grid-minor)',
-                strokeWidth: major ? 1 : 0.7,
-              }}
-            />
-            {major ? (
-              <text
-                x={a.x - 8}
-                y={a.y + 3.5}
-                textAnchor="end"
-                fontSize={10.5}
-                className="num"
-                style={{ fill: 'var(--canvas-axis-text)' }}
-              >
-                {y}m
-              </text>
-            ) : null}
-          </g>
+          <text
+            key={`axis-y-${y}`}
+            x={a.x - 8}
+            y={a.y + 3.5}
+            textAnchor="end"
+            fontSize={10.5}
+            className="num"
+            style={{ fill: 'var(--canvas-axis-text)' }}
+          >
+            {y}m
+          </text>
         );
       })}
       <text
@@ -317,7 +348,7 @@ export function FloorLayer() {
         fontWeight={500}
         style={{ fill: 'var(--canvas-axis-text)' }}
       >
-        厂房边界 {bb.maxX - bb.minX}m × {bb.maxY - bb.minY}m（右手系 SI：原点左下角，+Y 向北）
+        {title}
       </text>
     </g>
   );

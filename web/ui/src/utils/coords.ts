@@ -235,6 +235,21 @@ export function signedArea(points: Point[]): number {
   return area / 2;
 }
 
+/**
+ * 厂房边界是否为轴对齐矩形（4 顶点，或首尾重合的 5 顶点）。
+ * 用于画布标题行文案与渲染分支：矩形保持既有 <rect> 外观，非矩形按真实顶点绘制闭合 <path>。
+ */
+export function isAxisAlignedRect(points: Point[]): boolean {
+  if (!Array.isArray(points) || points.length < 4) return false;
+  const closed =
+    points.length === 5 && distance(points[0], points[4]) <= 1e-9 ? points.slice(0, 4) : points;
+  if (closed.length !== 4) return false;
+  const bb = rectBBox(closed);
+  const bboxArea = (bb.maxX - bb.minX) * (bb.maxY - bb.minY);
+  if (!(bboxArea > 0)) return false;
+  return Math.abs(Math.abs(signedArea(closed)) - bboxArea) <= bboxArea * 1e-9;
+}
+
 /** 0.5m 网格吸附（按住 Alt 时由调用方跳过） */
 export function snapToGrid(value: number, step = 0.5): number {
   return Math.round(value / step) * step;
