@@ -1177,6 +1177,96 @@ export interface SolverCapabilities {
   hexalyExcelExport: SolverCapability;
   /** 阶段 4C-1 扩展：DXF 矢量直读引擎（ezdxf）可用性；缺包时 available=false 并给出中文安装指引 */
   dxfImport?: { available: boolean; version: string | null; reason: string | null };
+  /** 阶段 5A-1 扩展：分层 DXF 工程导出引擎（ezdxf）可用性；缺包时 #42 返回 503 并给出中文安装指引 */
+  dxfExport?: { available: boolean; version: string | null; reason: string | null };
+}
+
+// ---------------------------------------------------------------------------
+// 阶段 5A-2：#42 分层 DXF 工程导出 与 #43 From-To 矩阵两阶段更新
+// ---------------------------------------------------------------------------
+
+/** #42 导出图种：当前平面定位图 / 物流路径与强度分析图 / 设备搬迁对比图 */
+export type DxfExportPreset = 'layout' | 'flow' | 'relocation';
+
+/** #42 导出单位：毫米（$INSUNITS=4）/ 米（$INSUNITS=6） */
+export type DxfExportUnit = 'mm' | 'm';
+
+/** #42 POST .../export/dxf 请求体（后端 extra="forbid"） */
+export interface DxfExportRequest {
+  preset: DxfExportPreset;
+  exportUnit: DxfExportUnit;
+  /** 仅 preset="relocation" 使用；为空时后端自动取案例内首个基线情景 */
+  baselineScenarioId?: string | null;
+  /** 可选图层白名单（须为 10 个标准图层之一）；缺省导出该图种全部默认图层 */
+  includeLayers?: string[] | null;
+  subjectiveMode?: 'normalized' | 'legacy_unnormalized' | null;
+}
+
+/** #43 零值策略：置为 0 / 删除草稿记录（已批准或仍被引用时后端安全降级为置零） */
+export type FromToZeroPolicy = 'set_zero' | 'delete_draft';
+
+/** #43 单个 From-To 单元格 */
+export interface FromToMatrixCell {
+  fromRoleId: string;
+  toRoleId: string;
+  tripCountPerPeriod: number;
+  /** 省略时取 defaultEquipmentId；存在多设备歧义时必须显式指定 */
+  equipmentProfileId?: string | null;
+}
+
+/** #43 PUT .../elements/from-to-matrix 请求体（后端 extra="forbid"） */
+export interface FromToMatrixRequest {
+  /** true = 零写盘预检；false = 过契约校验后原子写盘 + 重算权威评估 */
+  dryRun: boolean;
+  defaultEquipmentId: string;
+  zeroPolicy: FromToZeroPolicy;
+  cells: FromToMatrixCell[];
+}
+
+/** #43 变更统计（非法请求时后端可能返回空对象，故字段全部可选） */
+export interface FromToMatrixSummary {
+  created?: number;
+  updated?: number;
+  zeroed?: number;
+  deleted?: number;
+  unchanged?: number;
+}
+
+/** #43 问题项（severity: error 阻断 / warning 告警） */
+export interface FromToMatrixIssue {
+  code: string;
+  severity: string;
+  path: string;
+  message: string;
+}
+
+/** #43 逐单元格变更明细 */
+export interface FromToMatrixChange {
+  index: number;
+  action: string;
+  flowId?: string;
+  fromRoleId?: string;
+  toRoleId?: string;
+  from?: number;
+  to?: number;
+  tripCountPerPeriod?: number;
+  warning?: string;
+  [key: string]: unknown;
+}
+
+/** #43 响应体：dryRun=true 返预检（含 evaluationPreview，零写盘）；dryRun=false 返落盘结果 */
+export interface FromToMatrixResponse {
+  valid: boolean;
+  dryRun: boolean;
+  summary: FromToMatrixSummary;
+  changes: FromToMatrixChange[];
+  issues: FromToMatrixIssue[];
+  /** 仅 dryRun=true：预检的权威评估预览（非法请求时为 null） */
+  evaluationPreview?: EvaluationPayload | null;
+  /** 仅 dryRun=false：落盘后的主锚点、输入指纹与权威评估 */
+  anchors?: Anchors;
+  inputHashes?: InputHashes;
+  evaluation?: EvaluationPayload;
 }
 
 /** #36 POST .../export/hexaly-excel 请求体（后端 extra="forbid"） */

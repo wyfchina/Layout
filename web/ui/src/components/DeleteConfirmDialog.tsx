@@ -9,6 +9,7 @@ const TYPE_LABEL: Record<SelectionType, string> = {
   flow: '搬运流线',
   obstacle: '障碍',
   node: '通道节点',
+  pair: '起止工位对',
 };
 
 const CONSEQUENCE: Record<SelectionType, string> = {
@@ -17,6 +18,7 @@ const CONSEQUENCE: Record<SelectionType, string> = {
   edge: '将从草稿通道网中删除该走廊段，途经该段的流线可能转为断路；保存后落盘。',
   node: '将删除该节点及其相连走廊，途经的流线可能转为断路；保存后落盘。',
   obstacle: '将从草稿布局中删除该障碍；保存后落盘。',
+  pair: '起止工位对聚光灯不支持删除，请先选中具体工位或流线。',
 };
 
 export function DeleteConfirmDialog() {

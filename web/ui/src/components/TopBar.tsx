@@ -62,6 +62,7 @@ export function TopBar() {
   const exportCanvasSvg = useWorkbench((s) => s.exportCanvasSvg);
   const pushToast = useWorkbench((s) => s.pushToast);
   const setCaseDialog = useWorkbench((s) => s.setCaseDialog);
+  const setDxfExportOpen = useWorkbench((s) => s.setDxfExportOpen);
 
   const caseName = useMemo(() => {
     const meta = caseDetail?.caseMeta;
@@ -275,6 +276,14 @@ export function TopBar() {
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content className="dropdown-menu right" sideOffset={5} align="end">
+            <DropdownMenu.Item
+              className="dropdown-item row"
+              onSelect={() => setDxfExportOpen(true)}
+            >
+              <FileDown size={14} />
+              <span>导出分层 DXF 工程图…</span>
+            </DropdownMenu.Item>
+            <DropdownMenu.Separator className="dropdown-sep" />
             <DropdownMenu.Item className="dropdown-item row" onSelect={exportHtml}>
               <FileDown size={14} />
               <span>导出多方案对比报告（HTML）</span>

@@ -40,6 +40,7 @@ import {
   type SceneData,
 } from './canvasScene';
 import { CanvasToolbar } from './CanvasToolbar';
+import { DragEconomicsCard } from './DragEconomicsCard';
 import { KpiOverlay } from './KpiOverlay';
 import { LayerPopover } from './LayerPopover';
 import { PalettePanel } from './PalettePanel';
@@ -818,6 +819,7 @@ export function CanvasStage() {
           <LayerPopover />
           <PalettePanel />
           <CanvasToolbar />
+          <DragEconomicsCard />
 
           <button
             type="button"

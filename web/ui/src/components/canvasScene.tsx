@@ -14,6 +14,7 @@ import type {
   CaseDetail,
   ComparisonPayload,
   EvaluationPayload,
+  FlowEvaluation,
   Layout2D,
   Placement,
   Point,
@@ -49,13 +50,15 @@ import {
 import {
   DIM_OPACITY,
   FLOW_DIM_OPACITY,
-  endpointTag,
   flowBadgeText,
   isEdgeTarget,
   isFlowDimmed,
   isFlowLit,
-  isSpotlightTarget,
+  isSpotlightActive,
+  isSpotlightPair,
+  pairBadgeText,
   polylineMidpoint,
+  spotlightEndpointTag,
   stationBadgeText,
   stationSpotlight,
   tripsBadgeText,
@@ -858,7 +861,7 @@ export function FlowLayer() {
 
   const placementsById = new Map(layout.placements.map((p) => [p.targetRef.id, p]));
   const nodesById = new Map(layout.aisleGraph.nodes.map((n) => [n.nodeId, n]));
-  const spotlight = isSpotlightTarget(selection) ? selection : null;
+  const spotlight = isSpotlightActive(selection) ? selection : null;
   const focusFlowId = hoverFlowId ?? (selection?.type === 'flow' ? selection.id : null);
 
   const flows = evaluation.flows.filter((flow) => {
@@ -1171,7 +1174,7 @@ export function ViolationLayer() {
  */
 export function SpotlightOverlay() {
   const { layout, vp, evaluation, caseDetail, selection } = useScene();
-  if (!layout || !isSpotlightTarget(selection)) return null;
+  if (!layout || !isSpotlightActive(selection)) return null;
 
   const heatById = new Map((evaluation?.heatmapSummary ?? []).map((entry) => [entry.roleId, entry]));
   const loadById = new Map((evaluation?.edgeLoads ?? []).map((load) => [load.edgeId, load]));
@@ -1186,31 +1189,57 @@ export function SpotlightOverlay() {
   const edgeFrom = targetEdge ? nodesById.get(targetEdge.fromNodeId) : undefined;
   const edgeTo = targetEdge ? nodesById.get(targetEdge.toNodeId) : undefined;
 
-  // 选中流线：路径中点（不可达则在起点上方偏移处）渲染数值牌
-  const flowPlate = (() => {
-    if (!focusFlow) return null;
-    const source = placementsById.get(focusFlow.fromRoleId);
-    const target = placementsById.get(focusFlow.toRoleId);
+  // 数值牌锚点：可达取实际路径中点；不可达在起点上方偏移处
+  const anchorOfFlow = (flow: FlowEvaluation): { x: number; y: number } | null => {
+    const source = placementsById.get(flow.fromRoleId);
+    const target = placementsById.get(flow.toRoleId);
     if (!source || !target) return null;
-    const spec = findFlowSpec(caseDetail, focusFlow.flowId);
+    const spec = findFlowSpec(caseDetail, flow.flowId);
     const startWorld = resolvePortPoint(source, spec?.fromPortId, 'out');
     const endWorld = resolvePortPoint(target, spec?.toPortId, 'in');
     const startScreen = worldToScreen(vp, startWorld.x, startWorld.y);
-    const anchor = focusFlow.reachable
-      ? polylineMidpoint(
-          [
-            startWorld,
-            ...(focusFlow.nodePath ?? [])
-              .map((nodeId) => nodesById.get(nodeId))
-              .filter((node): node is NonNullable<typeof node> => Boolean(node))
-              .map((node) => ({ x: node.x, y: node.y })),
-            endWorld,
-          ].map((point) => worldToScreen(vp, point.x, point.y)),
-        )
-      : { x: startScreen.x, y: startScreen.y - 28 };
+    if (!flow.reachable) return { x: startScreen.x, y: startScreen.y - 28 };
+    return polylineMidpoint(
+      [
+        startWorld,
+        ...(flow.nodePath ?? [])
+          .map((nodeId) => nodesById.get(nodeId))
+          .filter((node): node is NonNullable<typeof node> => Boolean(node))
+          .map((node) => ({ x: node.x, y: node.y })),
+        endWorld,
+      ].map((point) => worldToScreen(vp, point.x, point.y)),
+    );
+  };
+
+  // 选中流线：路径中点（不可达则在起点上方偏移处）渲染数值牌
+  const flowPlate = (() => {
+    if (!focusFlow) return null;
+    const anchor = anchorOfFlow(focusFlow);
     if (!anchor) return null;
     return { text: flowBadgeText(focusFlow), x: anchor.x, y: anchor.y };
   })();
+
+  // 阶段 5A-2：选中起止工位对时在主路径中点浮出聚合数据牌（共 N 条 · 总强度 X.X）
+  const pairPlate = (() => {
+    if (!isSpotlightPair(selection)) return null;
+    const litFlows = (evaluation?.flows ?? []).filter((flow) => isFlowLit(flow, selection));
+    const text = pairBadgeText(litFlows, selection);
+    if (!text) return null;
+    const mainFlow =
+      litFlows
+        .filter((flow) => flow.reachable)
+        .reduce<FlowEvaluation | null>(
+          (best, flow) => (!best || flow.intensity > best.intensity ? flow : best),
+          null,
+        ) ?? litFlows[0];
+    const anchor = anchorOfFlow(mainFlow);
+    if (!anchor) return null;
+    return { text, x: anchor.x, y: anchor.y };
+  })();
+
+  const plates: Array<{ key: string; text: string; x: number; y: number }> = [];
+  if (flowPlate) plates.push({ key: 'flow', ...flowPlate });
+  if (pairPlate) plates.push({ key: 'pair', ...pairPlate });
 
   return (
     <g style={{ pointerEvents: 'none' }}>
@@ -1300,12 +1329,12 @@ export function SpotlightOverlay() {
           })()
         : null}
 
-      {flowPlate ? (
-        <g data-focus-plate="flow">
+      {plates.map((plate) => (
+        <g key={plate.key} data-focus-plate={plate.key}>
           <rect
-            x={flowPlate.x - plateWidth(flowPlate.text) / 2}
-            y={flowPlate.y - 10}
-            width={plateWidth(flowPlate.text)}
+            x={plate.x - plateWidth(plate.text) / 2}
+            y={plate.y - 10}
+            width={plateWidth(plate.text)}
             height={20}
             rx={6}
             style={{
@@ -1315,8 +1344,8 @@ export function SpotlightOverlay() {
             }}
           />
           <text
-            x={flowPlate.x}
-            y={flowPlate.y}
+            x={plate.x}
+            y={plate.y}
             textAnchor="middle"
             dominantBaseline="central"
             fontSize={10.5}
@@ -1324,10 +1353,10 @@ export function SpotlightOverlay() {
             className="num"
             style={{ fill: 'var(--focus-badge-text)' }}
           >
-            {flowPlate.text}
+            {plate.text}
           </text>
         </g>
-      ) : null}
+      ))}
 
       {layout.placements.map((placement) => {
         const roleId = placement.targetRef.id;
@@ -1341,7 +1370,7 @@ export function SpotlightOverlay() {
         const badgeH = detail ? 34 : 20;
         const badgeX = center.x - badgeW / 2;
         const badgeY = Math.max(4, bbox.minY - badgeH - 9);
-        const tag = spot === 'endpoint' ? endpointTag(roleId, focusFlow) : null;
+        const tag = spot === 'endpoint' ? spotlightEndpointTag(roleId, selection, focusFlow) : null;
 
         return (
           <g key={roleId}>

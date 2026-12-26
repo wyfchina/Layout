@@ -33,12 +33,16 @@ export type NavKey = 'canvas' | 'flows' | 'ledger' | 'compare' | 'governance' | 
 export type ViewMode = 'business' | 'engineering';
 export type Tool = 'select' | 'pan' | 'ruler' | 'corridor';
 export type RouteMode = 'actual' | 'euclid' | 'both';
-export type SelectionType = 'role' | 'edge' | 'flow' | 'obstacle' | 'node';
+export type SelectionType = 'role' | 'edge' | 'flow' | 'obstacle' | 'node' | 'pair';
 export type ToastKind = 'info' | 'ok' | 'warn' | 'bad';
 
 export interface Selection {
   type: SelectionType;
   id: string;
+  /** 仅 type === 'pair'（阶段 5A-2 起止对聚光灯）有效：起点工位 */
+  fromRoleId?: string;
+  /** 仅 type === 'pair'（阶段 5A-2 起止对聚光灯）有效：终点工位 */
+  toRoleId?: string;
 }
 
 export interface Layers {
@@ -134,6 +138,12 @@ export interface WorkbenchState {
   history: Layout2D[];
   future: Layout2D[];
   changedRoleIds: string[];
+  /**
+   * 阶段 5A-2：当前情景载入或最近一次保存成功时的布局与评估快照，
+   * 供「拖拽即时算账卡片」的「对比上次保存」基准使用（草稿切换 / 保存成功后同步刷新）。
+   */
+  savedLayoutSnapshot: Layout2D | null;
+  savedEvaluationSnapshot: EvaluationPayload | null;
 
   loading: boolean;
   error: string | null;
@@ -148,6 +158,8 @@ export interface WorkbenchState {
   floorplanOpen: boolean;
   /** DXF 四步导入向导弹窗（阶段 4C-2；只读基准亦可打开，产出只落工作区未批准草稿） */
   dxfImportOpen: boolean;
+  /** 分层 DXF 工程导出弹窗（阶段 5A-2；只读导出，不写盘） */
+  dxfExportOpen: boolean;
   /** 案例级弹窗：新建 / 导入 / 删除确认（阶段 4A-2） */
   caseDialog: CaseDialog;
 
@@ -220,6 +232,7 @@ export interface WorkbenchState {
   /* ---------------- 阶段 4A-2：底图垫图 / 走廊骨架编辑 / 案例级动作 ---------------- */
   setFloorplanOpen: (open: boolean) => void;
   setDxfImportOpen: (open: boolean) => void;
+  setDxfExportOpen: (open: boolean) => void;
   setCaseDialog: (dialog: CaseDialog) => void;
   /** 应用底图垫图层（含两点校准结果），压入撤回栈并重算 */
   setBackgroundLayer: (layer: BackgroundLayer) => void;
@@ -257,6 +270,20 @@ function clone<T>(value: T): T {
 
 function round3(value: number): number {
   return Math.round(value * 1000) / 1000;
+}
+
+/**
+ * 阶段 5A-2：记录「对比上次保存」基准快照。
+ * 深拷贝，避免被后续草稿拖拽 / 旋转污染；仅在载入情景、保存成功或元素增删落盘后刷新。
+ */
+function snapshotPair(
+  layout: Layout2D | null,
+  evaluation: EvaluationPayload | null,
+): Pick<WorkbenchState, 'savedLayoutSnapshot' | 'savedEvaluationSnapshot'> {
+  return {
+    savedLayoutSnapshot: layout ? clone(layout) : null,
+    savedEvaluationSnapshot: evaluation ? clone(evaluation) : null,
+  };
 }
 
 function errorMessage(error: unknown): string {
@@ -364,9 +391,10 @@ async function persistLayout(
   try {
     await api.saveLayout(caseId, scenarioId, layout);
     const scenario = await api.getScenario(caseId, scenarioId);
+    const nextLayout = (scenario.views.layout_2d ?? null) as Layout2D | null;
     set({
       scenario,
-      layout: (scenario.views.layout_2d ?? null) as Layout2D | null,
+      layout: nextLayout,
       evaluation: scenario.evaluation,
       isPreview: false,
       previewError: null,
@@ -375,6 +403,7 @@ async function persistLayout(
       history: [],
       future: [],
       savedAt: new Date().toISOString(),
+      ...snapshotPair(nextLayout, scenario.evaluation),
     });
     await get().refreshComparison();
     get().pushToast('已保存草稿布局并写入计算回执', 'ok');
@@ -437,6 +466,8 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
   history: [],
   future: [],
   changedRoleIds: [],
+  savedLayoutSnapshot: null,
+  savedEvaluationSnapshot: null,
 
   loading: false,
   error: null,
@@ -449,6 +480,7 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
   helpOpen: false,
   floorplanOpen: false,
   dxfImportOpen: false,
+  dxfExportOpen: false,
   caseDialog: null,
 
   async bootstrap() {
@@ -476,7 +508,15 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
       if (first) {
         await get().selectScenario(first.scenarioId);
       } else {
-        set({ loading: false, scenario: null, scenarioId: null, layout: null, evaluation: null });
+        set({
+          loading: false,
+          scenario: null,
+          scenarioId: null,
+          layout: null,
+          evaluation: null,
+          savedLayoutSnapshot: null,
+          savedEvaluationSnapshot: null,
+        });
       }
     } catch (error) {
       set({ loading: false, error: errorMessage(error) });
@@ -509,6 +549,7 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
         pendingDelete: null,
         loading: false,
         fitTick: get().fitTick + 1,
+        ...snapshotPair(layout, scenario.evaluation),
       });
     } catch (error) {
       set({ loading: false, error: errorMessage(error) });
@@ -734,9 +775,10 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
       const created = await api.addStation(caseId, scenarioId, request);
       await get().refreshCase();
       const scenario = await api.getScenario(caseId, scenarioId);
+      const nextLayout = (scenario.views.layout_2d ?? null) as Layout2D | null;
       set({
         scenario,
-        layout: (scenario.views.layout_2d ?? null) as Layout2D | null,
+        layout: nextLayout,
         evaluation: scenario.evaluation,
         isPreview: false,
         dirty: false,
@@ -744,6 +786,7 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
         future: [],
         selection: { type: 'role', id: created.roleId },
         elementDialog: null,
+        ...snapshotPair(nextLayout, scenario.evaluation),
       });
       await get().refreshComparison();
       get().pushToast('已新增草稿工位并重算评估', 'ok');
@@ -766,9 +809,10 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
       const created = await api.addFlow(caseId, scenarioId, request);
       await get().refreshCase();
       const scenario = await api.getScenario(caseId, scenarioId);
+      const nextLayout = (scenario.views.layout_2d ?? null) as Layout2D | null;
       set({
         scenario,
-        layout: (scenario.views.layout_2d ?? null) as Layout2D | null,
+        layout: nextLayout,
         evaluation: scenario.evaluation,
         isPreview: false,
         dirty: false,
@@ -776,6 +820,7 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
         future: [],
         selection: { type: 'flow', id: created.flowId },
         elementDialog: null,
+        ...snapshotPair(nextLayout, scenario.evaluation),
       });
       await get().refreshComparison();
       get().pushToast('已新增草稿流线并重算评估', 'ok');
@@ -907,6 +952,10 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
     const state = get();
     const target = selection ?? state.selection;
     if (!target) return;
+    if (target.type === 'pair') {
+      state.pushToast('起止工位对聚光灯不支持删除，请先选中具体工位或流线', 'warn');
+      return;
+    }
     if (state.scenario?.isReadOnly) {
       state.pushToast('只读基准不可删除元素，请先克隆为草稿', 'warn');
       state.setCloneOpen(true);
@@ -961,9 +1010,10 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
       await api.deleteStation(caseId, scenarioId, roleId);
       await get().refreshCase();
       const scenario = await api.getScenario(caseId, scenarioId);
+      const nextLayout = (scenario.views.layout_2d ?? null) as Layout2D | null;
       set({
         scenario,
-        layout: (scenario.views.layout_2d ?? null) as Layout2D | null,
+        layout: nextLayout,
         evaluation: scenario.evaluation,
         isPreview: false,
         previewError: null,
@@ -972,6 +1022,7 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
         future: [],
         selection: null,
         pendingDelete: null,
+        ...snapshotPair(nextLayout, scenario.evaluation),
       });
       await get().refreshComparison();
       get().pushToast('已移除工位并重算评估', 'ok');
@@ -995,9 +1046,10 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
       await api.deleteFlow(caseId, scenarioId, flowId);
       await get().refreshCase();
       const scenario = await api.getScenario(caseId, scenarioId);
+      const nextLayout = (scenario.views.layout_2d ?? null) as Layout2D | null;
       set({
         scenario,
-        layout: (scenario.views.layout_2d ?? null) as Layout2D | null,
+        layout: nextLayout,
         evaluation: scenario.evaluation,
         isPreview: false,
         previewError: null,
@@ -1006,6 +1058,7 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
         future: [],
         selection: null,
         pendingDelete: null,
+        ...snapshotPair(nextLayout, scenario.evaluation),
       });
       await get().refreshComparison();
       get().pushToast('已移除流线并重算评估', 'ok');
@@ -1046,6 +1099,10 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
   /* ---------------- 阶段 4C-2：DXF 四步导入向导 ---------------- */
 
   setDxfImportOpen: (dxfImportOpen) => set({ dxfImportOpen }),
+
+  /* ---------------- 阶段 5A-2：分层 DXF 工程导出弹窗 ---------------- */
+
+  setDxfExportOpen: (dxfExportOpen) => set({ dxfExportOpen }),
 
   setCaseDialog: (caseDialog) => set({ caseDialog }),
 
@@ -1269,6 +1326,8 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
           evaluation: null,
           comparison: null,
           loading: false,
+          savedLayoutSnapshot: null,
+          savedEvaluationSnapshot: null,
         });
       }
     } catch (error) {
@@ -1307,6 +1366,8 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
           layout: null,
           evaluation: null,
           comparison: null,
+          savedLayoutSnapshot: null,
+          savedEvaluationSnapshot: null,
         });
         get().pushToast(`已删除草稿情景「${name}」`, 'ok');
       }

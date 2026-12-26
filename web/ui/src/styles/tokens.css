@@ -168,3 +168,48 @@
   --focus-tag-text: #FFFFFF;
 }
 
+/* ---------------------------------------------------------------------------
+   阶段 5A-2：From-To 矩阵与拖拽即时算账卡片语义令牌
+   组件与 SVG 一律通过 var(--...) 引用，禁止在 TS/TSX 内写死色值。
+   --------------------------------------------------------------------------- */
+:root {
+  /* From-To 矩阵单元格 */
+  --matrix-cell-bg: #FFFFFF;
+  --matrix-cell-border: #E2E8F0;
+  --matrix-cell-text: #0F172A;
+  --matrix-cell-muted-text: #64748B;
+  --matrix-cell-hover-bg: #F8FAFC;
+  --matrix-cell-selected-bg: #FFF7ED;
+  --matrix-cell-selected-border: #EA580C;
+  --matrix-cell-empty-text: #CBD5E1;
+
+  /* 矩阵热力四级（相对当前视图最大强度）+ 空值 */
+  --matrix-heat-0: #FFFFFF;
+  --matrix-heat-1: #EFF6FF;
+  --matrix-heat-2: #DBEAFE;
+  --matrix-heat-3: #BFDBFE;
+  --matrix-heat-4: #93C5FD;
+  --matrix-heat-text: #0F172A;
+
+  /* 对角线（自环，禁编） */
+  --matrix-diag-bg: #F1F5F9;
+  --matrix-diag-text: #94A3B8;
+
+  /* 对称双向 / 疑似返工徽标 */
+  --matrix-bidi-badge-bg: #FEF3C7;
+  --matrix-bidi-badge-text: #92400E;
+  --matrix-bidi-badge-border: #F59E0B;
+
+  /* 拖拽即时算账卡片 */
+  --econ-card-bg: #FFFFFF;
+  --econ-card-border: #CBD5E1;
+  --econ-good: #065F46;
+  --econ-good-bg: #ECFDF5;
+  --econ-bad: #991B1B;
+  --econ-bad-bg: #FEF2F2;
+  --econ-muted: #64748B;
+  --econ-badge-bg: #FFFBEB;
+  --econ-badge-text: #92400E;
+  --econ-badge-border: #F59E0B;
+}
+

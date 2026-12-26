@@ -6,6 +6,7 @@ import { CaseAuthoringDialogs } from './components/CaseAuthoringDialogs';
 import { CloneDialog } from './components/CloneDialog';
 import { DeleteConfirmDialog } from './components/DeleteConfirmDialog';
 import { DiagDrawer } from './components/DiagDrawer';
+import { DxfExportDialog } from './components/DxfExportDialog';
 import { DxfImportDialog } from './components/DxfImportDialog';
 import { ElementDialogs } from './components/ElementDialogs';
 import { FloorplanDialog } from './components/FloorplanDialog';
@@ -193,6 +194,7 @@ export default function App() {
       <CaseAuthoringDialogs />
       <FloorplanDialog />
       <DxfImportDialog />
+      <DxfExportDialog />
       <Toaster />
     </div>
   );

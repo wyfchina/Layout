@@ -16,6 +16,20 @@ export interface SpotlightTarget {
   id: string;
 }
 
+/** 聚光灯判定入参：兼容阶段 5A-2 的起止工位对（pair）选中 */
+export interface SpotlightSelection {
+  type: string;
+  id: string;
+  fromRoleId?: string;
+  toRoleId?: string;
+}
+
+/** 起止工位对（阶段 5A-2 From-To 矩阵联动） */
+export interface SpotlightPair {
+  fromRoleId: string;
+  toRoleId: string;
+}
+
 /** 判定所需的最小流线字段（真实入参为后端 FlowEvaluation） */
 export interface SpotlightFlow {
   flowId: string;
@@ -24,23 +38,48 @@ export interface SpotlightFlow {
   edgePath?: string[] | null;
 }
 
+/** 聚合牌所需的流线字段（真实入参为后端 FlowEvaluation） */
+export interface SpotlightPairFlow extends SpotlightFlow {
+  intensity: number;
+}
+
 /** 非目标对象压暗透明度（工位 / 障碍等实体） */
 export const DIM_OPACITY = 'var(--focus-dim-opacity)';
 /** 无关流线压暗透明度 */
 export const FLOW_DIM_OPACITY = 'var(--focus-flow-dim-opacity)';
 
 export function isSpotlightTarget(
-  selection: { type: string; id: string } | null | undefined,
-): selection is SpotlightTarget {
+  selection: SpotlightSelection | null | undefined,
+): selection is SpotlightSelection & SpotlightTarget {
   if (!selection) return false;
   return selection.type === 'role' || selection.type === 'edge' || selection.type === 'flow';
 }
 
-/** 流线是否被当前聚光灯点亮：工位看起止、通道段看实际路径、流线看自身 */
+/** 阶段 5A-2：是否为起止工位对选中（From-To 矩阵 → 画布聚光灯） */
+export function isSpotlightPair(
+  selection: SpotlightSelection | null | undefined,
+): selection is SpotlightSelection & SpotlightPair {
+  return Boolean(
+    selection && selection.type === 'pair' && selection.fromRoleId && selection.toRoleId,
+  );
+}
+
+/** 是否存在生效的聚光灯选中（工位 / 通道段 / 流线 / 起止工位对） */
+export function isSpotlightActive(
+  selection: SpotlightSelection | null | undefined,
+): selection is SpotlightSelection {
+  return isSpotlightTarget(selection) || isSpotlightPair(selection);
+}
+
+/** 流线是否被当前聚光灯点亮：工位看起止、通道段看实际路径、流线看自身、起止对看方向精确匹配 */
 export function isFlowLit(
   flow: SpotlightFlow,
-  selection: { type: string; id: string } | null | undefined,
+  selection: SpotlightSelection | null | undefined,
 ): boolean {
+  if (!isSpotlightActive(selection)) return false;
+  if (isSpotlightPair(selection)) {
+    return flow.fromRoleId === selection.fromRoleId && flow.toRoleId === selection.toRoleId;
+  }
   if (!isSpotlightTarget(selection)) return false;
   if (selection.type === 'flow') return flow.flowId === selection.id;
   if (selection.type === 'role') {
@@ -52,9 +91,9 @@ export function isFlowLit(
 /** 无关流线是否压暗：存在聚光灯选中且本流线未被点亮 */
 export function isFlowDimmed(
   flow: SpotlightFlow,
-  selection: { type: string; id: string } | null | undefined,
+  selection: SpotlightSelection | null | undefined,
 ): boolean {
-  return isSpotlightTarget(selection) && !isFlowLit(flow, selection);
+  return isSpotlightActive(selection) && !isFlowLit(flow, selection);
 }
 
 export type StationSpotlight = 'target' | 'endpoint' | 'dim' | 'none';
@@ -67,9 +106,12 @@ export type StationSpotlight = 'target' | 'endpoint' | 'dim' | 'none';
  */
 export function stationSpotlight(
   roleId: string,
-  selection: { type: string; id: string } | null | undefined,
+  selection: SpotlightSelection | null | undefined,
   focusFlow?: SpotlightFlow | null,
 ): StationSpotlight {
+  if (isSpotlightPair(selection)) {
+    return selection.fromRoleId === roleId || selection.toRoleId === roleId ? 'endpoint' : 'dim';
+  }
   if (!isSpotlightTarget(selection)) return 'none';
   if (selection.type === 'role') return selection.id === roleId ? 'target' : 'dim';
   if (selection.type === 'flow') {
@@ -83,7 +125,7 @@ export function stationSpotlight(
 /** 通道段是否为当前聚光灯目标 */
 export function isEdgeTarget(
   edgeId: string,
-  selection: { type: string; id: string } | null | undefined,
+  selection: SpotlightSelection | null | undefined,
 ): boolean {
   return isSpotlightTarget(selection) && selection.type === 'edge' && selection.id === edgeId;
 }
@@ -152,4 +194,35 @@ export function endpointTag(
   if (focusFlow.fromRoleId === roleId) return '起';
   if (focusFlow.toRoleId === roleId) return '终';
   return null;
+}
+
+/** 聚光灯端点角标：起止工位对选中时按起 / 终给角标，其余沿用单条流线角标 */
+export function spotlightEndpointTag(
+  roleId: string,
+  selection: SpotlightSelection | null | undefined,
+  focusFlow?: SpotlightFlow | null,
+): '起' | '终' | null {
+  if (isSpotlightPair(selection)) {
+    if (selection.fromRoleId === roleId) return '起';
+    if (selection.toRoleId === roleId) return '终';
+    return null;
+  }
+  return endpointTag(roleId, focusFlow);
+}
+
+/** 起止工位对聚合牌文案：共 N 条 · 总强度 X.X（无匹配流线时返回 null） */
+export function pairBadgeText(
+  flows: ReadonlyArray<SpotlightPairFlow> | null | undefined,
+  selection: SpotlightSelection | null | undefined,
+): string | null {
+  if (!isSpotlightPair(selection)) return null;
+  const lit = (flows ?? []).filter(
+    (flow) => flow.fromRoleId === selection.fromRoleId && flow.toRoleId === selection.toRoleId,
+  );
+  if (lit.length === 0) return null;
+  const total = lit.reduce(
+    (sum, flow) => sum + (Number.isFinite(flow.intensity) ? flow.intensity : 0),
+    0,
+  );
+  return `共 ${lit.length} 条 · 总强度 ${fmt(total, 1)}`;
 }

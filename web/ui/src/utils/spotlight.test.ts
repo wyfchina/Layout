@@ -13,8 +13,12 @@ import {
   isEdgeTarget,
   isFlowDimmed,
   isFlowLit,
+  isSpotlightActive,
+  isSpotlightPair,
   isSpotlightTarget,
+  pairBadgeText,
   polylineMidpoint,
+  spotlightEndpointTag,
   stationBadgeText,
   stationSpotlight,
   tripsBadgeText,
@@ -177,5 +181,58 @@ describe('折线中点（数值牌定位）', () => {
 
   it('退化折线（总长为 0）回退首点', () => {
     expect(polylineMidpoint([{ x: 1, y: 1 }, { x: 1, y: 1 }])).toEqual({ x: 1, y: 1 });
+  });
+});
+
+describe('起止工位对聚光灯（阶段 5A-2）', () => {
+  const pairSelection = { type: 'pair', id: 'r1->r2', fromRoleId: 'r1', toRoleId: 'r2' };
+  const pairFlows = [
+    { flowId: 'f-a', fromRoleId: 'r1', toRoleId: 'r2', intensity: 12.5 },
+    { flowId: 'f-a2', fromRoleId: 'r1', toRoleId: 'r2', intensity: 7.5 },
+    { flowId: 'f-rev', fromRoleId: 'r2', toRoleId: 'r1', intensity: 100 },
+    { flowId: 'f-b', fromRoleId: 'r3', toRoleId: 'r4', intensity: 1 },
+  ];
+
+  it('pair 选中参与聚光灯但不进入既有三类目标', () => {
+    expect(isSpotlightPair(pairSelection)).toBe(true);
+    expect(isSpotlightActive(pairSelection)).toBe(true);
+    expect(isSpotlightTarget(pairSelection)).toBe(false);
+  });
+
+  it('缺起止字段时不视为 pair 且不触发聚光灯', () => {
+    expect(isSpotlightPair({ type: 'pair', id: '' })).toBe(false);
+    expect(isSpotlightActive({ type: 'pair', id: '' })).toBe(false);
+    expect(isFlowDimmed(pairFlows[3], { type: 'pair', id: '' })).toBe(false);
+  });
+
+  it('仅点亮方向精确匹配的流线，反向与无关流线压暗', () => {
+    expect(isFlowLit(pairFlows[0], pairSelection)).toBe(true);
+    expect(isFlowLit(pairFlows[1], pairSelection)).toBe(true);
+    expect(isFlowLit(pairFlows[2], pairSelection)).toBe(false);
+    expect(isFlowDimmed(pairFlows[2], pairSelection)).toBe(true);
+    expect(isFlowDimmed(pairFlows[3], pairSelection)).toBe(true);
+  });
+
+  it('起止工位为 endpoint，其余工位 dim', () => {
+    expect(stationSpotlight('r1', pairSelection)).toBe('endpoint');
+    expect(stationSpotlight('r2', pairSelection)).toBe('endpoint');
+    expect(stationSpotlight('r3', pairSelection)).toBe('dim');
+  });
+
+  it('端点角标按起 / 终区分', () => {
+    expect(spotlightEndpointTag('r1', pairSelection)).toBe('起');
+    expect(spotlightEndpointTag('r2', pairSelection)).toBe('终');
+    expect(spotlightEndpointTag('r3', pairSelection)).toBeNull();
+  });
+
+  it('聚合牌：共 N 条 · 总强度 X.X（反向流线不计入）', () => {
+    expect(pairBadgeText(pairFlows, pairSelection)).toBe('共 2 条 · 总强度 20.0');
+    expect(pairBadgeText([], pairSelection)).toBeNull();
+    expect(pairBadgeText(pairFlows, { type: 'flow', id: 'f-a' })).toBeNull();
+  });
+
+  it('单条流线选中时端点角标沿用流线口径', () => {
+    expect(spotlightEndpointTag('r1', { type: 'flow', id: 'f-a' }, flowA)).toBe('起');
+    expect(spotlightEndpointTag('r2', { type: 'flow', id: 'f-a' }, flowA)).toBe('终');
   });
 });

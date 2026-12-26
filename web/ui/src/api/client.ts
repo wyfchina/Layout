@@ -17,6 +17,7 @@ import type {
   CreateCaseResponse,
   DeleteCaseResponse,
   DraftPreviewPayload,
+  DxfExportRequest,
   DxfImportResponse,
   DxfMappingListResponse,
   ErrorEnvelope,
@@ -25,6 +26,8 @@ import type {
   FlowDeleteResponse,
   FlowElementRequest,
   FlowElementResponse,
+  FromToMatrixRequest,
+  FromToMatrixResponse,
   GovernanceReview,
   GovernanceReviewList,
   HexalyExportRequest,
@@ -477,6 +480,54 @@ export const api = {
     request<ScenarioDeleteResponse>(
       `/api/cases/${encodeURIComponent(caseId)}/scenarios/${encodeURIComponent(scenarioId)}`,
       { method: 'DELETE' },
+    ),
+
+  /**
+   * 42. POST .../export/dxf —— 按图种导出分层可编辑 R2010 ASCII DXF 工程图纸（零写盘）。
+   * 返回 Blob 与文件名并触发浏览器下载；失败抛 ApiError
+   * （503 DXF_ENGINE_UNAVAILABLE / 422 CONTRACT_VIOLATION / 422 BASELINE_REQUIRED / 404）。
+   */
+  exportDxf: async (
+    caseId: string,
+    scenarioId: string,
+    body: DxfExportRequest,
+  ): Promise<{ blob: Blob; filename: string }> => {
+    const response = await fetch(
+      `/api/cases/${encodeURIComponent(caseId)}/scenarios/${encodeURIComponent(scenarioId)}/export/dxf`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: jsonBody(body),
+      },
+    );
+    if (!response.ok) {
+      let envelope: ErrorEnvelope | null = null;
+      try {
+        envelope = (await response.json()) as ErrorEnvelope;
+      } catch {
+        envelope = null;
+      }
+      throw new ApiError(response.status, envelope, `DXF 导出失败（HTTP ${response.status}）`);
+    }
+    const blob = await response.blob();
+    const filename = filenameFromDisposition(
+      response.headers.get('Content-Disposition'),
+      `${caseId}-${scenarioId}-${body.preset}.dxf`,
+    );
+    triggerDownload(blob, filename);
+    return { blob, filename };
+  },
+
+  /**
+   * 43. PUT .../elements/from-to-matrix —— 两阶段批量更新 from_to_trip 起止频次矩阵。
+   * dryRun=true：零写盘预检（非法时 200 + valid=false + 中文 issues）；
+   * dryRun=false：过契约校验后原子写盘 + 重算权威评估（非法时 422 IMPORT_VALIDATION_FAILED 且磁盘零变化）；
+   * 只读基准情景一律 403 FORBIDDEN_READONLY_BENCHMARK。
+   */
+  updateFromToMatrix: (caseId: string, scenarioId: string, body: FromToMatrixRequest) =>
+    request<FromToMatrixResponse>(
+      `/api/cases/${encodeURIComponent(caseId)}/scenarios/${encodeURIComponent(scenarioId)}/elements/from-to-matrix`,
+      { method: 'PUT', body: jsonBody(body) },
     ),
 };
 

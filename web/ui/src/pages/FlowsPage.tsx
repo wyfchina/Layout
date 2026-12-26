@@ -8,6 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 
+import { FromToMatrixPanel } from '../components/FromToMatrixPanel';
 import { LinkedPreviewCanvas } from '../components/LinkedPreviewCanvas';
 import type { Selection } from '../store/useWorkbench';
 import { useWorkbench } from '../store/useWorkbench';
@@ -64,6 +65,7 @@ export function FlowsPage() {
 
   const [category, setCategory] = useState('all');
   const [mode, setMode] = useState('all');
+  const [leftTab, setLeftTab] = useState<'tables' | 'matrix'>('tables');
 
   // 左右分栏可调：拖动分隔条 / 方向键 / 双击恢复默认，放大某一边时另一侧仍留最小可用宽度
   // 宽度写入 localStorage（键 layout.flows.leftPct），刷新页面后保持上次调节结果
@@ -188,6 +190,13 @@ export function FlowsPage() {
       if (!flow) return '当前焦点：流线';
       return `当前焦点：流线「${flow.displayName}」（${flow.fromRoleName} → ${flow.toRoleName}）`;
     }
+    if (selection.type === 'pair' && selection.fromRoleId && selection.toRoleId) {
+      const fromName =
+        heatRows.find((row) => row.roleId === selection.fromRoleId)?.roleName ?? '起点工位';
+      const toName =
+        heatRows.find((row) => row.roleId === selection.toRoleId)?.roleName ?? '终点工位';
+      return `当前焦点：起止工位对「${fromName} → ${toName}」`;
+    }
     return '点击左侧任意行，在此聚光灯高亮对应对象';
   }, [selection, heatRows, edgeLoads, flows, layout]);
 
@@ -202,6 +211,39 @@ export function FlowsPage() {
         style={splitStyle}
       >
         <div className="flows-tables">
+          <div className="flows-tabs" role="tablist" aria-label="左侧栏切换">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={leftTab === 'tables'}
+              className={`chip${leftTab === 'tables' ? ' active' : ''}`}
+              onClick={() => setLeftTab('tables')}
+            >
+              流线与热力排行
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={leftTab === 'matrix'}
+              className={`chip${leftTab === 'matrix' ? ' active' : ''}`}
+              onClick={() => setLeftTab('matrix')}
+            >
+              From-To 矩阵
+            </button>
+          </div>
+
+          {leftTab === 'matrix' ? (
+            <div className="panel-card">
+              <h3>From-To 矩阵</h3>
+              <p className="panel-lead">
+                行 = 起点工位，列 = 终点工位；点击单元格在本页右侧预览图聚光灯高亮该起止对，不跳页。
+              </p>
+              <FromToMatrixPanel />
+            </div>
+          ) : null}
+
+          {leftTab === 'tables' ? (
+            <>
           <div className="panel-card">
             <h3>通道段负荷排行</h3>
             <p className="panel-lead">
@@ -379,6 +421,8 @@ export function FlowsPage() {
               </tbody>
             </table>
           </div>
+            </>
+          ) : null}
         </div>
 
         <div
