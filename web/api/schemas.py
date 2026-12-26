@@ -155,6 +155,31 @@ class FlowElementRequest(BaseModel):
     partName: str | None = None
 
 
+class DxfExportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    preset: Literal["layout", "flow", "relocation"] = "layout"
+    exportUnit: Literal["mm", "m"] = "mm"
+    baselineScenarioId: str | None = None
+    includeLayers: list[str] | None = None
+    subjectiveMode: Literal["normalized", "legacy_unnormalized"] | None = None
+
+
+class FromToMatrixCell(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fromRoleId: str
+    toRoleId: str
+    tripCountPerPeriod: float
+    equipmentProfileId: str | None = None
+
+
+class FromToMatrixRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dryRun: bool = True
+    defaultEquipmentId: str
+    zeroPolicy: Literal["set_zero", "delete_draft"] = "set_zero"
+    cells: list[FromToMatrixCell] = Field(default_factory=list)
+
+
 class OptimizeRequest(BaseModel):
     """提交异步寻优任务（不修改当前情景）。"""
 

@@ -26,6 +26,7 @@ from engine.contracts import (
     validate_view,
 )
 from engine.parsers.case_loader import CasePackage
+from engine.parsers.from_to_matrix import apply_from_to_matrix
 from engine.solvers.evaluator import evaluate_scenario
 from engine.storage.sqlite_store import LayoutStore
 from web.api.deps import (
@@ -51,6 +52,7 @@ from web.api.schemas import (
     CloneRequest,
     EvaluateRequest,
     FlowElementRequest,
+    FromToMatrixRequest,
     StationElementRequest,
 )
 
@@ -823,4 +825,56 @@ def delete_flow_element(
         "anchors": reloaded.anchors,
         "inputHashes": result.input_hashes,
         "evaluation": evaluation_payload(result),
+    }
+
+
+@router.put("/{case_id}/scenarios/{scenario_id}/elements/from-to-matrix")
+def update_from_to_matrix_route(
+    case_id: str,
+    scenario_id: str,
+    body: FromToMatrixRequest,
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    locator = resolve_case(settings, case_id)
+    ref = resolve_scenario(locator, scenario_id)
+    _require_writable(ref, "编辑 From-To 矩阵")
+    result = apply_from_to_matrix(
+        ref.package.anchors,
+        [cell.model_dump() for cell in body.cells],
+        default_equipment_id=body.defaultEquipmentId,
+        created_at=now_iso(),
+        zero_policy=body.zeroPolicy,
+        dry_run=body.dryRun,
+        case=ref.package,
+        scenario=ref.scenario,
+        evaluator=evaluate_scenario,
+    )
+    if not result.get("valid"):
+        if body.dryRun:
+            result.pop("anchors", None)
+            result["evaluationPreview"] = None
+            return result
+        raise ApiError(422, "IMPORT_VALIDATION_FAILED", "From-To 矩阵校验失败，未写入磁盘。", result.get("issues", []))
+    if body.dryRun:
+        preview = result.get("evaluation")
+        result.pop("anchors", None)
+        result["evaluationPreview"] = evaluation_payload(preview) if preview is not None else None
+        result.pop("evaluation", None)
+        return result
+    write_json_atomic(ref.package.case_dir / "anchors.json", result["anchors"])
+    reloaded, evaluated = _reload_and_evaluate(ref.package, scenario_id)
+    store = LayoutStore(settings.db_path)
+    try:
+        store.save_receipt(evaluated.receipt)
+    finally:
+        store.close()
+    return {
+        "valid": True,
+        "dryRun": False,
+        "summary": result["summary"],
+        "changes": result["changes"],
+        "issues": result["issues"],
+        "anchors": reloaded.anchors,
+        "inputHashes": evaluated.input_hashes,
+        "evaluation": evaluation_payload(evaluated),
     }

@@ -76,6 +76,7 @@ def solver_capabilities() -> dict[str, Any]:
         "localSearch": {"available": True},
         "hexalyExcelExport": {"available": True},
         "dxfImport": probe_dxf(),
+        "dxfExport": probe_dxf(),
     }
 
 

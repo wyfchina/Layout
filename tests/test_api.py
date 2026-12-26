@@ -26,6 +26,7 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 from PIL import Image
 
+from engine.exporters.dxf_exporter import DxfExportError
 from engine.exporters.hexaly_excel_exporter import SHEET_DASHBOARD, SHEET_NAMES
 from engine.exporters.template_exporter import SHEET_FLOWS, export_template_bytes
 from engine.parsers.case_loader import load_case
@@ -34,6 +35,7 @@ from engine.storage.sqlite_store import LayoutStore
 from web.api.deps import Settings, get_settings, scenario_with_layout
 from web.api.jobs import load_job_row, shutdown_job_managers
 from web.api.main import app
+from web.api.routers import dxf_export as dxf_export_router
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CASE_ID = "bm_mfg_wh_01"
@@ -1143,15 +1145,15 @@ def _workspace_entries(settings: Settings) -> list[str]:
     return sorted(item.name for item in directory.iterdir()) if directory.is_dir() else []
 
 
-def test_business_route_count_is_41() -> None:
-    """阶段 4C 补丁后业务接口由 40 条增至 41 条（新增 #41 删除工作区草稿情景；``/api/health`` 不计入，合计 42 条）。"""
+def test_business_route_count_is_43() -> None:
+    """阶段 5A-1 后业务接口为 43 条，含健康检查共 44 条。"""
     business = [
         route.path
         for route in app.routes
         if getattr(route, "path", "").startswith("/api") and route.path != "/api/health"
     ]
-    assert len(business) == 41
-    assert app.description.endswith("41 个 REST 接口，全部计算复用阶段 1 确定性引擎。")
+    assert len(business) == 43
+    assert app.description.endswith("43 个 REST 接口，全部计算复用阶段 1 确定性引擎。")
     assert "/api/solvers/capabilities" in business
     assert "/api/cases/{case_id}/scenarios/{scenario_id}/export/hexaly-excel" in business
     assert "/api/cases/{case_id}/scenarios/{scenario_id}/import/hexaly-excel" in business
@@ -1166,7 +1168,71 @@ def test_business_route_count_is_41() -> None:
         and "DELETE" in (getattr(route, "methods", None) or set())
     ]
     assert len(delete_scenario) == 1
-    assert len([route for route in app.routes if getattr(route, "path", "").startswith("/api")]) == 42
+    assert len([route for route in app.routes if getattr(route, "path", "").startswith("/api")]) == 44
+
+
+def test_stage5a1_dxf_export_and_from_to_routes(client: TestClient, settings: Settings) -> None:
+    capabilities = client.get("/api/solvers/capabilities")
+    assert capabilities.status_code == 200
+    assert "dxfExport" in capabilities.json()
+    exported = client.post(f"/api/cases/{CASE_ID}/scenarios/s02_improved/export/dxf", json={"includeLayers": ["LAYOUT-BUILDING"]})
+    assert exported.status_code == 200, exported.text
+    assert exported.headers["content-type"].startswith("application/dxf")
+    assert b"LAYOUT-BUILDING" in exported.content
+    assert not settings.db_path.exists()
+    invalid_layer = client.post(f"/api/cases/{CASE_ID}/scenarios/s02_improved/export/dxf", json={"includeLayers": ["UNSAFE-LAYER"]})
+    assert invalid_layer.status_code == 422
+    missing = client.post(f"/api/cases/{CASE_ID}/scenarios/no-such-scenario/export/dxf", json={})
+    assert missing.status_code == 404
+    readonly = client.put(f"/api/cases/{CASE_ID}/scenarios/s02_improved/elements/from-to-matrix", json={"defaultEquipmentId": "eqp-forklift-2t", "cells": []})
+    assert readonly.status_code == 403
+    _clone(client)
+    review = client.post(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}/governance/review", json={})
+    assert review.status_code == 201
+    payload = review.json()
+    for finding in payload["mandatoryFindingIds"]:
+        ack = client.post(
+            f"/api/governance/reviews/{payload['reviewId']}/acknowledge",
+            json={"findingId": finding, "action": "accepted_risk", "rationale": "仅供隔离测试验证签认失效", "signerName": "测试员"},
+        )
+        assert ack.status_code == 200
+    url = f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}/export/dxf"
+    assert "治理门控：已签认放行" in client.post(url, json={"preset": "relocation"}).content.decode()
+    db_before = settings.db_path.read_bytes()
+    anchors_path = settings.workspaces_dir / CASE_ID / "anchors.json"
+    before = anchors_path.read_bytes()
+    request = {"dryRun": True, "defaultEquipmentId": "eqp-forklift-2t", "cells": [{"fromRoleId": "role-asm-01", "toRoleId": "role-qa-01", "tripCountPerPeriod": 3}]}
+    preview = client.put(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}/elements/from-to-matrix", json=request)
+    assert preview.status_code == 200 and preview.json()["valid"] is True
+    assert anchors_path.read_bytes() == before and settings.db_path.read_bytes() == db_before
+    request["dryRun"] = False
+    saved = client.put(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}/elements/from-to-matrix", json=request)
+    assert saved.status_code == 200 and saved.json()["summary"]["created"] == 1
+    assert isinstance(saved.json()["issues"], list)
+    assert anchors_path.read_bytes() != before
+    reviews = client.get(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}/governance/reviews").json()["reviews"]
+    assert reviews[0]["gateStatus"] == "stale"
+    assert "治理门控：已过期" in client.post(url, json={}).content.decode()
+    invalid = {"dryRun": False, "defaultEquipmentId": "eqp-forklift-2t", "cells": [{"fromRoleId": "missing-role", "toRoleId": "role-qa-01", "tripCountPerPeriod": -1}]}
+    current = anchors_path.read_bytes()
+    rejected = client.put(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}/elements/from-to-matrix", json=invalid)
+    assert rejected.status_code == 422 and anchors_path.read_bytes() == current
+
+
+def test_stage5a1_dxf_route_maps_missing_engine_to_503(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unavailable(*_args: Any, **_kwargs: Any) -> bytes:
+        raise DxfExportError(
+            "DXF_ENGINE_UNAVAILABLE",
+            "本机未安装 DXF 解析依赖 ezdxf，请先安装可选依赖。",
+            status_code=503,
+        )
+
+    monkeypatch.setattr(dxf_export_router, "export_dxf", unavailable)
+    response = client.post(f"/api/cases/{CASE_ID}/scenarios/s02_improved/export/dxf", json={})
+    assert response.status_code == 503
+    assert response.json()["errorCode"] == "DXF_ENGINE_UNAVAILABLE"
 
 
 def test_create_case_returns_business_summary(client: TestClient, settings: Settings) -> None:
