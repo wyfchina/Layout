@@ -205,6 +205,8 @@ CAD 图纸只有图层与几何，**没有业务概念**；而冻结契约要求
 | 长度与净宽 | `lengthM` 由两端点欧氏距离计算；**`widthM` 只能来自映射表，不得从线宽推断** |
 | ID 生成 | `obstacleId` / `nodeId` / `edgeId` 由 `<图层 slug>-<序号>` 生成（slug 仅保留 `[a-zA-Z0-9_-]`，中文图层名回退稳定短哈希 `l-<sha6>`），须过 `ID_PATTERN = ^[a-zA-Z0-9_-]{1,64}$`；冲突报 `error` |
 | 文件与体量限制 | 仅允许 `.dxf`；上传 `.dwg` 返回 `400 INVALID_FILE` 并附中文另存为 DXF 指引；大小上限 **`20 MB`**（超限 `413 FILE_TOO_LARGE`）；模型空间实体总数上限 **`50,000`**（超限 `422 ENTITY_LIMIT_EXCEEDED`） |
+| 文本解码与换行归一化（4C-1 实施回写） | 上传字节按 `utf-8-sig` → `gb18030` → `cp1252`（`errors="replace"`）顺序解码，兼容 UTF-8 BOM 与 Windows 中文 AutoCAD / 浩辰 / 中望导出的 ANSI_936 中文图层名；交给 `ezdxf.read` 前统一换行符为 LF（`\r\n` / `\r` → `\n`），避免 CRLF 换行被误判为 AC1009（R12）且模型空间为空 |
+| 原点说明与多边形绕向（4C-1 实施回写） | 合并后 `coordinateSystem.originLabel` 取映射表 `origin.label`（人填原点说明）；新生成多边形统一规整为逆时针（CCW） |
 | 渲染底图（可选） | `renderFloorplanPng = true` 时，用 `Pillow` 将转换后的模型空间线段/多段线渲染为透明/浅底高对比 PNG（最长边 ≤ `2400 px`，保留 `2%` 边距），并按渲染画布精确计算 `backgroundLayer.calibrationPoints`（2 个像素角点 ↔ 对应精确世界坐标），落盘 `dxf_floorplan_<sha8>.png` |
 | 资产落盘命名 | 原始 DXF：`assets/dxf_<sha256 前 8 位>.dxf`；映射配置：`assets/dxf_mapping_<sha256 前 8 位>.json`；可选底图：`assets/dxf_floorplan_<sha256 前 8 位>.png`。**严禁使用用户原始文件名**（防路径穿越） |
 
@@ -230,7 +232,7 @@ CAD 图纸只有图层与几何，**没有业务概念**；而冻结契约要求
 4. 若工作区尚无该案例目录，先复制源案例的 `case.yaml` / `anchors.json` / `assumptions.json` 至 `output/workspaces/<case_id>/`（与 `#37` 一致）。
 5. 写入资产至 `output/workspaces/<case_id>/assets/`：`dxf_<sha8>.dxf`、`dxf_mapping_<sha8>.json`（含 `mapping`、`sourceDxfSha256`、`createdAt`、`layerCount`）、可选 `dxf_floorplan_<sha8>.png`。
 6. 复制源情景除 `layout_2d.json` 外的其他视图；原子写入 `views/layout_2d.json`（先过 `validate_view(..., "layout_2d")`）。
-7. 原子写 `scenario.yaml`：`scenarioType = candidate`、`authorityStatus = candidate_not_approved`、`temporalGroup = projected_suggestion`、`parentScenarioId`、`importSource: dxf`、`importAssetRef`、`importMappingRef`（可选 `importFloorplanRef`）、中文 `description`（注明「由 DXF 矢量直读生成，指标已由权威引擎复核；工位与流线待人工补齐」）。
+7. 原子写 `scenario.yaml`：`scenarioType = candidate`、`authorityStatus = candidate_not_approved`、`temporalGroup = projected_suggestion`、`parentScenarioId`、`importSource: dxf`、`importAssetRef`、`importMappingRef`（可选 `importFloorplanRef`）、中文 `description`（注明「由 DXF 矢量直读生成，指标已由权威引擎复核；工位与流线待人工补齐」）。另写 `dataOrigin = "simulation"`（与 `#37` Hexaly 回传同口径，4C-1 实施回写）。
 8. 落盘后 `load_case` + `evaluate_scenario` 复算，返回 `201` + `newScenarioId` / `scenarioName` / `authorityStatus` / `parentScenarioId` / `importSource` / `assetRefs` / `persistedEvaluation`（`receipt` + `inputHashes`）。
 
 ### 6.3 权限与安全（修正 v0.1 矛盾）
@@ -309,7 +311,7 @@ CAD 图纸只有图层与几何，**没有业务概念**；而冻结契约要求
   - 单元测试（`tests/test_dxf_importer.py` + `tests/test_api.py` 增量）与隔离 `uvicorn` 冒烟；留档 `docs/evidence/stage4c1-verification.md`。
 - **阶段 4C-2（前端）**：
   - DXF 导入向导（图层清单 → 映射表与刚体对齐 → 复用历史映射 → 预检错误表与业务脱敏 → 采纳为草稿并刷新对比表）；
-  - 升级 `CanvasStage.tsx` 的 `FloorLayer` 支持非矩形 `floorBoundary` `<path>` + `<clipPath>` 网格裁剪；
+  - 升级共享场景组件 `web/ui/src/components/canvasScene.tsx` 的 `FloorLayer`（主画布 `CanvasStage` 与只读联动预览 `LinkedPreviewCanvas` 共用同一 `FloorLayer`；`clipPath` id 以 `idPrefix` 隔离）支持非矩形 `floorBoundary` `<path>` + `<clipPath>` 网格裁剪（4C-2 实施回写）；
   - `1440×900` 端到端实测与留档 `docs/evidence/stage4c-verification.md` + 截图。
 - **阶段 4C-3（可选，后续）**：DWG 转换前置、工位候选辅助建位、《图层命名规范》定版。
 

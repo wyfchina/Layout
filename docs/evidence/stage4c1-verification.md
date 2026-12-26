@@ -161,3 +161,45 @@ bm_mfg_wh_01/scenarios/smoke-4c1-01/views/layout_2d.json
 
 已知取舍：冲突提示文案沿用原句「工作区已存在同名情景：{target_id}」（按「仅 1 行改动」约束未改文案），
 错误码仍为 `SCENARIO_ALREADY_EXISTS`；若需在文案上区分「与只读基准同名」，可另行追加一行。
+
+## 10. CRLF 与中文编码解码修复记录（2026-12-26，4C-2 复审后追加）
+
+问题来源：4C-2 隔离实测发现，由 `ezdxf.saveas` 在 Windows 写出的 **CRLF 换行** DXF 经后端
+`engine/parsers/dxf_importer.py::_read_document()`（`ezdxf.read(io.StringIO(text))`）解析为空：
+`dxfversion = AC1009`（R12）、模型空间 **0 实体**、`$INSUNITS = 6 / Meters`；同一文件用 `ezdxf.readfile` 读出
+`AC1024` / 11 实体 / `insunits = 4`，转 LF 后走后端同一路径即正常。
+
+修复（仅后端 1 个函数，`_read_document(payload: bytes)`）：
+
+1. **解码顺序**：`utf-8-sig` → `gb18030` → `cp1252`（`errors="replace"`），兼容 UTF-8 BOM 与
+   Windows 中文 AutoCAD / 浩辰 / 中望导出的 ANSI_936 中文图层名。
+2. **换行归一化**：交给 `ezdxf.read(io.StringIO(text))` 之前统一
+   `text = text.replace("\r\n", "\n").replace("\r", "\n")`。
+3. 二进制 DXF 门禁（`payload[:18].lower().startswith(b"autocad binary dxf")` → `400 INVALID_FILE`）
+   与 `ezdxf` 缺包 `503 DXF_ENGINE_UNAVAILABLE`、解析失败 `400 INVALID_FILE` 分支均未改动。
+
+修复前后对照（同一夹具，内存生成后分别构造 LF / CRLF / UTF-8 BOM / GB18030）：
+
+| 载荷 | 修复前 | 修复后 |
+| --- | --- | --- |
+| LF | `AC1024` / `insunits=4` / 实体齐全 | 不变 |
+| CRLF | `AC1009` / `insunits=6` / **0 实体** | `AC1024` / `insunits=4` / 实体齐全（与 LF 逐项一致） |
+| UTF-8 BOM | `DXFStructureError: Invalid group code "﻿  0"`（→ `400 INVALID_FILE`） | `AC1024` / `insunits=4` / 图层名准确 |
+| GB18030（ANSI_936 中文图层） | `cp1252` 兜底导致图层名乱码（`Ç½Ìå` / `Í¨µÀ`） | `AC1024` / `insunits=4` / 图层名 `墙体`、`通道` 准确 |
+
+新增回归用例（`tests/test_dxf_importer.py`）：
+
+- `test_windows_crlf_dxf_matches_lf_version`：显式把 LF 夹具转成 CRLF，断言 `dxfversion` 与 LF 版一致且 `!= AC1009`、
+  `$INSUNITS == 4`、模型空间实体类型与图层序列逐项一致，并通过 `import_dxf` 断言 `mode=layers`、
+  `insunits / insunitsName / modelspaceEntityCount / layerStats` 与 LF 版完全相同。
+- `test_bom_and_gb18030_chinese_layers_decode_exactly`：对 UTF-8 BOM 与 GB18030 两种载荷断言中文图层名
+  `墙体` / `通道` 精确出现在 `layerStats`（无乱码）、`insunits == 4`、`modelspaceEntityCount == 2`。
+
+回归复跑：`python -m pytest -o addopts="" -q` → `250 passed in 41.38s`（`248 → 250`）；
+`python -m ruff check engine web scripts tests` → `All checks passed!`；路由清点不变（业务 40 / 含 health 41）；
+前端未受影响（4C-2 已于 `bc42381` 提交）；本节随本笔 `fix(stage4c-1)` 补丁一并提交，**未执行 `git push`**。
+
+同步回写：`docs/stage4c-cad-dxf-import-design.md` §5 补「文本解码与换行归一化」「原点说明与多边形绕向」两行、
+§6.2 第 7 条补 `dataOrigin = "simulation"`、§11 补记 `FloorLayer` 位于 `web/ui/src/components/canvasScene.tsx`；
+`docs/README.md` 证据索引加入 `stage4c1-verification.md`、`stage4c-verification.md` 与 `stage4c-shots/`。
+

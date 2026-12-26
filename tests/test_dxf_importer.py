@@ -1011,3 +1011,55 @@ def _read_yaml(path: Path) -> dict[str, Any]:
 
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
     return data if isinstance(data, dict) else {}
+
+
+# ---------------------------------------------------------------------------
+# 换行与中文编码归一化（Windows CRLF / UTF-8 BOM / GB18030）
+# ---------------------------------------------------------------------------
+
+
+def test_windows_crlf_dxf_matches_lf_version(case_package: CasePackage, scenario: ScenarioPackage) -> None:
+    """Windows CRLF 换行必须与 LF 版逐项一致（修复前被 ezdxf 误判为 AC1009 / 模型空间 0 实体）。"""
+    lf_payload = _dxf_bytes(_standard_build)
+    assert b"\r\n" not in lf_payload  # 夹具默认 LF，CRLF 由本用例显式构造
+    crlf_payload = lf_payload.replace(b"\n", b"\r\n")
+
+    lf_doc = dxf_module._read_document(lf_payload)
+    crlf_doc = dxf_module._read_document(crlf_payload)
+    assert crlf_doc.dxfversion == lf_doc.dxfversion != "AC1009"
+    assert crlf_doc.header["$INSUNITS"] == lf_doc.header["$INSUNITS"] == 4
+    assert len(crlf_doc.modelspace()) == len(lf_doc.modelspace()) > 0
+    assert [(item.dxftype(), item.dxf.layer) for item in crlf_doc.modelspace()] == [
+        (item.dxftype(), item.dxf.layer) for item in lf_doc.modelspace()
+    ]
+
+    lf_result = import_dxf(case_package, scenario, lf_payload, filename="plant.dxf")
+    crlf_result = import_dxf(case_package, scenario, crlf_payload, filename="plant.dxf")
+    assert crlf_result["mode"] == "layers"
+    assert crlf_result["insunits"] == lf_result["insunits"] == 4
+    assert crlf_result["insunitsName"] == lf_result["insunitsName"] == "Millimeters"
+    assert crlf_result["modelspaceEntityCount"] == lf_result["modelspaceEntityCount"] == 9
+    assert crlf_result["layerStats"] == lf_result["layerStats"]
+
+
+def test_bom_and_gb18030_chinese_layers_decode_exactly(
+    case_package: CasePackage, scenario: ScenarioPackage
+) -> None:
+    """UTF-8 BOM 与 GB18030（ANSI_936）中文图层名必须准确解析，不出现乱码。"""
+
+    def build(_doc: Any, msp: Any) -> None:
+        msp.add_lwpolyline([(0, 0), (10000, 0), (10000, 10000), (0, 10000)], close=True, dxfattribs={"layer": "墙体"})
+        msp.add_line((0, 0), (10000, 0), dxfattribs={"layer": "通道"})
+
+    text = _dxf_bytes(build).decode("utf-8")
+    payloads = {
+        "utf-8-bom": b"\xef\xbb\xbf" + text.encode("utf-8"),
+        "gb18030": text.encode("gb18030"),
+    }
+    for name, payload in payloads.items():
+        result = import_dxf(case_package, scenario, payload, filename="plant.dxf")
+        layers = {item["layer"] for item in result["layerStats"]}
+        assert {"墙体", "通道"} <= layers, name
+        assert result["insunits"] == 4, name
+        assert result["insunitsName"] == "Millimeters", name
+        assert result["modelspaceEntityCount"] == 2, name

@@ -275,10 +275,20 @@ def _read_document(payload: bytes) -> Any:
             f"检测到二进制 DXF。{PARSE_GUIDANCE}",
             status_code=400,
         )
-    try:
-        text = payload.decode("utf-8")
-    except UnicodeDecodeError:
+    # 解码顺序：utf-8-sig（兼容 UTF-8 BOM）→ gb18030（兼容 Windows 中文 AutoCAD / 浩辰 / 中望
+    # 导出的 ANSI_936 中文图层）→ cp1252 兜底（errors="replace"，保证不因编码直接拒收）。
+    text: str | None = None
+    for encoding in ("utf-8-sig", "gb18030"):
+        try:
+            text = payload.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    if text is None:
         text = payload.decode("cp1252", errors="replace")
+    # ezdxf.read 对 CRLF 换行会把 ASCII DXF 误判为 AC1009（R12）且模型空间为空，
+    # 因此在解析前统一为 LF。
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     try:
         return ezdxf.read(io.StringIO(text))
     except Exception as exc:  # noqa: BLE001 - ezdxf 抛多种解析异常，统一转结构化错误
