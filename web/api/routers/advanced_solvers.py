@@ -2,8 +2,9 @@
 
 安全边界（设计 §5）：
 
-- ``#35 GET /api/solvers/capabilities``：只读探测，实时调用 ``probe_gurobi()``，
-  缺包或无授权时如实返回 ``available=false`` 与 ``reason``，不抛错、不安装依赖；
+- ``#35 GET /api/solvers/capabilities``：只读探测，实时调用 ``probe_gurobi()`` 与
+  ``probe_dxf()``（阶段 4C-1），缺包或无授权时如实返回 ``available=false`` 与 ``reason``，
+  不抛错、不安装依赖；
 - ``#36 POST .../export/hexaly-excel``：零写盘导出 6 页签工作簿二进制流，
   缺少 ``solver_opt`` 且未提供 ``solverOptOverride`` 时返回 ``422 SOLVER_OPT_MISSING``；
 - ``#37 POST .../import/hexaly-excel``：限 ``.xlsx`` 且 ``≤ 10 MB``，
@@ -25,6 +26,7 @@ from fastapi.responses import JSONResponse, Response
 from engine.contracts import validate_view
 from engine.exporters.hexaly_excel_exporter import export_hexaly_workbook
 from engine.parsers.case_builder import CaseConflictError
+from engine.parsers.dxf_importer import probe_dxf
 from engine.parsers.hexaly_excel_importer import HexalyImportError, import_hexaly_workbook
 from engine.solvers.gurobi_solver import probe_gurobi
 from web.api.deps import (
@@ -67,12 +69,13 @@ def _issues_from(exc: HexalyImportError) -> list[dict[str, str]]:
 
 @router.get("/solvers/capabilities")
 def solver_capabilities() -> dict[str, Any]:
-    """返回各求解后端可用性（``gurobi`` 为实时探测结果，缺包/无授权如实标注）。"""
+    """返回各求解后端可用性（``gurobi`` / ``dxfImport`` 为实时探测结果，缺包如实标注）。"""
     return {
         "cpSat": {"available": True},
         "gurobi": probe_gurobi(),
         "localSearch": {"available": True},
         "hexalyExcelExport": {"available": True},
+        "dxfImport": probe_dxf(),
     }
 
 

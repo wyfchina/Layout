@@ -4,7 +4,8 @@
 SHA-256 不变、契约写前 422 拦截、clone → 拖动 evaluate（无副作用）→ PUT 落盘与回执入库、
 heatmap 分视图哈希隔离、新增工位/流线双校验与草稿身份强制标记、草稿删除工位/流线闭环；
 阶段 3A 追加：寻优任务生命周期与候选采纳、敏感性/拥堵无副作用推演、治理审查签认与过期、
-导出报告的治理门控提示与签认附录。
+导出报告的治理门控提示与签认附录；阶段 4C-1 追加：#38 DXF 矢量直读导入（全状态码分支）、
+#39 导入资产读取（白名单 + 越界校验）、#40 映射配置列表与 #35 的 ``dxfImport`` 能力字段。
 """
 
 from __future__ import annotations
@@ -1141,19 +1142,22 @@ def _workspace_entries(settings: Settings) -> list[str]:
     return sorted(item.name for item in directory.iterdir()) if directory.is_dir() else []
 
 
-def test_business_route_count_is_37() -> None:
-    """阶段 4B-1 后业务接口由 34 条增至 37 条（``/api/health`` 不计入，合计 38 条）。"""
+def test_business_route_count_is_40() -> None:
+    """阶段 4C-1 后业务接口由 37 条增至 40 条（``/api/health`` 不计入，合计 41 条）。"""
     business = [
         route.path
         for route in app.routes
         if getattr(route, "path", "").startswith("/api") and route.path != "/api/health"
     ]
-    assert len(business) == 37
-    assert app.description.endswith("37 个 REST 接口，全部计算复用阶段 1 确定性引擎。")
+    assert len(business) == 40
+    assert app.description.endswith("40 个 REST 接口，全部计算复用阶段 1 确定性引擎。")
     assert "/api/solvers/capabilities" in business
     assert "/api/cases/{case_id}/scenarios/{scenario_id}/export/hexaly-excel" in business
     assert "/api/cases/{case_id}/scenarios/{scenario_id}/import/hexaly-excel" in business
-    assert len([route for route in app.routes if getattr(route, "path", "").startswith("/api")]) == 38
+    assert "/api/cases/{case_id}/scenarios/{scenario_id}/import/dxf" in business
+    assert "/api/cases/{case_id}/assets/dxf/{filename}" in business
+    assert "/api/cases/{case_id}/import/dxf/mappings" in business
+    assert len([route for route in app.routes if getattr(route, "path", "").startswith("/api")]) == 41
 
 
 def test_create_case_returns_business_summary(client: TestClient, settings: Settings) -> None:
@@ -1683,4 +1687,310 @@ def test_hexaly_import_accepts_solver_opt_override_for_scenario_without_view(
     assert invalid_contract.json()["errorCode"] == "CONTRACT_VIOLATION"
 
     # 只读基准零变动
+    assert _benchmark_hashes() == before
+
+
+# ---------------------------------------------------------------------------
+# 阶段 4C-1：接口 #38–#40（DXF 矢量直读导入、导入资产读取、映射配置列表）
+# ---------------------------------------------------------------------------
+
+DXF_MIME = "application/dxf"
+DXF_IMPORT_URL = f"/api/cases/{CASE_ID}/scenarios/s01_baseline/import/dxf"
+
+
+def _dxf_payload() -> bytes:
+    """内存生成 DXF 夹具（mm）：厂房 40×30 m、一面墙、一个圆柱、十字走廊、工位块与标注。"""
+    ezdxf = pytest.importorskip("ezdxf", reason="DXF 接口测试需要 ezdxf>=1.3")
+    doc = ezdxf.new("R2010")
+    doc.header["$INSUNITS"] = 4
+    msp = doc.modelspace()
+    msp.add_lwpolyline([(0, 0), (40000, 0), (40000, 30000), (0, 30000)], close=True, dxfattribs={"layer": "FLOOR"})
+    msp.add_lwpolyline([(5000, 5000), (9000, 5000), (9000, 9000), (5000, 9000)], close=True, dxfattribs={"layer": "WALL"})
+    msp.add_circle((30000, 20000), 500, dxfattribs={"layer": "COLUMN"})
+    msp.add_line((0, 15000), (40000, 15000), dxfattribs={"layer": "AISLE"})
+    msp.add_line((20000, 0), (20000, 30000), dxfattribs={"layer": "AISLE"})
+    msp.add_text("CNC-01", dxfattribs={"layer": "LABEL", "insert": (12000, 12000)})
+    block = doc.blocks.new(name="STATION_A")
+    block.add_circle((0, 0), 100)
+    msp.add_blockref("STATION_A", (12000, 12000), dxfattribs={"layer": "STATION"})
+    msp.add_line((0, 0), (100, 0), dxfattribs={"layer": "TITLEBLOCK"})
+    stream = io.StringIO()
+    doc.write(stream)
+    return stream.getvalue().encode("utf-8")
+
+
+def _dxf_mapping() -> dict[str, Any]:
+    return {
+        "unit": "mm",
+        "origin": {
+            "label": "厂房西南角内墙交点",
+            "dxfX": 0.0,
+            "dxfY": 0.0,
+            "worldX": 0.0,
+            "worldY": 0.0,
+            "rotationDeg": 0.0,
+        },
+        "layers": [
+            {"layer": "FLOOR", "role": "floor_boundary"},
+            {"layer": "WALL", "role": "obstacle", "obstacleType": "wall", "blocksRouting": True},
+            {"layer": "COLUMN", "role": "obstacle", "obstacleType": "column", "blocksRouting": True},
+            {
+                "layer": "AISLE",
+                "role": "aisle",
+                "widthM": 3.0,
+                "allowedModes": ["forklift", "agv"],
+                "oneWay": False,
+                "costMultiplier": 1.0,
+            },
+            {"layer": "STATION", "role": "station_hint"},
+            {"layer": "LABEL", "role": "label_hint"},
+            {"layer": "TITLEBLOCK", "role": "ignore"},
+        ],
+        "arcPolicy": "approximate",
+        "mergePolicy": "replace_mapped",
+        "renderFloorplanPng": False,
+    }
+
+
+def _dxf_mapping_form(**overrides: Any) -> str:
+    mapping = _dxf_mapping()
+    mapping.update(overrides)
+    return json.dumps(mapping, ensure_ascii=False)
+
+
+def test_solver_capabilities_reports_dxf_import(client: TestClient) -> None:
+    response = client.get("/api/solvers/capabilities")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert set(body["dxfImport"]) == {"available", "version", "reason"}
+    assert isinstance(body["dxfImport"]["available"], bool)
+    if body["dxfImport"]["available"]:
+        assert isinstance(body["dxfImport"]["version"], str)
+        assert body["dxfImport"]["reason"] is None
+    else:
+        assert body["dxfImport"]["reason"] == "EZDXF_NOT_INSTALLED"
+
+
+def test_dxf_import_layers_and_preview(client: TestClient, settings: Settings) -> None:
+    before = _benchmark_hashes()
+    payload = _dxf_payload()
+
+    layers = client.post(
+        DXF_IMPORT_URL,
+        files={"file": ("plant.dxf", payload, DXF_MIME)},
+        data={"dryRun": "true"},
+    )
+    assert layers.status_code == 200, layers.text
+    body = layers.json()
+    assert body["mode"] == "layers"
+    assert body["valid"] is True
+    assert body["insunits"] == 4
+    assert body["insunitsName"] == "Millimeters"
+    stats = {item["layer"]: item for item in body["layerStats"]}
+    assert stats["AISLE"]["byType"] == {"LINE": 2}
+    assert body["blockHints"][0]["blockName"] == "STATION_A"
+
+    preview = client.post(
+        DXF_IMPORT_URL,
+        files={"file": ("plant.dxf", payload, DXF_MIME)},
+        data={"dryRun": "true", "mapping": _dxf_mapping_form()},
+    )
+    assert preview.status_code == 200, preview.text
+    preview_body = preview.json()
+    assert preview_body["mode"] == "preview"
+    assert preview_body["dryRun"] is True
+    assert preview_body["valid"] is True
+    assert preview_body["errorCount"] == 0
+    assert preview_body["geometryPreview"]["splitIntersectionCount"] == 1
+    assert preview_body["evaluationPreview"]["receipt"]
+    assert preview_body["stationHints"][0]["label"] == "CNC-01"
+
+    # 预检严格零写盘、只读基准零变动
+    assert not (settings.workspaces_dir / CASE_ID).exists()
+    assert _benchmark_hashes() == before
+
+
+def test_dxf_import_error_branches(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    payload = _dxf_payload()
+
+    dwg = client.post(
+        DXF_IMPORT_URL,
+        files={"file": ("plant.dwg", b"AC1032", "application/acad")},
+        data={"dryRun": "true"},
+    )
+    assert dwg.status_code == 400
+    assert dwg.json()["errorCode"] == "INVALID_FILE"
+    assert "另存为" in dwg.json()["message"]
+
+    malformed = client.post(
+        DXF_IMPORT_URL,
+        files={"file": ("plant.dxf", payload, DXF_MIME)},
+        data={"dryRun": "true", "mapping": "{不是 JSON"},
+    )
+    assert malformed.status_code == 400
+    assert malformed.json()["errorCode"] == "INVALID_PARAMETER"
+
+    not_object = client.post(
+        DXF_IMPORT_URL,
+        files={"file": ("plant.dxf", payload, DXF_MIME)},
+        data={"dryRun": "true", "mapping": "[1, 2, 3]"},
+    )
+    assert not_object.status_code == 400
+    assert not_object.json()["errorCode"] == "INVALID_PARAMETER"
+
+    oversize = client.post(
+        DXF_IMPORT_URL,
+        files={"file": ("huge.dxf", b"0" * (20 * 1024 * 1024 + 1), DXF_MIME)},
+        data={"dryRun": "true"},
+    )
+    assert oversize.status_code == 413
+    assert oversize.json()["errorCode"] == "FILE_TOO_LARGE"
+
+    # 实体上限用模块常量打桩（真实生成 50,000+ 实体过重）
+    from engine.parsers import dxf_importer as dxf_engine
+
+    monkeypatch.setattr(dxf_engine, "MAX_MODELSPACE_ENTITIES", 2)
+    too_many = client.post(
+        DXF_IMPORT_URL,
+        files={"file": ("plant.dxf", payload, DXF_MIME)},
+        data={"dryRun": "true"},
+    )
+    assert too_many.status_code == 422
+    assert too_many.json()["errorCode"] == "ENTITY_LIMIT_EXCEEDED"
+    monkeypatch.undo()
+
+    # 预检有 error 时落盘必须被拦（422）
+    blocked = client.post(
+        DXF_IMPORT_URL,
+        files={"file": ("plant.dxf", payload, DXF_MIME)},
+        data={
+            "dryRun": "false",
+            "newScenarioId": "dxf-api-blocked",
+            "mapping": json.dumps(
+                {
+                    **_dxf_mapping(),
+                    "layers": [{"layer": "WALL", "role": "obstacle", "blocksRouting": True}],
+                },
+                ensure_ascii=False,
+            ),
+        },
+    )
+    assert blocked.status_code == 422
+    assert blocked.json()["errorCode"] == "IMPORT_VALIDATION_FAILED"
+    assert blocked.json()["issues"]
+
+    # 缺 ezdxf 时整条链路 503
+    from web.api.routers import dxf_import as dxf_router
+
+    monkeypatch.setattr(
+        dxf_router,
+        "probe_dxf",
+        lambda: {"available": False, "version": None, "reason": "EZDXF_NOT_INSTALLED"},
+    )
+    unavailable = client.post(
+        DXF_IMPORT_URL,
+        files={"file": ("plant.dxf", payload, DXF_MIME)},
+        data={"dryRun": "true"},
+    )
+    assert unavailable.status_code == 503
+    assert unavailable.json()["errorCode"] == "DXF_ENGINE_UNAVAILABLE"
+
+
+def test_dxf_import_commit_assets_and_mappings(client: TestClient, settings: Settings) -> None:
+    before = _benchmark_hashes()
+    payload = _dxf_payload()
+
+    empty = client.get(f"/api/cases/{CASE_ID}/import/dxf/mappings")
+    assert empty.status_code == 200
+    assert empty.json()["mappings"] == []
+
+    committed = client.post(
+        DXF_IMPORT_URL,
+        files={"file": ("plant.dxf", payload, DXF_MIME)},
+        data={
+            "dryRun": "false",
+            "newScenarioId": "dxf-api-01",
+            "scenarioName": "DXF 接口草稿",
+            "mapping": _dxf_mapping_form(),
+        },
+    )
+    assert committed.status_code == 201, committed.text
+    created = committed.json()
+    assert created["newScenarioId"] == "dxf-api-01"
+    assert created["authorityStatus"] == "candidate_not_approved"
+    assert created["temporalGroup"] == "projected_suggestion"
+    assert created["importSource"] == "dxf"
+    assert created["parentScenarioId"] == "s01_baseline"
+    assert created["persistedEvaluation"]["receipt"]
+
+    assets_dir = settings.workspaces_dir / CASE_ID / "assets"
+    dxf_name = created["assetRefs"]["dxf"]
+    mapping_name = created["assetRefs"]["mapping"]
+    assert (assets_dir / dxf_name).is_file()
+    assert (assets_dir / mapping_name).is_file()
+    assert (
+        settings.workspaces_dir / CASE_ID / "scenarios" / "dxf-api-01" / "views" / "layout_2d.json"
+    ).exists()
+
+    # #39 读回（媒体类型与字节一致）
+    read_dxf = client.get(f"/api/cases/{CASE_ID}/assets/dxf/{dxf_name}")
+    assert read_dxf.status_code == 200
+    assert read_dxf.headers["content-type"].startswith(DXF_MIME)
+    assert read_dxf.content == (assets_dir / dxf_name).read_bytes()
+
+    read_mapping = client.get(f"/api/cases/{CASE_ID}/assets/dxf/{mapping_name}")
+    assert read_mapping.status_code == 200
+    assert read_mapping.headers["content-type"].startswith("application/json")
+    assert read_mapping.json()["sourceDxfSha256"] == created["sourceDxfSha256"]
+    assert read_mapping.json()["layerCount"] == 7
+
+    # #39 非法文件名与越界一律 400，合法但缺失 404
+    for illegal in ("case.yaml", "dxf_1234abcd.exe", "dxf_mapping_1234abcd.JSON", "..%5C..%5Ccase.yaml"):
+        rejected = client.get(f"/api/cases/{CASE_ID}/assets/dxf/{illegal}")
+        assert rejected.status_code == 400, illegal
+        assert rejected.json()["errorCode"] == "INVALID_PATH_PARAM"
+    missing = client.get(f"/api/cases/{CASE_ID}/assets/dxf/dxf_00000000.dxf")
+    assert missing.status_code == 404
+    assert missing.json()["errorCode"] == "ASSET_NOT_FOUND"
+
+    # #40 列示已保存映射配置（含可复用的 mapping 原文，对齐设计 §7）
+    listed = client.get(f"/api/cases/{CASE_ID}/import/dxf/mappings")
+    assert listed.status_code == 200
+    entries = listed.json()["mappings"]
+    assert len(entries) == 1
+    assert entries[0]["filename"] == mapping_name
+    assert entries[0]["url"] == f"/api/cases/{CASE_ID}/assets/dxf/{mapping_name}"
+    assert entries[0]["sourceDxfSha256"] == created["sourceDxfSha256"]
+    assert entries[0]["layerCount"] == 7
+    assert entries[0]["mapping"] == _dxf_mapping()
+
+    # 重名 409
+    duplicate = client.post(
+        DXF_IMPORT_URL,
+        files={"file": ("plant.dxf", payload, DXF_MIME)},
+        data={"dryRun": "false", "newScenarioId": "dxf-api-01", "mapping": _dxf_mapping_form()},
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["errorCode"] == "SCENARIO_ALREADY_EXISTS"
+
+    # 只读基准零变动
+    assert _benchmark_hashes() == before
+
+
+def test_dxf_import_rejects_benchmark_scenario_id(client: TestClient, settings: Settings) -> None:
+    """``newScenarioId`` 与只读基准情景同名时必须 409，且工作区零新增文件。"""
+    before = _benchmark_hashes()
+    payload = _dxf_payload()
+
+    response = client.post(
+        DXF_IMPORT_URL,
+        files={"file": ("plant.dxf", payload, DXF_MIME)},
+        data={"dryRun": "false", "newScenarioId": "s01_baseline", "mapping": _dxf_mapping_form()},
+    )
+    assert response.status_code == 409, response.text
+    assert response.json()["errorCode"] == "SCENARIO_ALREADY_EXISTS"
+
+    # 冲突判定发生在任何写入之前：工作区目录整体不存在
+    assert not (settings.workspaces_dir / CASE_ID).exists()
+    assert _workspace_entries(settings) == []
     assert _benchmark_hashes() == before

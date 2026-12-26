@@ -22,6 +22,7 @@ from web.api.routers import (
     advanced_solvers,
     cases,
     compare,
+    dxf_import,
     governance,
     import_cases,
     optimize,
@@ -42,7 +43,7 @@ def cors_origins() -> list[str]:
 app = FastAPI(
     title="Layout 布局规划工作台后端",
     version=ENGINE_VERSION,
-    description="阶段 4B-1：37 个 REST 接口，全部计算复用阶段 1 确定性引擎。",
+    description="阶段 4C-1：40 个 REST 接口，全部计算复用阶段 1 确定性引擎。",
 )
 
 app.add_middleware(
@@ -124,3 +125,4 @@ app.include_router(governance.router)
 app.include_router(governance.reviews_router)
 app.include_router(import_cases.router)
 app.include_router(advanced_solvers.router)
+app.include_router(dxf_import.router)

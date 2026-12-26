@@ -75,6 +75,7 @@ Layout/
 | 阶段 3 寻优、推演与 AI 治理设计 | `docs/stage3-optimization-and-governance-design.md` |
 | 阶段 4A 建案、导数与底图建廊设计 | `docs/stage4a-case-authoring-and-import-design.md` |
 | 阶段 4B Gurobi 后端与 Hexaly Excel 导出设计 | `docs/stage4b-advanced-solvers-and-excel-export-design.md` |
+| 阶段 4C CAD（DXF）矢量直读与图层映射设计 | `docs/stage4c-cad-dxf-import-design.md` |
 | JSON Schema 契约与关系注册表 | `profiles/`（索引见 [profiles/README.md](profiles/README.md)） |
 | 参考 PDF 原件（只读） | `docs/pdf/`（`Layout_iQ_User_Guide.pdf`、`Layout_iQ_Tutorial.pdf`） |
 | 验证证据与评测留档 | `docs/evidence/` |
