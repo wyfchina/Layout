@@ -1,0 +1,20 @@
+caseId: bm_mfg_wh_02
+caseName: 多跨机加—总装—仓储联合车间复杂基准算例
+schemaVersion: "0.1.0"
+industry: manufacturing_warehouse
+dataOrigin: synthetic_demo
+unitSystem: SI
+lengthUnit: m
+areaUnit: m2
+timeUnit: s
+evaluationPeriod: per_day
+periodWorkHours: 8.0
+periodsPerYear: 250
+targetUtilization: 0.85
+subjectiveModeDefault: normalized
+description: >
+  洁净室独立构造的 96m × 60m L 形多跨联合车间复杂基准算例：60 个工位、120 条流线
+  （68 条工艺路线流 / 40 条起止频次流 / 12 条主观关系流）、10 条通道（4 横 5 纵 +
+  检验洁净室内通道）、H2 防火墙限宽限高门洞、V2 跨间通道封闭护栏、V3/V4 单行环线、
+  洁净室门禁与 6 根立柱、1 处化学品禁行区；含现状基线、精益重排改善方案与负例注入
+  三个情景，用于验证大算例下的自动寻路、通道效率、搬运工时与年化成本口径。

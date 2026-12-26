@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "0.1.0",
+  "assumptions": [
+    {
+      "assumptionId": "asm-capex-s02",
+      "assumptionKey": "conceptualRelocationCapex",
+      "category": "capex",
+      "value": 260000.0,
+      "unit": "CNY",
+      "authorityStatus": "candidate_not_approved",
+      "temporalGroup": "projected_suggestion",
+      "dataOrigin": "simulation",
+      "rationale": "改进方案搬迁 10 个总装工位与 2 台清洗热处理设备、扩宽 H2 防火墙门洞并拆除 V2 安全护栏的初步投资估算，待工程部正式报价后替换。"
+    },
+    {
+      "assumptionId": "asm-peak-factor",
+      "assumptionKey": "conceptualPeakFactor",
+      "category": "peak_factor",
+      "value": 1.3,
+      "unit": "ratio",
+      "authorityStatus": "candidate_not_approved",
+      "temporalGroup": "projected_suggestion",
+      "dataOrigin": "simulation",
+      "rationale": "用于评估高峰时段 H2 主通道与 V4 单行段拥堵风险的假设尖峰系数，待实测班次到发曲线确认。"
+    },
+    {
+      "assumptionId": "asm-demand-multiplier",
+      "assumptionKey": "conceptualDemandMultiplier",
+      "category": "demand_multiplier",
+      "value": 1.15,
+      "unit": "ratio",
+      "authorityStatus": "candidate_not_approved",
+      "temporalGroup": "projected_suggestion",
+      "dataOrigin": "simulation",
+      "rationale": "用于敏感性压测的产量放大系数，代表下一年产能爬坡后的搬运需求，待销售与生产计划确认。"
+    }
+  ]
+}

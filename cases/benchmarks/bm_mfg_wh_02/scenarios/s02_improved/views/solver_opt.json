@@ -1,0 +1,243 @@
+{
+  "viewDomain": "solver_opt",
+  "schemaVersion": "0.1.0",
+  "solverMethod": "qap_cp_sat",
+  "timeLimitSec": 60,
+  "topN": 3,
+  "movableRoles": [
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-asm-01",
+        "revision": "rev-001"
+      },
+      "relocationPenalty": 65.0
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-asm-02",
+        "revision": "rev-001"
+      },
+      "relocationPenalty": 70.0
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-asm-03",
+        "revision": "rev-001"
+      },
+      "relocationPenalty": 75.0
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-asm-04",
+        "revision": "rev-001"
+      },
+      "relocationPenalty": 80.0
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-asm-05",
+        "revision": "rev-001"
+      },
+      "relocationPenalty": 85.0
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-asm-06",
+        "revision": "rev-001"
+      },
+      "relocationPenalty": 90.0
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-asm-07",
+        "revision": "rev-001"
+      },
+      "relocationPenalty": 95.0
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-asm-08",
+        "revision": "rev-001"
+      },
+      "relocationPenalty": 100.0
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-asm-09",
+        "revision": "rev-001"
+      },
+      "relocationPenalty": 105.0
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-asm-10",
+        "revision": "rev-001"
+      },
+      "relocationPenalty": 110.0
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-wash-03",
+        "revision": "rev-001"
+      },
+      "relocationPenalty": 150.0
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-wash-04",
+        "revision": "rev-001"
+      },
+      "relocationPenalty": 150.0
+    }
+  ],
+  "candidateSlots": [
+    {
+      "slotId": "slot-c3-n1",
+      "x": 51.5,
+      "y": 26.0,
+      "maxWidthM": 6.0,
+      "maxLengthM": 4.0,
+      "allowedCapabilities": [
+        "final-assembly",
+        "washing"
+      ]
+    },
+    {
+      "slotId": "slot-c3-n2",
+      "x": 62.5,
+      "y": 26.0,
+      "maxWidthM": 6.0,
+      "maxLengthM": 4.0,
+      "allowedCapabilities": [
+        "final-assembly",
+        "washing"
+      ]
+    },
+    {
+      "slotId": "slot-c4-n1",
+      "x": 69.5,
+      "y": 26.0,
+      "maxWidthM": 6.0,
+      "maxLengthM": 4.0,
+      "allowedCapabilities": [
+        "final-assembly"
+      ]
+    },
+    {
+      "slotId": "slot-c4-n2",
+      "x": 74.9,
+      "y": 26.0,
+      "maxWidthM": 6.0,
+      "maxLengthM": 4.0,
+      "allowedCapabilities": [
+        "final-assembly"
+      ]
+    },
+    {
+      "slotId": "slot-c4-n3",
+      "x": 80.3,
+      "y": 26.0,
+      "maxWidthM": 6.0,
+      "maxLengthM": 4.0,
+      "allowedCapabilities": [
+        "final-assembly"
+      ]
+    },
+    {
+      "slotId": "slot-c3-s1",
+      "x": 51.5,
+      "y": 34.3,
+      "maxWidthM": 6.0,
+      "maxLengthM": 4.0,
+      "allowedCapabilities": [
+        "final-assembly",
+        "washing"
+      ]
+    },
+    {
+      "slotId": "slot-c3-s2",
+      "x": 62.5,
+      "y": 34.3,
+      "maxWidthM": 6.0,
+      "maxLengthM": 4.0,
+      "allowedCapabilities": [
+        "final-assembly",
+        "washing"
+      ]
+    },
+    {
+      "slotId": "slot-c4-s1",
+      "x": 69.5,
+      "y": 34.3,
+      "maxWidthM": 6.0,
+      "maxLengthM": 4.0,
+      "allowedCapabilities": [
+        "final-assembly"
+      ]
+    },
+    {
+      "slotId": "slot-c4-s2",
+      "x": 74.9,
+      "y": 34.3,
+      "maxWidthM": 6.0,
+      "maxLengthM": 4.0,
+      "allowedCapabilities": [
+        "final-assembly"
+      ]
+    },
+    {
+      "slotId": "slot-c4-s3",
+      "x": 80.3,
+      "y": 34.3,
+      "maxWidthM": 6.0,
+      "maxLengthM": 4.0,
+      "allowedCapabilities": [
+        "final-assembly"
+      ]
+    },
+    {
+      "slotId": "slot-c2-s1",
+      "x": 34.0,
+      "y": 34.0,
+      "maxWidthM": 6.0,
+      "maxLengthM": 4.0,
+      "allowedCapabilities": [
+        "washing",
+        "heat-treat"
+      ]
+    },
+    {
+      "slotId": "slot-c2-s2",
+      "x": 44.0,
+      "y": 34.0,
+      "maxWidthM": 6.0,
+      "maxLengthM": 4.0,
+      "allowedCapabilities": [
+        "washing",
+        "heat-treat"
+      ]
+    }
+  ],
+  "allowedRotationsDeg": [
+    0,
+    180
+  ],
+  "objectiveWeights": {
+    "tvdActual": 1.0,
+    "handlingHours": 10.0,
+    "crossings": 2.0,
+    "relocationPenalty": 0.1
+  }
+}

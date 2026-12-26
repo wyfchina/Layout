@@ -1,0 +1,11 @@
+scenarioId: s01_baseline
+scenarioName: 现状基线（跨区往返 + 门洞限宽 + 单行绕行）
+scenarioType: baseline
+authorityStatus: approved
+temporalGroup: historical_current_state
+dataOrigin: synthetic_demo
+description: >
+  现状布局：总装 10 工位位于北侧西跨，远离包装与成品库；H2 主通道在 x=39m 处被防火墙
+  隔断，仅留 2.0m 宽、2.4m 限高门洞（叉车无法通行）；V2 跨间通道中段被安全护栏封闭；
+  V3 北向单行、V4 南向单行构成环线；清洗热处理区与三坐标检验区净距仅 6.0m，低于 8.0m
+  污染隔离要求。全部 120 条流线可达，但跨区绕行严重。

@@ -1,0 +1,4809 @@
+{
+  "viewDomain": "layout_2d",
+  "schemaVersion": "0.1.0",
+  "coordinateSystem": {
+    "unit": "m",
+    "handedness": "right_handed_z_up",
+    "rotationPositive": "ccw",
+    "originLabel": "厂房西南角（收货月台侧外墙内皮）为原点，+X 向东、+Y 向北"
+  },
+  "floorBoundary": [
+    {
+      "x": 0.0,
+      "y": 0.0
+    },
+    {
+      "x": 96.0,
+      "y": 0.0
+    },
+    {
+      "x": 96.0,
+      "y": 44.0
+    },
+    {
+      "x": 72.0,
+      "y": 44.0
+    },
+    {
+      "x": 72.0,
+      "y": 60.0
+    },
+    {
+      "x": 0.0,
+      "y": 60.0
+    }
+  ],
+  "obstacles": [
+    {
+      "obstacleId": "obs-fw-h2-s",
+      "displayName": "H2 主通道防火墙（南段）",
+      "obstacleType": "wall",
+      "polygon": [
+        {
+          "x": 38.9,
+          "y": 19.8
+        },
+        {
+          "x": 39.1,
+          "y": 19.8
+        },
+        {
+          "x": 39.1,
+          "y": 21.0
+        },
+        {
+          "x": 38.9,
+          "y": 21.0
+        }
+      ],
+      "heightM": 4.5,
+      "blocksRouting": true
+    },
+    {
+      "obstacleId": "obs-fw-h2-n",
+      "displayName": "H2 主通道防火墙（北段）",
+      "obstacleType": "wall",
+      "polygon": [
+        {
+          "x": 38.9,
+          "y": 23.0
+        },
+        {
+          "x": 39.1,
+          "y": 23.0
+        },
+        {
+          "x": 39.1,
+          "y": 24.2
+        },
+        {
+          "x": 38.9,
+          "y": 24.2
+        }
+      ],
+      "heightM": 4.5,
+      "blocksRouting": true
+    },
+    {
+      "obstacleId": "obs-cr-w-s",
+      "displayName": "检验洁净室西墙（南段）",
+      "obstacleType": "cleanroom_wall",
+      "polygon": [
+        {
+          "x": 49.3,
+          "y": 8.8
+        },
+        {
+          "x": 49.5,
+          "y": 8.8
+        },
+        {
+          "x": 49.5,
+          "y": 12.4
+        },
+        {
+          "x": 49.3,
+          "y": 12.4
+        }
+      ],
+      "heightM": 3.0,
+      "blocksRouting": true
+    },
+    {
+      "obstacleId": "obs-cr-w-n",
+      "displayName": "检验洁净室西墙（北段）",
+      "obstacleType": "cleanroom_wall",
+      "polygon": [
+        {
+          "x": 49.3,
+          "y": 15.6
+        },
+        {
+          "x": 49.5,
+          "y": 15.6
+        },
+        {
+          "x": 49.5,
+          "y": 19.7
+        },
+        {
+          "x": 49.3,
+          "y": 19.7
+        }
+      ],
+      "heightM": 3.0,
+      "blocksRouting": true
+    },
+    {
+      "obstacleId": "obs-cr-e-s",
+      "displayName": "检验洁净室东墙（南段）",
+      "obstacleType": "cleanroom_wall",
+      "polygon": [
+        {
+          "x": 64.5,
+          "y": 8.8
+        },
+        {
+          "x": 64.7,
+          "y": 8.8
+        },
+        {
+          "x": 64.7,
+          "y": 12.4
+        },
+        {
+          "x": 64.5,
+          "y": 12.4
+        }
+      ],
+      "heightM": 3.0,
+      "blocksRouting": true
+    },
+    {
+      "obstacleId": "obs-cr-e-n",
+      "displayName": "检验洁净室东墙（北段）",
+      "obstacleType": "cleanroom_wall",
+      "polygon": [
+        {
+          "x": 64.5,
+          "y": 15.6
+        },
+        {
+          "x": 64.7,
+          "y": 15.6
+        },
+        {
+          "x": 64.7,
+          "y": 19.7
+        },
+        {
+          "x": 64.5,
+          "y": 19.7
+        }
+      ],
+      "heightM": 3.0,
+      "blocksRouting": true
+    },
+    {
+      "obstacleId": "obs-cr-s",
+      "displayName": "检验洁净室南墙",
+      "obstacleType": "cleanroom_wall",
+      "polygon": [
+        {
+          "x": 49.3,
+          "y": 8.6
+        },
+        {
+          "x": 64.7,
+          "y": 8.6
+        },
+        {
+          "x": 64.7,
+          "y": 8.8
+        },
+        {
+          "x": 49.3,
+          "y": 8.8
+        }
+      ],
+      "heightM": 3.0,
+      "blocksRouting": true
+    },
+    {
+      "obstacleId": "obs-cr-n",
+      "displayName": "检验洁净室北墙",
+      "obstacleType": "cleanroom_wall",
+      "polygon": [
+        {
+          "x": 49.3,
+          "y": 19.7
+        },
+        {
+          "x": 64.7,
+          "y": 19.7
+        },
+        {
+          "x": 64.7,
+          "y": 19.9
+        },
+        {
+          "x": 49.3,
+          "y": 19.9
+        }
+      ],
+      "heightM": 3.0,
+      "blocksRouting": true
+    },
+    {
+      "obstacleId": "obs-nogo-chem",
+      "displayName": "化学品暂存禁行区",
+      "obstacleType": "no_go_zone",
+      "polygon": [
+        {
+          "x": 68.5,
+          "y": 40.5
+        },
+        {
+          "x": 81.5,
+          "y": 40.5
+        },
+        {
+          "x": 81.5,
+          "y": 43.5
+        },
+        {
+          "x": 68.5,
+          "y": 43.5
+        }
+      ],
+      "heightM": 0.0,
+      "blocksRouting": true
+    },
+    {
+      "obstacleId": "obs-barrier-v2",
+      "displayName": "V2 跨间通道安全护栏（现状封闭）",
+      "obstacleType": "safety_barrier",
+      "polygon": [
+        {
+          "x": 28.8,
+          "y": 24.6
+        },
+        {
+          "x": 31.2,
+          "y": 24.6
+        },
+        {
+          "x": 31.2,
+          "y": 36.0
+        },
+        {
+          "x": 28.8,
+          "y": 36.0
+        }
+      ],
+      "heightM": 1.2,
+      "blocksRouting": true
+    },
+    {
+      "obstacleId": "obs-col-01",
+      "displayName": "厂房立柱 01",
+      "obstacleType": "column",
+      "polygon": [
+        {
+          "x": 5.6,
+          "y": 45.6
+        },
+        {
+          "x": 6.4,
+          "y": 45.6
+        },
+        {
+          "x": 6.4,
+          "y": 46.4
+        },
+        {
+          "x": 5.6,
+          "y": 46.4
+        }
+      ],
+      "heightM": 6.0,
+      "blocksRouting": true
+    },
+    {
+      "obstacleId": "obs-col-02",
+      "displayName": "厂房立柱 02",
+      "obstacleType": "column",
+      "polygon": [
+        {
+          "x": 20.6,
+          "y": 46.6
+        },
+        {
+          "x": 21.4,
+          "y": 46.6
+        },
+        {
+          "x": 21.4,
+          "y": 47.4
+        },
+        {
+          "x": 20.6,
+          "y": 47.4
+        }
+      ],
+      "heightM": 6.0,
+      "blocksRouting": true
+    },
+    {
+      "obstacleId": "obs-col-03",
+      "displayName": "厂房立柱 03",
+      "obstacleType": "column",
+      "polygon": [
+        {
+          "x": 38.6,
+          "y": 45.6
+        },
+        {
+          "x": 39.4,
+          "y": 45.6
+        },
+        {
+          "x": 39.4,
+          "y": 46.4
+        },
+        {
+          "x": 38.6,
+          "y": 46.4
+        }
+      ],
+      "heightM": 6.0,
+      "blocksRouting": true
+    },
+    {
+      "obstacleId": "obs-col-04",
+      "displayName": "厂房立柱 04",
+      "obstacleType": "column",
+      "polygon": [
+        {
+          "x": 56.6,
+          "y": 45.6
+        },
+        {
+          "x": 57.4,
+          "y": 45.6
+        },
+        {
+          "x": 57.4,
+          "y": 46.4
+        },
+        {
+          "x": 56.6,
+          "y": 46.4
+        }
+      ],
+      "heightM": 6.0,
+      "blocksRouting": true
+    },
+    {
+      "obstacleId": "obs-col-05",
+      "displayName": "厂房立柱 05",
+      "obstacleType": "column",
+      "polygon": [
+        {
+          "x": 74.6,
+          "y": 45.6
+        },
+        {
+          "x": 75.4,
+          "y": 45.6
+        },
+        {
+          "x": 75.4,
+          "y": 46.4
+        },
+        {
+          "x": 74.6,
+          "y": 46.4
+        }
+      ],
+      "heightM": 6.0,
+      "blocksRouting": true
+    },
+    {
+      "obstacleId": "obs-col-06",
+      "displayName": "厂房立柱 06",
+      "obstacleType": "column",
+      "polygon": [
+        {
+          "x": 88.6,
+          "y": 45.6
+        },
+        {
+          "x": 89.4,
+          "y": 45.6
+        },
+        {
+          "x": 89.4,
+          "y": 46.4
+        },
+        {
+          "x": 88.6,
+          "y": 46.4
+        }
+      ],
+      "heightM": 6.0,
+      "blocksRouting": true
+    }
+  ],
+  "placements": [
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-dock-in-01",
+        "revision": "rev-001"
+      },
+      "posX": 2.75,
+      "posY": 10.5,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.25,
+          "y": -2.0
+        },
+        {
+          "x": 1.25,
+          "y": -2.0
+        },
+        {
+          "x": 1.25,
+          "y": 2.0
+        },
+        {
+          "x": -1.25,
+          "y": 2.0
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -2.0,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 3.5,
+      "isLocked": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-dock-in-02",
+        "revision": "rev-001"
+      },
+      "posX": 5.875,
+      "posY": 10.5,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.25,
+          "y": -2.0
+        },
+        {
+          "x": 1.25,
+          "y": -2.0
+        },
+        {
+          "x": 1.25,
+          "y": 2.0
+        },
+        {
+          "x": -1.25,
+          "y": 2.0
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -2.0,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 3.5,
+      "isLocked": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-dock-in-03",
+        "revision": "rev-001"
+      },
+      "posX": 9.0,
+      "posY": 10.5,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.25,
+          "y": -2.0
+        },
+        {
+          "x": 1.25,
+          "y": -2.0
+        },
+        {
+          "x": 1.25,
+          "y": 2.0
+        },
+        {
+          "x": -1.25,
+          "y": 2.0
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -2.0,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 3.5,
+      "isLocked": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-cnc-rough-01",
+        "revision": "rev-001"
+      },
+      "posX": 15.5,
+      "posY": 10.25,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.75,
+          "y": -1.75
+        },
+        {
+          "x": 1.75,
+          "y": -1.75
+        },
+        {
+          "x": 1.75,
+          "y": 1.75
+        },
+        {
+          "x": -1.75,
+          "y": 1.75
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.75,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 2.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-cnc-rough-02",
+        "revision": "rev-001"
+      },
+      "posX": 19.25,
+      "posY": 10.25,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.75,
+          "y": -1.75
+        },
+        {
+          "x": 1.75,
+          "y": -1.75
+        },
+        {
+          "x": 1.75,
+          "y": 1.75
+        },
+        {
+          "x": -1.75,
+          "y": 1.75
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.75,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 2.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-cnc-rough-03",
+        "revision": "rev-001"
+      },
+      "posX": 23.0,
+      "posY": 10.25,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.75,
+          "y": -1.75
+        },
+        {
+          "x": 1.75,
+          "y": -1.75
+        },
+        {
+          "x": 1.75,
+          "y": 1.75
+        },
+        {
+          "x": -1.75,
+          "y": 1.75
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.75,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 2.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-cnc-rough-04",
+        "revision": "rev-001"
+      },
+      "posX": 26.75,
+      "posY": 10.25,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.75,
+          "y": -1.75
+        },
+        {
+          "x": 1.75,
+          "y": -1.75
+        },
+        {
+          "x": 1.75,
+          "y": 1.75
+        },
+        {
+          "x": -1.75,
+          "y": 1.75
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.75,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 2.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-cnc-finish-01",
+        "revision": "rev-001"
+      },
+      "posX": 33.0,
+      "posY": 10.25,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.5,
+          "y": -1.75
+        },
+        {
+          "x": 1.5,
+          "y": -1.75
+        },
+        {
+          "x": 1.5,
+          "y": 1.75
+        },
+        {
+          "x": -1.5,
+          "y": 1.75
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.75,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 2.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-cnc-finish-02",
+        "revision": "rev-001"
+      },
+      "posX": 37.0,
+      "posY": 10.25,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.5,
+          "y": -1.75
+        },
+        {
+          "x": 1.5,
+          "y": -1.75
+        },
+        {
+          "x": 1.5,
+          "y": 1.75
+        },
+        {
+          "x": -1.5,
+          "y": 1.75
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.75,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 2.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-cnc-finish-03",
+        "revision": "rev-001"
+      },
+      "posX": 41.0,
+      "posY": 10.25,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.5,
+          "y": -1.75
+        },
+        {
+          "x": 1.5,
+          "y": -1.75
+        },
+        {
+          "x": 1.5,
+          "y": 1.75
+        },
+        {
+          "x": -1.5,
+          "y": 1.75
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.75,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 2.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-cnc-finish-04",
+        "revision": "rev-001"
+      },
+      "posX": 45.0,
+      "posY": 10.25,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.5,
+          "y": -1.75
+        },
+        {
+          "x": 1.5,
+          "y": -1.75
+        },
+        {
+          "x": 1.5,
+          "y": 1.75
+        },
+        {
+          "x": -1.5,
+          "y": 1.75
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.75,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 2.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-qa-01",
+        "revision": "rev-001"
+      },
+      "posX": 52.5,
+      "posY": 11.0,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.5,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 2.6,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-qa-02",
+        "revision": "rev-001"
+      },
+      "posX": 61.5,
+      "posY": 11.0,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.5,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 2.6,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-pack-01",
+        "revision": "rev-001"
+      },
+      "posX": 70.0,
+      "posY": 10.0,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.5,
+          "y": -1.5
+        },
+        {
+          "x": 2.5,
+          "y": -1.5
+        },
+        {
+          "x": 2.5,
+          "y": 1.5
+        },
+        {
+          "x": -2.5,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.5,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 2.6,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-pack-02",
+        "revision": "rev-001"
+      },
+      "posX": 79.75,
+      "posY": 10.0,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.5,
+          "y": -1.5
+        },
+        {
+          "x": 2.5,
+          "y": -1.5
+        },
+        {
+          "x": 2.5,
+          "y": 1.5
+        },
+        {
+          "x": -2.5,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.5,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 2.6,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-dock-out-01",
+        "revision": "rev-001"
+      },
+      "posX": 87.0,
+      "posY": 10.5,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.25,
+          "y": -2.0
+        },
+        {
+          "x": 1.25,
+          "y": -2.0
+        },
+        {
+          "x": 1.25,
+          "y": 2.0
+        },
+        {
+          "x": -1.25,
+          "y": 2.0
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -2.0,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 3.5,
+      "isLocked": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-dock-out-02",
+        "revision": "rev-001"
+      },
+      "posX": 90.125,
+      "posY": 10.5,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.25,
+          "y": -2.0
+        },
+        {
+          "x": 1.25,
+          "y": -2.0
+        },
+        {
+          "x": 1.25,
+          "y": 2.0
+        },
+        {
+          "x": -1.25,
+          "y": 2.0
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -2.0,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 3.5,
+      "isLocked": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-dock-out-03",
+        "revision": "rev-001"
+      },
+      "posX": 93.25,
+      "posY": 10.5,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.25,
+          "y": -2.0
+        },
+        {
+          "x": 1.25,
+          "y": -2.0
+        },
+        {
+          "x": 1.25,
+          "y": 2.0
+        },
+        {
+          "x": -1.25,
+          "y": 2.0
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -2.0,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 3.5,
+      "isLocked": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-raw-rack-01",
+        "revision": "rev-001"
+      },
+      "posX": 3.5,
+      "posY": 18.0,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.5,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 4.5,
+      "isLocked": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-raw-rack-02",
+        "revision": "rev-001"
+      },
+      "posX": 8.25,
+      "posY": 18.0,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.5,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 4.5,
+      "isLocked": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-cnc-rough-05",
+        "revision": "rev-001"
+      },
+      "posX": 15.5,
+      "posY": 17.75,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.75,
+          "y": -1.75
+        },
+        {
+          "x": 1.75,
+          "y": -1.75
+        },
+        {
+          "x": 1.75,
+          "y": 1.75
+        },
+        {
+          "x": -1.75,
+          "y": 1.75
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.75,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 2.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-cnc-rough-06",
+        "revision": "rev-001"
+      },
+      "posX": 19.25,
+      "posY": 17.75,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.75,
+          "y": -1.75
+        },
+        {
+          "x": 1.75,
+          "y": -1.75
+        },
+        {
+          "x": 1.75,
+          "y": 1.75
+        },
+        {
+          "x": -1.75,
+          "y": 1.75
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.75,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 2.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-cnc-rough-07",
+        "revision": "rev-001"
+      },
+      "posX": 23.0,
+      "posY": 17.75,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.75,
+          "y": -1.75
+        },
+        {
+          "x": 1.75,
+          "y": -1.75
+        },
+        {
+          "x": 1.75,
+          "y": 1.75
+        },
+        {
+          "x": -1.75,
+          "y": 1.75
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.75,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 2.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-cnc-rough-08",
+        "revision": "rev-001"
+      },
+      "posX": 26.75,
+      "posY": 17.75,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.75,
+          "y": -1.75
+        },
+        {
+          "x": 1.75,
+          "y": -1.75
+        },
+        {
+          "x": 1.75,
+          "y": 1.75
+        },
+        {
+          "x": -1.75,
+          "y": 1.75
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.75,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 2.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-cnc-finish-05",
+        "revision": "rev-001"
+      },
+      "posX": 33.0,
+      "posY": 17.75,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.5,
+          "y": -1.75
+        },
+        {
+          "x": 1.5,
+          "y": -1.75
+        },
+        {
+          "x": 1.5,
+          "y": 1.75
+        },
+        {
+          "x": -1.5,
+          "y": 1.75
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.75,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 2.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-cnc-finish-06",
+        "revision": "rev-001"
+      },
+      "posX": 37.0,
+      "posY": 17.75,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.5,
+          "y": -1.75
+        },
+        {
+          "x": 1.5,
+          "y": -1.75
+        },
+        {
+          "x": 1.5,
+          "y": 1.75
+        },
+        {
+          "x": -1.5,
+          "y": 1.75
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.75,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 2.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-cnc-finish-07",
+        "revision": "rev-001"
+      },
+      "posX": 41.0,
+      "posY": 17.75,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.5,
+          "y": -1.75
+        },
+        {
+          "x": 1.5,
+          "y": -1.75
+        },
+        {
+          "x": 1.5,
+          "y": 1.75
+        },
+        {
+          "x": -1.5,
+          "y": 1.75
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.75,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 2.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-cnc-finish-08",
+        "revision": "rev-001"
+      },
+      "posX": 45.0,
+      "posY": 17.75,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -1.5,
+          "y": -1.75
+        },
+        {
+          "x": 1.5,
+          "y": -1.75
+        },
+        {
+          "x": 1.5,
+          "y": 1.75
+        },
+        {
+          "x": -1.5,
+          "y": 1.75
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.75,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 2.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-qa-03",
+        "revision": "rev-001"
+      },
+      "posX": 52.5,
+      "posY": 17.0,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.5,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 2.6,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-qa-04",
+        "revision": "rev-001"
+      },
+      "posX": 61.5,
+      "posY": 17.0,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.5,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 2.6,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-pack-03",
+        "revision": "rev-001"
+      },
+      "posX": 70.0,
+      "posY": 18.0,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.5,
+          "y": -1.5
+        },
+        {
+          "x": 2.5,
+          "y": -1.5
+        },
+        {
+          "x": 2.5,
+          "y": 1.5
+        },
+        {
+          "x": -2.5,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.5,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 2.6,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-pack-04",
+        "revision": "rev-001"
+      },
+      "posX": 79.75,
+      "posY": 18.0,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.5,
+          "y": -1.5
+        },
+        {
+          "x": 2.5,
+          "y": -1.5
+        },
+        {
+          "x": 2.5,
+          "y": 1.5
+        },
+        {
+          "x": -2.5,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.5,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 2.6,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-fg-rack-01",
+        "revision": "rev-001"
+      },
+      "posX": 87.75,
+      "posY": 18.0,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.5,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 4.5,
+      "isLocked": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-fg-rack-02",
+        "revision": "rev-001"
+      },
+      "posX": 92.5,
+      "posY": 18.0,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.5,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 4.5,
+      "isLocked": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-raw-rack-03",
+        "revision": "rev-001"
+      },
+      "posX": 3.5,
+      "posY": 26.0,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.5,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 4.5,
+      "isLocked": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-raw-rack-04",
+        "revision": "rev-001"
+      },
+      "posX": 8.25,
+      "posY": 26.0,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.5,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 4.5,
+      "isLocked": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-buffer-01",
+        "revision": "rev-001"
+      },
+      "posX": 15.75,
+      "posY": 25.75,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.25
+        },
+        {
+          "x": 2.0,
+          "y": -1.25
+        },
+        {
+          "x": 2.0,
+          "y": 1.25
+        },
+        {
+          "x": -2.0,
+          "y": 1.25
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.25,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 1.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-buffer-02",
+        "revision": "rev-001"
+      },
+      "posX": 26.5,
+      "posY": 25.75,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.25
+        },
+        {
+          "x": 2.0,
+          "y": -1.25
+        },
+        {
+          "x": 2.0,
+          "y": 1.25
+        },
+        {
+          "x": -2.0,
+          "y": 1.25
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.25,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 1.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-wash-01",
+        "revision": "rev-001"
+      },
+      "posX": 34.0,
+      "posY": 26.25,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.5,
+          "y": -1.75
+        },
+        {
+          "x": 2.5,
+          "y": -1.75
+        },
+        {
+          "x": 2.5,
+          "y": 1.75
+        },
+        {
+          "x": -2.5,
+          "y": 1.75
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.75,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 3.2,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-wash-02",
+        "revision": "rev-001"
+      },
+      "posX": 44.0,
+      "posY": 26.25,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.5,
+          "y": -1.75
+        },
+        {
+          "x": 2.5,
+          "y": -1.75
+        },
+        {
+          "x": 2.5,
+          "y": 1.75
+        },
+        {
+          "x": -2.5,
+          "y": 1.75
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.75,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 3.2,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-wash-03",
+        "revision": "rev-001"
+      },
+      "posX": 52.0,
+      "posY": 26.25,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.5,
+          "y": -1.75
+        },
+        {
+          "x": 2.5,
+          "y": -1.75
+        },
+        {
+          "x": 2.5,
+          "y": 1.75
+        },
+        {
+          "x": -2.5,
+          "y": 1.75
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.75,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 3.2,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-wash-04",
+        "revision": "rev-001"
+      },
+      "posX": 62.0,
+      "posY": 26.25,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.5,
+          "y": -1.75
+        },
+        {
+          "x": 2.5,
+          "y": -1.75
+        },
+        {
+          "x": 2.5,
+          "y": 1.75
+        },
+        {
+          "x": -2.5,
+          "y": 1.75
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.75,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 3.2,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-fg-rack-03",
+        "revision": "rev-001"
+      },
+      "posX": 87.75,
+      "posY": 26.0,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.5,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 4.5,
+      "isLocked": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-fg-rack-04",
+        "revision": "rev-001"
+      },
+      "posX": 92.5,
+      "posY": 26.0,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.5,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 4.5,
+      "isLocked": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-raw-rack-05",
+        "revision": "rev-001"
+      },
+      "posX": 3.5,
+      "posY": 34.25,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.5,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 4.5,
+      "isLocked": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-raw-rack-06",
+        "revision": "rev-001"
+      },
+      "posX": 8.25,
+      "posY": 34.25,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.5,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 4.5,
+      "isLocked": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-buffer-03",
+        "revision": "rev-001"
+      },
+      "posX": 15.75,
+      "posY": 34.5,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.25
+        },
+        {
+          "x": 2.0,
+          "y": -1.25
+        },
+        {
+          "x": 2.0,
+          "y": 1.25
+        },
+        {
+          "x": -2.0,
+          "y": 1.25
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.25,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 1.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-buffer-04",
+        "revision": "rev-001"
+      },
+      "posX": 26.5,
+      "posY": 34.5,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.25
+        },
+        {
+          "x": 2.0,
+          "y": -1.25
+        },
+        {
+          "x": 2.0,
+          "y": 1.25
+        },
+        {
+          "x": -2.0,
+          "y": 1.25
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.25,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 1.8,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-fg-rack-05",
+        "revision": "rev-001"
+      },
+      "posX": 87.75,
+      "posY": 34.25,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.5,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 4.5,
+      "isLocked": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-fg-rack-06",
+        "revision": "rev-001"
+      },
+      "posX": 92.5,
+      "posY": 34.25,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.5,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 4.5,
+      "isLocked": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-asm-01",
+        "revision": "rev-001"
+      },
+      "posX": 15.75,
+      "posY": 41.75,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.5,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 2.4,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-asm-02",
+        "revision": "rev-001"
+      },
+      "posX": 26.5,
+      "posY": 41.75,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.5,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 2.4,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-asm-03",
+        "revision": "rev-001"
+      },
+      "posX": 33.5,
+      "posY": 41.75,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.5,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 2.4,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-asm-04",
+        "revision": "rev-001"
+      },
+      "posX": 44.5,
+      "posY": 41.75,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.5,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 2.4,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-asm-05",
+        "revision": "rev-001"
+      },
+      "posX": 51.5,
+      "posY": 41.75,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.5,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 2.4,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-asm-06",
+        "revision": "rev-001"
+      },
+      "posX": 62.5,
+      "posY": 41.75,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": -1.5,
+          "normalAngleDeg": 270.0
+        }
+      ],
+      "heightM": 2.4,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-asm-07",
+        "revision": "rev-001"
+      },
+      "posX": 15.75,
+      "posY": 50.7,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.5,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 2.4,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-asm-08",
+        "revision": "rev-001"
+      },
+      "posX": 26.5,
+      "posY": 50.7,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.5,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 2.4,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-asm-09",
+        "revision": "rev-001"
+      },
+      "posX": 33.5,
+      "posY": 50.7,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.5,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 2.4,
+      "isLocked": false
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-asm-10",
+        "revision": "rev-001"
+      },
+      "posX": 44.5,
+      "posY": 50.7,
+      "rotationDeg": 0.0,
+      "footprintPolygon": [
+        {
+          "x": -2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": -1.5
+        },
+        {
+          "x": 2.0,
+          "y": 1.5
+        },
+        {
+          "x": -2.0,
+          "y": 1.5
+        }
+      ],
+      "ioPorts": [
+        {
+          "portId": "p-io",
+          "portType": "bidirectional",
+          "localX": 0.0,
+          "localY": 1.5,
+          "normalAngleDeg": 90.0
+        }
+      ],
+      "heightM": 2.4,
+      "isLocked": false
+    }
+  ],
+  "aisleGraph": {
+    "nodes": [
+      {
+        "nodeId": "n-001",
+        "x": 1.5,
+        "y": 6.0,
+        "nodeType": "dock_access"
+      },
+      {
+        "nodeId": "n-002",
+        "x": 2.75,
+        "y": 6.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-003",
+        "x": 5.875,
+        "y": 6.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-004",
+        "x": 9.0,
+        "y": 6.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-005",
+        "x": 12.0,
+        "y": 6.0,
+        "nodeType": "intersection"
+      },
+      {
+        "nodeId": "n-006",
+        "x": 15.5,
+        "y": 6.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-007",
+        "x": 19.25,
+        "y": 6.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-008",
+        "x": 23.0,
+        "y": 6.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-009",
+        "x": 26.75,
+        "y": 6.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-010",
+        "x": 30.0,
+        "y": 6.0,
+        "nodeType": "intersection"
+      },
+      {
+        "nodeId": "n-011",
+        "x": 33.0,
+        "y": 6.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-012",
+        "x": 37.0,
+        "y": 6.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-013",
+        "x": 41.0,
+        "y": 6.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-014",
+        "x": 45.0,
+        "y": 6.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-015",
+        "x": 48.0,
+        "y": 6.0,
+        "nodeType": "intersection"
+      },
+      {
+        "nodeId": "n-016",
+        "x": 66.0,
+        "y": 6.0,
+        "nodeType": "intersection"
+      },
+      {
+        "nodeId": "n-017",
+        "x": 70.0,
+        "y": 6.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-018",
+        "x": 79.75,
+        "y": 6.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-019",
+        "x": 84.0,
+        "y": 6.0,
+        "nodeType": "intersection"
+      },
+      {
+        "nodeId": "n-020",
+        "x": 87.0,
+        "y": 6.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-021",
+        "x": 90.125,
+        "y": 6.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-022",
+        "x": 93.25,
+        "y": 6.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-023",
+        "x": 94.5,
+        "y": 6.0,
+        "nodeType": "dock_access"
+      },
+      {
+        "nodeId": "n-024",
+        "x": 1.5,
+        "y": 22.0,
+        "nodeType": "dock_access"
+      },
+      {
+        "nodeId": "n-025",
+        "x": 3.5,
+        "y": 22.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-026",
+        "x": 8.25,
+        "y": 22.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-027",
+        "x": 12.0,
+        "y": 22.0,
+        "nodeType": "intersection"
+      },
+      {
+        "nodeId": "n-028",
+        "x": 15.5,
+        "y": 22.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-029",
+        "x": 15.75,
+        "y": 22.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-030",
+        "x": 19.25,
+        "y": 22.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-031",
+        "x": 23.0,
+        "y": 22.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-032",
+        "x": 26.5,
+        "y": 22.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-033",
+        "x": 26.75,
+        "y": 22.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-034",
+        "x": 30.0,
+        "y": 22.0,
+        "nodeType": "intersection"
+      },
+      {
+        "nodeId": "n-035",
+        "x": 33.0,
+        "y": 22.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-036",
+        "x": 34.0,
+        "y": 22.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-037",
+        "x": 37.0,
+        "y": 22.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-038",
+        "x": 38.2,
+        "y": 22.0,
+        "nodeType": "door"
+      },
+      {
+        "nodeId": "n-039",
+        "x": 39.8,
+        "y": 22.0,
+        "nodeType": "door"
+      },
+      {
+        "nodeId": "n-040",
+        "x": 41.0,
+        "y": 22.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-041",
+        "x": 44.0,
+        "y": 22.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-042",
+        "x": 45.0,
+        "y": 22.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-043",
+        "x": 48.0,
+        "y": 22.0,
+        "nodeType": "intersection"
+      },
+      {
+        "nodeId": "n-044",
+        "x": 52.0,
+        "y": 22.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-045",
+        "x": 62.0,
+        "y": 22.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-046",
+        "x": 66.0,
+        "y": 22.0,
+        "nodeType": "intersection"
+      },
+      {
+        "nodeId": "n-047",
+        "x": 70.0,
+        "y": 22.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-048",
+        "x": 79.75,
+        "y": 22.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-049",
+        "x": 84.0,
+        "y": 22.0,
+        "nodeType": "intersection"
+      },
+      {
+        "nodeId": "n-050",
+        "x": 87.75,
+        "y": 22.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-051",
+        "x": 92.5,
+        "y": 22.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-052",
+        "x": 94.5,
+        "y": 22.0,
+        "nodeType": "dock_access"
+      },
+      {
+        "nodeId": "n-053",
+        "x": 1.5,
+        "y": 38.0,
+        "nodeType": "dock_access"
+      },
+      {
+        "nodeId": "n-054",
+        "x": 3.5,
+        "y": 38.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-055",
+        "x": 8.25,
+        "y": 38.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-056",
+        "x": 12.0,
+        "y": 38.0,
+        "nodeType": "intersection"
+      },
+      {
+        "nodeId": "n-057",
+        "x": 15.75,
+        "y": 38.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-058",
+        "x": 26.5,
+        "y": 38.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-059",
+        "x": 30.0,
+        "y": 38.0,
+        "nodeType": "intersection"
+      },
+      {
+        "nodeId": "n-060",
+        "x": 33.5,
+        "y": 38.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-061",
+        "x": 44.5,
+        "y": 38.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-062",
+        "x": 48.0,
+        "y": 38.0,
+        "nodeType": "intersection"
+      },
+      {
+        "nodeId": "n-063",
+        "x": 51.5,
+        "y": 38.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-064",
+        "x": 62.5,
+        "y": 38.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-065",
+        "x": 66.0,
+        "y": 38.0,
+        "nodeType": "intersection"
+      },
+      {
+        "nodeId": "n-066",
+        "x": 84.0,
+        "y": 38.0,
+        "nodeType": "intersection"
+      },
+      {
+        "nodeId": "n-067",
+        "x": 87.75,
+        "y": 38.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-068",
+        "x": 92.5,
+        "y": 38.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-069",
+        "x": 94.5,
+        "y": 38.0,
+        "nodeType": "dock_access"
+      },
+      {
+        "nodeId": "n-070",
+        "x": 1.5,
+        "y": 54.0,
+        "nodeType": "dock_access"
+      },
+      {
+        "nodeId": "n-071",
+        "x": 12.0,
+        "y": 54.0,
+        "nodeType": "intersection"
+      },
+      {
+        "nodeId": "n-072",
+        "x": 15.75,
+        "y": 54.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-073",
+        "x": 26.5,
+        "y": 54.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-074",
+        "x": 30.0,
+        "y": 54.0,
+        "nodeType": "intersection"
+      },
+      {
+        "nodeId": "n-075",
+        "x": 33.5,
+        "y": 54.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-076",
+        "x": 44.5,
+        "y": 54.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-077",
+        "x": 48.0,
+        "y": 54.0,
+        "nodeType": "intersection"
+      },
+      {
+        "nodeId": "n-078",
+        "x": 66.0,
+        "y": 54.0,
+        "nodeType": "intersection"
+      },
+      {
+        "nodeId": "n-079",
+        "x": 48.0,
+        "y": 14.0,
+        "nodeType": "door"
+      },
+      {
+        "nodeId": "n-080",
+        "x": 66.0,
+        "y": 14.0,
+        "nodeType": "door"
+      },
+      {
+        "nodeId": "n-081",
+        "x": 50.5,
+        "y": 14.0,
+        "nodeType": "door"
+      },
+      {
+        "nodeId": "n-082",
+        "x": 52.5,
+        "y": 14.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-083",
+        "x": 61.5,
+        "y": 14.0,
+        "nodeType": "waypoint"
+      },
+      {
+        "nodeId": "n-084",
+        "x": 63.5,
+        "y": 14.0,
+        "nodeType": "door"
+      }
+    ],
+    "edges": [
+      {
+        "edgeId": "e-h1-001",
+        "fromNodeId": "n-001",
+        "toNodeId": "n-002",
+        "lengthM": 1.25,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h1-002",
+        "fromNodeId": "n-002",
+        "toNodeId": "n-003",
+        "lengthM": 3.125,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h1-003",
+        "fromNodeId": "n-003",
+        "toNodeId": "n-004",
+        "lengthM": 3.125,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h1-004",
+        "fromNodeId": "n-004",
+        "toNodeId": "n-005",
+        "lengthM": 3.0,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h1-005",
+        "fromNodeId": "n-005",
+        "toNodeId": "n-006",
+        "lengthM": 3.5,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h1-006",
+        "fromNodeId": "n-006",
+        "toNodeId": "n-007",
+        "lengthM": 3.75,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h1-007",
+        "fromNodeId": "n-007",
+        "toNodeId": "n-008",
+        "lengthM": 3.75,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h1-008",
+        "fromNodeId": "n-008",
+        "toNodeId": "n-009",
+        "lengthM": 3.75,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h1-009",
+        "fromNodeId": "n-009",
+        "toNodeId": "n-010",
+        "lengthM": 3.25,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h1-010",
+        "fromNodeId": "n-010",
+        "toNodeId": "n-011",
+        "lengthM": 3.0,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h1-011",
+        "fromNodeId": "n-011",
+        "toNodeId": "n-012",
+        "lengthM": 4.0,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h1-012",
+        "fromNodeId": "n-012",
+        "toNodeId": "n-013",
+        "lengthM": 4.0,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h1-013",
+        "fromNodeId": "n-013",
+        "toNodeId": "n-014",
+        "lengthM": 4.0,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h1-014",
+        "fromNodeId": "n-014",
+        "toNodeId": "n-015",
+        "lengthM": 3.0,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h1-015",
+        "fromNodeId": "n-015",
+        "toNodeId": "n-016",
+        "lengthM": 18.0,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h1-016",
+        "fromNodeId": "n-016",
+        "toNodeId": "n-017",
+        "lengthM": 4.0,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h1-017",
+        "fromNodeId": "n-017",
+        "toNodeId": "n-018",
+        "lengthM": 9.75,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h1-018",
+        "fromNodeId": "n-018",
+        "toNodeId": "n-019",
+        "lengthM": 4.25,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h1-019",
+        "fromNodeId": "n-019",
+        "toNodeId": "n-020",
+        "lengthM": 3.0,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h1-020",
+        "fromNodeId": "n-020",
+        "toNodeId": "n-021",
+        "lengthM": 3.125,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h1-021",
+        "fromNodeId": "n-021",
+        "toNodeId": "n-022",
+        "lengthM": 3.125,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h1-022",
+        "fromNodeId": "n-022",
+        "toNodeId": "n-023",
+        "lengthM": 1.25,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-001",
+        "fromNodeId": "n-024",
+        "toNodeId": "n-025",
+        "lengthM": 2.0,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-002",
+        "fromNodeId": "n-025",
+        "toNodeId": "n-026",
+        "lengthM": 4.75,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-003",
+        "fromNodeId": "n-026",
+        "toNodeId": "n-027",
+        "lengthM": 3.75,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-004",
+        "fromNodeId": "n-027",
+        "toNodeId": "n-028",
+        "lengthM": 3.5,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-005",
+        "fromNodeId": "n-028",
+        "toNodeId": "n-029",
+        "lengthM": 0.25,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-006",
+        "fromNodeId": "n-029",
+        "toNodeId": "n-030",
+        "lengthM": 3.5,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-007",
+        "fromNodeId": "n-030",
+        "toNodeId": "n-031",
+        "lengthM": 3.75,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-008",
+        "fromNodeId": "n-031",
+        "toNodeId": "n-032",
+        "lengthM": 3.5,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-009",
+        "fromNodeId": "n-032",
+        "toNodeId": "n-033",
+        "lengthM": 0.25,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-010",
+        "fromNodeId": "n-033",
+        "toNodeId": "n-034",
+        "lengthM": 3.25,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-011",
+        "fromNodeId": "n-034",
+        "toNodeId": "n-035",
+        "lengthM": 3.0,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-012",
+        "fromNodeId": "n-035",
+        "toNodeId": "n-036",
+        "lengthM": 1.0,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-013",
+        "fromNodeId": "n-036",
+        "toNodeId": "n-037",
+        "lengthM": 3.0,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-014",
+        "fromNodeId": "n-037",
+        "toNodeId": "n-038",
+        "lengthM": 1.2,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-015",
+        "fromNodeId": "n-038",
+        "toNodeId": "n-039",
+        "lengthM": 1.6,
+        "widthM": 2.0,
+        "heightLimitM": 2.4,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.5,
+        "label": "H2 防火墙门洞"
+      },
+      {
+        "edgeId": "e-h2-016",
+        "fromNodeId": "n-039",
+        "toNodeId": "n-040",
+        "lengthM": 1.2,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-017",
+        "fromNodeId": "n-040",
+        "toNodeId": "n-041",
+        "lengthM": 3.0,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-018",
+        "fromNodeId": "n-041",
+        "toNodeId": "n-042",
+        "lengthM": 1.0,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-019",
+        "fromNodeId": "n-042",
+        "toNodeId": "n-043",
+        "lengthM": 3.0,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-020",
+        "fromNodeId": "n-043",
+        "toNodeId": "n-044",
+        "lengthM": 4.0,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-021",
+        "fromNodeId": "n-044",
+        "toNodeId": "n-045",
+        "lengthM": 10.0,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-022",
+        "fromNodeId": "n-045",
+        "toNodeId": "n-046",
+        "lengthM": 4.0,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-023",
+        "fromNodeId": "n-046",
+        "toNodeId": "n-047",
+        "lengthM": 4.0,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-024",
+        "fromNodeId": "n-047",
+        "toNodeId": "n-048",
+        "lengthM": 9.75,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-025",
+        "fromNodeId": "n-048",
+        "toNodeId": "n-049",
+        "lengthM": 4.25,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-026",
+        "fromNodeId": "n-049",
+        "toNodeId": "n-050",
+        "lengthM": 3.75,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-027",
+        "fromNodeId": "n-050",
+        "toNodeId": "n-051",
+        "lengthM": 4.75,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h2-028",
+        "fromNodeId": "n-051",
+        "toNodeId": "n-052",
+        "lengthM": 2.0,
+        "widthM": 4.0,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h3-001",
+        "fromNodeId": "n-053",
+        "toNodeId": "n-054",
+        "lengthM": 2.0,
+        "widthM": 3.5,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h3-002",
+        "fromNodeId": "n-054",
+        "toNodeId": "n-055",
+        "lengthM": 4.75,
+        "widthM": 3.5,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h3-003",
+        "fromNodeId": "n-055",
+        "toNodeId": "n-056",
+        "lengthM": 3.75,
+        "widthM": 3.5,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h3-004",
+        "fromNodeId": "n-056",
+        "toNodeId": "n-057",
+        "lengthM": 3.75,
+        "widthM": 3.5,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h3-005",
+        "fromNodeId": "n-057",
+        "toNodeId": "n-058",
+        "lengthM": 10.75,
+        "widthM": 3.5,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h3-006",
+        "fromNodeId": "n-058",
+        "toNodeId": "n-059",
+        "lengthM": 3.5,
+        "widthM": 3.5,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h3-007",
+        "fromNodeId": "n-059",
+        "toNodeId": "n-060",
+        "lengthM": 3.5,
+        "widthM": 3.5,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h3-008",
+        "fromNodeId": "n-060",
+        "toNodeId": "n-061",
+        "lengthM": 11.0,
+        "widthM": 3.5,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h3-009",
+        "fromNodeId": "n-061",
+        "toNodeId": "n-062",
+        "lengthM": 3.5,
+        "widthM": 3.5,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h3-010",
+        "fromNodeId": "n-062",
+        "toNodeId": "n-063",
+        "lengthM": 3.5,
+        "widthM": 3.5,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h3-011",
+        "fromNodeId": "n-063",
+        "toNodeId": "n-064",
+        "lengthM": 11.0,
+        "widthM": 3.5,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h3-012",
+        "fromNodeId": "n-064",
+        "toNodeId": "n-065",
+        "lengthM": 3.5,
+        "widthM": 3.5,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h3-013",
+        "fromNodeId": "n-065",
+        "toNodeId": "n-066",
+        "lengthM": 18.0,
+        "widthM": 3.5,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h3-014",
+        "fromNodeId": "n-066",
+        "toNodeId": "n-067",
+        "lengthM": 3.75,
+        "widthM": 3.5,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h3-015",
+        "fromNodeId": "n-067",
+        "toNodeId": "n-068",
+        "lengthM": 4.75,
+        "widthM": 3.5,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h3-016",
+        "fromNodeId": "n-068",
+        "toNodeId": "n-069",
+        "lengthM": 2.0,
+        "widthM": 3.5,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-h4-001",
+        "fromNodeId": "n-070",
+        "toNodeId": "n-071",
+        "lengthM": 10.5,
+        "widthM": 2.6,
+        "heightLimitM": 2.4,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.2
+      },
+      {
+        "edgeId": "e-h4-002",
+        "fromNodeId": "n-071",
+        "toNodeId": "n-072",
+        "lengthM": 3.75,
+        "widthM": 2.6,
+        "heightLimitM": 2.4,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.2
+      },
+      {
+        "edgeId": "e-h4-003",
+        "fromNodeId": "n-072",
+        "toNodeId": "n-073",
+        "lengthM": 10.75,
+        "widthM": 2.6,
+        "heightLimitM": 2.4,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.2
+      },
+      {
+        "edgeId": "e-h4-004",
+        "fromNodeId": "n-073",
+        "toNodeId": "n-074",
+        "lengthM": 3.5,
+        "widthM": 2.6,
+        "heightLimitM": 2.4,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.2
+      },
+      {
+        "edgeId": "e-h4-005",
+        "fromNodeId": "n-074",
+        "toNodeId": "n-075",
+        "lengthM": 3.5,
+        "widthM": 2.6,
+        "heightLimitM": 2.4,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.2
+      },
+      {
+        "edgeId": "e-h4-006",
+        "fromNodeId": "n-075",
+        "toNodeId": "n-076",
+        "lengthM": 11.0,
+        "widthM": 2.6,
+        "heightLimitM": 2.4,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.2
+      },
+      {
+        "edgeId": "e-h4-007",
+        "fromNodeId": "n-076",
+        "toNodeId": "n-077",
+        "lengthM": 3.5,
+        "widthM": 2.6,
+        "heightLimitM": 2.4,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.2
+      },
+      {
+        "edgeId": "e-h4-008",
+        "fromNodeId": "n-077",
+        "toNodeId": "n-078",
+        "lengthM": 18.0,
+        "widthM": 2.6,
+        "heightLimitM": 2.4,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.2
+      },
+      {
+        "edgeId": "e-v1-001",
+        "fromNodeId": "n-005",
+        "toNodeId": "n-027",
+        "lengthM": 16.0,
+        "widthM": 3.5,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-v1-002",
+        "fromNodeId": "n-027",
+        "toNodeId": "n-056",
+        "lengthM": 16.0,
+        "widthM": 3.5,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-v1-003",
+        "fromNodeId": "n-056",
+        "toNodeId": "n-071",
+        "lengthM": 16.0,
+        "widthM": 3.5,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-v2-001",
+        "fromNodeId": "n-010",
+        "toNodeId": "n-034",
+        "lengthM": 16.0,
+        "widthM": 3.0,
+        "heightLimitM": 3.6,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.1
+      },
+      {
+        "edgeId": "e-v2-002",
+        "fromNodeId": "n-059",
+        "toNodeId": "n-074",
+        "lengthM": 16.0,
+        "widthM": 3.0,
+        "heightLimitM": 3.6,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.1
+      },
+      {
+        "edgeId": "e-v3-001",
+        "fromNodeId": "n-015",
+        "toNodeId": "n-079",
+        "lengthM": 8.0,
+        "widthM": 3.0,
+        "heightLimitM": 3.6,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.1
+      },
+      {
+        "edgeId": "e-v3-002",
+        "fromNodeId": "n-079",
+        "toNodeId": "n-043",
+        "lengthM": 8.0,
+        "widthM": 3.0,
+        "heightLimitM": 3.6,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.1
+      },
+      {
+        "edgeId": "e-v3-003",
+        "fromNodeId": "n-043",
+        "toNodeId": "n-062",
+        "lengthM": 16.0,
+        "widthM": 3.0,
+        "heightLimitM": 3.6,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": true,
+        "costMultiplier": 1.1,
+        "label": "V3 单行（北向）"
+      },
+      {
+        "edgeId": "e-v3-004",
+        "fromNodeId": "n-062",
+        "toNodeId": "n-077",
+        "lengthM": 16.0,
+        "widthM": 3.0,
+        "heightLimitM": 3.6,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.1
+      },
+      {
+        "edgeId": "e-v4-001",
+        "fromNodeId": "n-016",
+        "toNodeId": "n-080",
+        "lengthM": 8.0,
+        "widthM": 3.0,
+        "heightLimitM": 3.6,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.1
+      },
+      {
+        "edgeId": "e-v4-002",
+        "fromNodeId": "n-080",
+        "toNodeId": "n-046",
+        "lengthM": 8.0,
+        "widthM": 3.0,
+        "heightLimitM": 3.6,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.1
+      },
+      {
+        "edgeId": "e-v4-003",
+        "fromNodeId": "n-065",
+        "toNodeId": "n-046",
+        "lengthM": 16.0,
+        "widthM": 3.0,
+        "heightLimitM": 3.6,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": true,
+        "costMultiplier": 1.1,
+        "label": "V4 单行（南向）"
+      },
+      {
+        "edgeId": "e-v4-004",
+        "fromNodeId": "n-065",
+        "toNodeId": "n-078",
+        "lengthM": 16.0,
+        "widthM": 3.0,
+        "heightLimitM": 3.6,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.1
+      },
+      {
+        "edgeId": "e-v5-001",
+        "fromNodeId": "n-019",
+        "toNodeId": "n-049",
+        "lengthM": 16.0,
+        "widthM": 3.5,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-v5-002",
+        "fromNodeId": "n-049",
+        "toNodeId": "n-066",
+        "lengthM": 16.0,
+        "widthM": 3.5,
+        "heightLimitM": 4.5,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "forklift",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.0
+      },
+      {
+        "edgeId": "e-hq1-001",
+        "fromNodeId": "n-081",
+        "toNodeId": "n-082",
+        "lengthM": 2.0,
+        "widthM": 2.0,
+        "heightLimitM": 2.2,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.3
+      },
+      {
+        "edgeId": "e-hq1-002",
+        "fromNodeId": "n-082",
+        "toNodeId": "n-083",
+        "lengthM": 9.0,
+        "widthM": 2.0,
+        "heightLimitM": 2.2,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.3
+      },
+      {
+        "edgeId": "e-hq1-003",
+        "fromNodeId": "n-083",
+        "toNodeId": "n-084",
+        "lengthM": 2.0,
+        "widthM": 2.0,
+        "heightLimitM": 2.2,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.3
+      },
+      {
+        "edgeId": "e-door-qa-w",
+        "fromNodeId": "n-079",
+        "toNodeId": "n-081",
+        "lengthM": 2.5,
+        "widthM": 1.8,
+        "heightLimitM": 2.2,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.6,
+        "label": "洁净室西门"
+      },
+      {
+        "edgeId": "e-door-qa-e",
+        "fromNodeId": "n-084",
+        "toNodeId": "n-080",
+        "lengthM": 2.5,
+        "widthM": 1.8,
+        "heightLimitM": 2.2,
+        "allowedModes": [
+          "manual_cart",
+          "pallet_jack",
+          "agv"
+        ],
+        "oneWay": false,
+        "costMultiplier": 1.6,
+        "label": "洁净室东门"
+      }
+    ]
+  },
+  "flowOverrides": [
+    {
+      "targetRef": {
+        "kind": "MaterialFlowSpec",
+        "id": "flow-pr-63",
+        "revision": "rev-001"
+      },
+      "mandatoryWaypoints": [
+        "n-046"
+      ],
+      "note": "现状为规避 V3 单行段，成品发货流线强制经 V4 南向单行段通行。"
+    },
+    {
+      "targetRef": {
+        "kind": "MaterialFlowSpec",
+        "id": "flow-ft-33",
+        "revision": "rev-001"
+      },
+      "mandatoryWaypoints": [
+        "n-080"
+      ],
+      "note": "成品抽检流线必须经洁净室东门门禁节点进入检验区。"
+    }
+  ]
+}

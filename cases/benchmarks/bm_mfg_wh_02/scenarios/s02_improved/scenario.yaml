@@ -1,0 +1,12 @@
+scenarioId: s02_improved
+scenarioName: 精益重排改进方案（总装东迁 + 门洞全开 + 打通 V2）
+scenarioType: candidate
+authorityStatus: candidate_not_approved
+temporalGroup: projected_suggestion
+dataOrigin: simulation
+parentScenarioId: s01_baseline
+description: >
+  保持收货月台、原料货架、成品货架与发货月台锁定不变，将 10 个总装工位整体东迁至清洗
+  与包装之间，2 台清洗热处理设备南移至 H3 南侧；同时将 H2 防火墙门洞扩至 4.0m 宽、
+  4.5m 限高并允许叉车通行，拆除 V2 安全护栏恢复双向通行，V3/V4 单行段改为双向，洁净室
+  门洞扩至 2.6m。全部硬约束违约与预警清零，工艺路线总搬运距离显著下降。

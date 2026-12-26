@@ -1,0 +1,196 @@
+{
+  "viewDomain": "heatmap_viz",
+  "schemaVersion": "0.1.0",
+  "colorPalettes": [
+    {
+      "paletteId": "pal-utilization-default",
+      "displayName": "负荷率四档色带（对齐 VSMTool 状态色）",
+      "bins": [
+        {
+          "minInclusive": 0.0,
+          "maxExclusive": 70.0,
+          "fillColorHex": "#DBEAFE",
+          "label": "低负荷 (<70%)"
+        },
+        {
+          "minInclusive": 70.0,
+          "maxExclusive": 85.0,
+          "fillColorHex": "#10B981",
+          "label": "正常 (70%-85%)"
+        },
+        {
+          "minInclusive": 85.0,
+          "maxExclusive": 100.0,
+          "fillColorHex": "#F59E0B",
+          "label": "逼近 (85%-100%)"
+        },
+        {
+          "minInclusive": 100.0,
+          "maxExclusive": 999.0,
+          "fillColorHex": "#EF4444",
+          "label": "超限 (>100%)"
+        }
+      ]
+    },
+    {
+      "paletteId": "pal-congestion-default",
+      "displayName": "拥堵车次四档色带",
+      "bins": [
+        {
+          "minInclusive": 0.0,
+          "maxExclusive": 6.0,
+          "fillColorHex": "#DBEAFE",
+          "label": "畅通 (<6 车次/时)"
+        },
+        {
+          "minInclusive": 6.0,
+          "maxExclusive": 10.0,
+          "fillColorHex": "#10B981",
+          "label": "正常 (6-10)"
+        },
+        {
+          "minInclusive": 10.0,
+          "maxExclusive": 15.0,
+          "fillColorHex": "#F59E0B",
+          "label": "逼近 (10-15)"
+        },
+        {
+          "minInclusive": 15.0,
+          "maxExclusive": 999.0,
+          "fillColorHex": "#EF4444",
+          "label": "拥堵 (>15)"
+        }
+      ]
+    }
+  ],
+  "observationBindings": [
+    {
+      "targetRef": {
+        "kind": "ZoneObservation",
+        "id": "obs-wl-cnc-rough-01",
+        "revision": "rev-001"
+      },
+      "paletteId": "pal-utilization-default"
+    },
+    {
+      "targetRef": {
+        "kind": "ZoneObservation",
+        "id": "obs-wl-cnc-rough-05",
+        "revision": "rev-001"
+      },
+      "paletteId": "pal-utilization-default"
+    },
+    {
+      "targetRef": {
+        "kind": "ZoneObservation",
+        "id": "obs-wl-cnc-finish-01",
+        "revision": "rev-001"
+      },
+      "paletteId": "pal-utilization-default"
+    },
+    {
+      "targetRef": {
+        "kind": "ZoneObservation",
+        "id": "obs-wl-cnc-finish-06",
+        "revision": "rev-001"
+      },
+      "paletteId": "pal-utilization-default"
+    },
+    {
+      "targetRef": {
+        "kind": "ZoneObservation",
+        "id": "obs-wl-wash-01",
+        "revision": "rev-001"
+      },
+      "paletteId": "pal-utilization-default"
+    },
+    {
+      "targetRef": {
+        "kind": "ZoneObservation",
+        "id": "obs-wl-wash-03",
+        "revision": "rev-001"
+      },
+      "paletteId": "pal-utilization-default"
+    },
+    {
+      "targetRef": {
+        "kind": "ZoneObservation",
+        "id": "obs-wl-qa-01",
+        "revision": "rev-001"
+      },
+      "paletteId": "pal-utilization-default"
+    },
+    {
+      "targetRef": {
+        "kind": "ZoneObservation",
+        "id": "obs-wl-qa-03",
+        "revision": "rev-001"
+      },
+      "paletteId": "pal-utilization-default"
+    },
+    {
+      "targetRef": {
+        "kind": "ZoneObservation",
+        "id": "obs-wl-asm-01",
+        "revision": "rev-001"
+      },
+      "paletteId": "pal-utilization-default"
+    },
+    {
+      "targetRef": {
+        "kind": "ZoneObservation",
+        "id": "obs-wl-asm-07",
+        "revision": "rev-001"
+      },
+      "paletteId": "pal-utilization-default"
+    },
+    {
+      "targetRef": {
+        "kind": "ZoneObservation",
+        "id": "obs-wl-pack-01",
+        "revision": "rev-001"
+      },
+      "paletteId": "pal-utilization-default"
+    },
+    {
+      "targetRef": {
+        "kind": "ZoneObservation",
+        "id": "obs-wl-fg-rack-01",
+        "revision": "rev-001"
+      },
+      "paletteId": "pal-utilization-default"
+    },
+    {
+      "targetRef": {
+        "kind": "ZoneObservation",
+        "id": "obs-cg-cnc-rough-03",
+        "revision": "rev-001"
+      },
+      "paletteId": "pal-congestion-default"
+    },
+    {
+      "targetRef": {
+        "kind": "ZoneObservation",
+        "id": "obs-cg-wash-04",
+        "revision": "rev-001"
+      },
+      "paletteId": "pal-congestion-default"
+    }
+  ],
+  "dotScale": {
+    "autoScaleDot": true,
+    "dotMinRadiusPx": 6.0,
+    "dotMaxRadiusPx": 22.0,
+    "scaleMode": "linear"
+  },
+  "linkStyle": {
+    "lineMaxThicknessPx": 10.0,
+    "quartileColorsHex": [
+      "#93C5FD",
+      "#3B82F6",
+      "#F59E0B",
+      "#EF4444"
+    ],
+    "showCombinedDefault": false
+  }
+}

@@ -1,0 +1,231 @@
+{
+  "viewDomain": "blender_3d",
+  "schemaVersion": "0.1.0",
+  "unitScaleM": 1.0,
+  "zUpCoordinateMap": {
+    "blenderX": "worldX",
+    "blenderY": "worldY",
+    "blenderZ": "zElevationM",
+    "rotationAxis": "Z_CCW"
+  },
+  "roleAssetBindings": [
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-cnc-rough-01",
+        "revision": "rev-001"
+      },
+      "zElevationM": 0.0,
+      "heightM": 2.8,
+      "assetUri": "assets/models/vmc_850.glb",
+      "localOriginOffsetM": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "collectionPath": "Plant/Machining/Rough",
+      "fallbackExtrude": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-cnc-finish-01",
+        "revision": "rev-001"
+      },
+      "zElevationM": 0.0,
+      "heightM": 2.8,
+      "assetUri": "assets/models/vmc_1060.glb",
+      "localOriginOffsetM": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "collectionPath": "Plant/Machining/Finish",
+      "fallbackExtrude": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-wash-01",
+        "revision": "rev-001"
+      },
+      "zElevationM": 0.0,
+      "heightM": 3.2,
+      "assetUri": "assets/models/washer_600.glb",
+      "localOriginOffsetM": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "collectionPath": "Plant/SurfaceTreatment/Wash",
+      "fallbackExtrude": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-qa-01",
+        "revision": "rev-001"
+      },
+      "zElevationM": 0.0,
+      "heightM": 2.6,
+      "assetUri": "assets/models/cmm_1200.glb",
+      "localOriginOffsetM": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "collectionPath": "Plant/Quality/CMM",
+      "fallbackExtrude": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-asm-01",
+        "revision": "rev-001"
+      },
+      "zElevationM": 0.0,
+      "heightM": 2.4,
+      "assetUri": "assets/models/asm_cell_4.glb",
+      "localOriginOffsetM": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "collectionPath": "Plant/Assembly/Cell",
+      "fallbackExtrude": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-pack-01",
+        "revision": "rev-001"
+      },
+      "zElevationM": 0.0,
+      "heightM": 2.6,
+      "assetUri": "assets/models/pack_200.glb",
+      "localOriginOffsetM": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "collectionPath": "Plant/Packaging/Line",
+      "fallbackExtrude": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-raw-rack-01",
+        "revision": "rev-001"
+      },
+      "zElevationM": 0.0,
+      "heightM": 4.5,
+      "assetUri": "assets/models/rack_4500.glb",
+      "localOriginOffsetM": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "collectionPath": "Plant/Warehouse/RawRack",
+      "fallbackExtrude": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-fg-rack-01",
+        "revision": "rev-001"
+      },
+      "zElevationM": 0.0,
+      "heightM": 4.5,
+      "assetUri": "assets/models/rack_4500.glb",
+      "localOriginOffsetM": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "collectionPath": "Plant/Warehouse/FgRack",
+      "fallbackExtrude": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-dock-in-01",
+        "revision": "rev-001"
+      },
+      "zElevationM": 0.0,
+      "heightM": 3.5,
+      "assetUri": "assets/models/dock_bay.glb",
+      "localOriginOffsetM": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "collectionPath": "Plant/Dock/Receiving",
+      "fallbackExtrude": true
+    },
+    {
+      "targetRef": {
+        "kind": "ManufacturingRole",
+        "id": "role-dock-out-01",
+        "revision": "rev-001"
+      },
+      "zElevationM": 0.0,
+      "heightM": 3.5,
+      "assetUri": "assets/models/dock_bay.glb",
+      "localOriginOffsetM": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "collectionPath": "Plant/Dock/Shipping",
+      "fallbackExtrude": true
+    }
+  ],
+  "cameraPresets": [
+    {
+      "cameraId": "cam-iso",
+      "displayName": "车间全局等轴测",
+      "positionM": [
+        110.0,
+        -30.0,
+        60.0
+      ],
+      "lookAtM": [
+        48.0,
+        28.0,
+        1.5
+      ],
+      "focalLengthMm": 35.0
+    },
+    {
+      "cameraId": "cam-h2-door",
+      "displayName": "H2 防火墙门洞视角",
+      "positionM": [
+        30.0,
+        22.0,
+        1.8
+      ],
+      "lookAtM": [
+        48.0,
+        22.0,
+        1.5
+      ],
+      "focalLengthMm": 28.0
+    },
+    {
+      "cameraId": "cam-cleanroom",
+      "displayName": "检验洁净室门禁视角",
+      "positionM": [
+        44.0,
+        14.0,
+        1.8
+      ],
+      "lookAtM": [
+        57.0,
+        14.0,
+        1.5
+      ],
+      "focalLengthMm": 28.0
+    }
+  ],
+  "lightingProfile": "high_bay_neutral"
+}
