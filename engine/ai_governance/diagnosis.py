@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from typing import Any
 
 from engine.ai_governance.snapshot import GovernanceSnapshot
@@ -20,6 +21,57 @@ DETOUR_RATIO = 2.0
 DETOUR_MIN_INTENSITY = 10.0
 #: 高负荷走廊判定：单边周期车次 ≥ 该阈值
 HIGH_LOAD_TRIPS = 100.0
+
+#: 搬运方式枚举 → 业务中文名（业务正文禁止直出英文枚举；原始枚举保留在 evidence）
+MODE_LABELS: dict[str, str] = {
+    "forklift": "叉车",
+    "manual_cart": "手推车",
+    "pallet_jack": "手动液压车",
+    "agv": "AGV",
+    "conveyor": "输送线",
+    "crane": "行车",
+    "pedestrian": "人员步行",
+}
+#: 未登记的搬运方式统一回退中文统称，保证业务正文 0 英文枚举泄漏
+UNKNOWN_MODE_LABEL = "其他搬运方式"
+
+#: 纯 ASCII 标识（内部编号 / 英文枚举）一律不得作为业务名称
+_ASCII_TOKEN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_./-]*$")
+
+
+def _business_label(value: Any) -> str:
+    """只接受中文业务名；纯 ASCII 标识视为缺失，避免内部编号进入业务正文。"""
+    text = str(value or "").strip()
+    if not text or _ASCII_TOKEN.match(text):
+        return ""
+    return text
+
+
+def _edge_name(snapshot: GovernanceSnapshot, edge_id: str) -> str:
+    """通道边 → 业务可读走廊名（绝不暴露 ``edgeId``）。
+
+    优先边 label；否则用两端节点中文 label 组合；再否则用通道列表稳定序号「通道段 #N」
+    （与前端 ``edgeDisplayName`` 口径一致）；全部缺失时回退「未命名走廊」。
+    """
+    info = snapshot.edge_names.get(edge_id) or {}
+    label = _business_label(info.get("label"))
+    if label:
+        return label
+    start = _business_label(info.get("fromNodeLabel"))
+    end = _business_label(info.get("toNodeLabel"))
+    if start and end:
+        return f"{start}—{end} 走廊段"
+    if start or end:
+        return f"{start or end} 侧走廊段"
+    ordinal = info.get("ordinal")
+    if isinstance(ordinal, int) and ordinal > 0:
+        return f"通道段 #{ordinal}"
+    return "未命名走廊"
+
+
+def _mode_names(modes: Any) -> list[str]:
+    """搬运方式枚举列表 → 中文名列表（未登记枚举回退中文统称）。"""
+    return [MODE_LABELS.get(str(mode), UNKNOWN_MODE_LABEL) for mode in modes or ()]
 
 
 def _finding(
@@ -89,13 +141,15 @@ def run(snapshot: GovernanceSnapshot) -> dict[str, Any]:
         trips = float(load["totalTrips"])
         if trips < HIGH_LOAD_TRIPS:
             continue
+        edge_id = str(load["edgeId"])
+        name = _edge_name(snapshot, edge_id)
         findings.append(
             _finding(
-                f"diag-edge-load-{load['edgeId']}",
+                f"diag-edge-load-{edge_id}",
                 category="high_load_edge",
-                title=f"走廊 {load['edgeId']} 负荷偏高",
+                title=f"走廊 {name} 负荷偏高",
                 trigger=(
-                    f"通道边 {load['edgeId']}（净宽 {float(load['widthM']):.2f} m）周期车次 {trips:.2f}，"
+                    f"走廊「{name}」（净宽 {float(load['widthM']):.2f} m）周期车次 {trips:.2f}，"
                     f"达到高负荷阈值 {HIGH_LOAD_TRIPS:.0f} 车次/周期。"
                 ),
                 shopfloor="核实该走廊是否为主干道唯一通路，评估拓宽、单向化或分流改造。",
@@ -103,6 +157,7 @@ def run(snapshot: GovernanceSnapshot) -> dict[str, Any]:
                     {"label": "周期车次", "value": round(trips, 6), "unit": "trips/period"},
                     {"label": "净宽", "value": round(float(load["widthM"]), 6), "unit": "m"},
                     {"label": "涉及流线数", "value": len(load["flowIds"]), "unit": "count"},
+                    {"label": "通道边编号", "value": edge_id, "unit": "enum"},
                 ],
             )
         )
@@ -111,14 +166,16 @@ def run(snapshot: GovernanceSnapshot) -> dict[str, Any]:
     for conflict in snapshot.crossing_conflicts:
         conflict_type = str(conflict["conflictType"])
         edge_id = str(conflict["edgeId"])
+        name = _edge_name(snapshot, edge_id)
         if conflict_type == "mixed_traffic":
+            modes = [str(mode) for mode in conflict["mixedModes"]]
             findings.append(
                 _finding(
                     f"diag-mixed-{edge_id}",
                     category="mixed_traffic",
-                    title=f"走廊 {edge_id} 人车混行",
+                    title=f"走廊 {name} 人车混行",
                     trigger=(
-                        f"通道边 {edge_id} 同时承载 {'、'.join(conflict['mixedModes'])} 两种搬运方式，"
+                        f"走廊「{name}」同时承载 {'、'.join(_mode_names(modes))} 两种搬运方式，"
                         f"周期车次 {float(conflict['totalTrips']):.2f}，冲突车次 {float(conflict['conflictTrips']):.2f}。"
                     ),
                     shopfloor="评估人车分流、地面分隔或作业时段错峰，必要时改为单向环线。",
@@ -126,6 +183,8 @@ def run(snapshot: GovernanceSnapshot) -> dict[str, Any]:
                         {"label": "周期车次", "value": round(float(conflict["totalTrips"]), 6), "unit": "trips/period"},
                         {"label": "冲突车次", "value": round(float(conflict["conflictTrips"]), 6), "unit": "trips/period"},
                         {"label": "净宽", "value": round(float(conflict["widthM"]), 6), "unit": "m"},
+                        {"label": "通道边编号", "value": edge_id, "unit": "enum"},
+                        {"label": "搬运方式枚举", "value": "/".join(modes), "unit": "enum"},
                     ],
                 )
             )
@@ -134,9 +193,9 @@ def run(snapshot: GovernanceSnapshot) -> dict[str, Any]:
                 _finding(
                     f"diag-counter-{edge_id}",
                     category="counter_flow",
-                    title=f"走廊 {edge_id} 双向对冲",
+                    title=f"走廊 {name} 双向对冲",
                     trigger=(
-                        f"通道边 {edge_id} 正向 {float(conflict['forwardTrips']):.2f} 车次与反向 "
+                        f"走廊「{name}」正向 {float(conflict['forwardTrips']):.2f} 车次与反向 "
                         f"{float(conflict['reverseTrips']):.2f} 车次对冲，对冲车次 {float(conflict['conflictTrips']):.2f}。"
                     ),
                     shopfloor="评估单向化、环线改造或错峰调度，避免窄走廊双向对冲。",
@@ -144,6 +203,7 @@ def run(snapshot: GovernanceSnapshot) -> dict[str, Any]:
                         {"label": "正向车次", "value": round(float(conflict["forwardTrips"]), 6), "unit": "trips/period"},
                         {"label": "反向车次", "value": round(float(conflict["reverseTrips"]), 6), "unit": "trips/period"},
                         {"label": "对冲车次", "value": round(float(conflict["conflictTrips"]), 6), "unit": "trips/period"},
+                        {"label": "通道边编号", "value": edge_id, "unit": "enum"},
                     ],
                 )
             )

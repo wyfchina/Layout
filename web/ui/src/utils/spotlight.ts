@@ -99,6 +99,50 @@ export function tripsBadgeText(trips: number | null | undefined): string {
   return `车次 ${fmt(trips ?? 0, 0)}`;
 }
 
+/** 流线数值牌文案：强度 X · 实际 Y m（不可达时显示「断路」） */
+export interface SpotlightFlowMetric {
+  intensity: number;
+  reachable: boolean;
+  actualDistanceM: number;
+}
+
+export function flowBadgeText(flow: SpotlightFlowMetric | null | undefined): string {
+  if (!flow) return '';
+  const distance = flow.reachable ? `实际 ${fmt(flow.actualDistanceM, 1)} m` : '断路';
+  return `强度 ${fmt(flow.intensity, 1)} · ${distance}`;
+}
+
+/** 折线中点（按弧长取一半；点数不足 2 时返回唯一点或 null） */
+export function polylineMidpoint(
+  points: ReadonlyArray<{ x: number; y: number }>,
+): { x: number; y: number } | null {
+  if (points.length === 0) return null;
+  if (points.length === 1) return { x: points[0].x, y: points[0].y };
+  const lengths: number[] = [];
+  let total = 0;
+  for (let index = 1; index < points.length; index += 1) {
+    const dx = points[index].x - points[index - 1].x;
+    const dy = points[index].y - points[index - 1].y;
+    const length = Math.hypot(dx, dy);
+    lengths.push(length);
+    total += length;
+  }
+  if (total <= 0) return { x: points[0].x, y: points[0].y };
+  let remain = total / 2;
+  for (let index = 0; index < lengths.length; index += 1) {
+    if (remain <= lengths[index]) {
+      const ratio = lengths[index] > 0 ? remain / lengths[index] : 0;
+      return {
+        x: points[index].x + (points[index + 1].x - points[index].x) * ratio,
+        y: points[index].y + (points[index + 1].y - points[index].y) * ratio,
+      };
+    }
+    remain -= lengths[index];
+  }
+  const last = points[points.length - 1];
+  return { x: last.x, y: last.y };
+}
+
 /** 流线端点角标：起点为「起」，终点为「终」，其余为 null */
 export function endpointTag(
   roleId: string,

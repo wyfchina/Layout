@@ -17,7 +17,13 @@ import {
   removeAisleNode,
   toggleEdgeMode,
 } from './aisleEditing';
-import { coverageCollectionText, importPreviewCounts, slotBusinessLabel } from './labels';
+import {
+  cdmCollectionText,
+  cdmFieldText,
+  coverageCollectionText,
+  importPreviewCounts,
+  slotBusinessLabel,
+} from './labels';
 
 function makeLayout(): Layout2D {
   return {
@@ -244,5 +250,51 @@ describe('CDM_UNS 预检汇总计数回退与覆盖率集合名中文化', () =>
     expect(coverageCollectionText('spatialConstraintRules')).toBe('空间约束规则');
     expect(coverageCollectionText('manufacturingRoles', true)).toBe('工位与区域（manufacturingRoles）');
     expect(coverageCollectionText('toolSpecificExtension')).toBe('toolSpecificExtension');
+  });
+});
+
+describe('第三方审计 P2-03：CDM_UNS 预检字段与集合中文化', () => {
+  it('审计点名的字段路径给出中文业务表述', () => {
+    expect(cdmFieldText('equipment.heightM')).toBe('设备高度');
+    expect(cdmFieldText('equipment.hierarchyScope.enterprise')).toBe('设备层级（企业）');
+    expect(cdmFieldText('equipment.hierarchyScope.site')).toBe('设备层级（厂区）');
+    expect(cdmFieldText('equipment.hierarchyScope.area')).toBe('设备层级（区域）');
+    expect(cdmFieldText('equipment.hierarchyScope.workCenter')).toBe('设备层级（工作中心）');
+    expect(cdmFieldText('equipment.hierarchyScope.workUnit')).toBe('设备层级（工作单元）');
+    expect(cdmFieldText('materialFlowSpecs.flowFactor')).toBe('流线流量系数');
+    expect(cdmFieldText('materialFlows.flowFactor')).toBe('流线流量系数');
+  });
+
+  it('未知路径回退中文可读形式，业务视角绝不直出英文点分代码键', () => {
+    for (const path of [
+      'equipment.extraVendorField',
+      'workUnits.mysteryKey.subKey',
+      'safetyRules.legacyFlag',
+      '',
+    ]) {
+      const text = cdmFieldText(path);
+      expect(text).not.toMatch(/[A-Za-z]/);
+      expect(text).toBe('未登记字段');
+    }
+  });
+
+  it('已登记的多段路径按片段给出中文，不泄漏英文键', () => {
+    expect(cdmFieldText('equipment.footprint.widthM')).toBe('设备 · 占地 · 宽度');
+    expect(cdmFieldText('materialHandlingEquipment.transportMode')).toBe('搬运设备搬运方式');
+    expect(cdmFieldText('constraints.minDistanceM')).toBe('约束规则最小净距');
+  });
+
+  it('工程视角附原始字段路径，便于与上游快照逐项核对', () => {
+    expect(cdmFieldText('equipment.heightM', true)).toBe('设备高度（equipment.heightM）');
+    expect(cdmFieldText('equipment.extraVendorField', true)).toBe(
+      '未登记字段（equipment.extraVendorField）',
+    );
+  });
+
+  it('集合名中文化：未识别集合回退中文统称，不直出英文键', () => {
+    expect(cdmCollectionText('equipment')).toBe('设备');
+    expect(cdmCollectionText('fromToTrips')).toBe('起止频次流线');
+    expect(cdmCollectionText('vendorExtensions')).toBe('未识别集合');
+    expect(cdmCollectionText('vendorExtensions', true)).toBe('未识别集合（vendorExtensions）');
   });
 });

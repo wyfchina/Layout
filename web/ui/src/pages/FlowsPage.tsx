@@ -57,6 +57,8 @@ export function FlowsPage() {
   const selection = useWorkbench((s) => s.selection);
   const select = useWorkbench((s) => s.select);
   const setLayer = useWorkbench((s) => s.setLayer);
+  const layers = useWorkbench((s) => s.layers);
+  const toggleLayer = useWorkbench((s) => s.toggleLayer);
   const setRouteMode = useWorkbench((s) => s.setRouteMode);
   const setNav = useWorkbench((s) => s.setNav);
 
@@ -400,14 +402,29 @@ export function FlowsPage() {
           <LinkedPreviewCanvas
             subtitle={focusSummary}
             actions={
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => setNav('canvas')}
-                title="跳回主画布继续编辑，保留当前选中对象"
-              >
-                去主画布编辑 ↗
-              </button>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                {/*
+                  本页点击表格行会自动开启热力圆点（图层浮层只挂在主画布，本页没有图层入口），
+                  这里给一个就地开关，保证「选中后能取消」。
+                */}
+                <button
+                  type="button"
+                  className={`chip${layers.heatmap ? ' active' : ''}`}
+                  aria-pressed={layers.heatmap}
+                  title="显示 / 隐藏工位搬运热力圆点；点击表格行会自动开启，可在此随时取消"
+                  onClick={() => toggleLayer('heatmap')}
+                >
+                  热力圆点
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => setNav('canvas')}
+                  title="跳回主画布继续编辑，保留当前选中对象"
+                >
+                  去主画布编辑 ↗
+                </button>
+              </div>
             }
           />
         </div>

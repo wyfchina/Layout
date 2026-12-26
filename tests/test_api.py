@@ -30,6 +30,7 @@ from engine.exporters.hexaly_excel_exporter import SHEET_DASHBOARD, SHEET_NAMES
 from engine.exporters.template_exporter import SHEET_FLOWS, export_template_bytes
 from engine.parsers.case_loader import load_case
 from engine.solvers.evaluator import evaluate_scenario
+from engine.storage.sqlite_store import LayoutStore
 from web.api.deps import Settings, get_settings, scenario_with_layout
 from web.api.jobs import load_job_row, shutdown_job_managers
 from web.api.main import app
@@ -1142,22 +1143,30 @@ def _workspace_entries(settings: Settings) -> list[str]:
     return sorted(item.name for item in directory.iterdir()) if directory.is_dir() else []
 
 
-def test_business_route_count_is_40() -> None:
-    """阶段 4C-1 后业务接口由 37 条增至 40 条（``/api/health`` 不计入，合计 41 条）。"""
+def test_business_route_count_is_41() -> None:
+    """阶段 4C 补丁后业务接口由 40 条增至 41 条（新增 #41 删除工作区草稿情景；``/api/health`` 不计入，合计 42 条）。"""
     business = [
         route.path
         for route in app.routes
         if getattr(route, "path", "").startswith("/api") and route.path != "/api/health"
     ]
-    assert len(business) == 40
-    assert app.description.endswith("40 个 REST 接口，全部计算复用阶段 1 确定性引擎。")
+    assert len(business) == 41
+    assert app.description.endswith("41 个 REST 接口，全部计算复用阶段 1 确定性引擎。")
     assert "/api/solvers/capabilities" in business
     assert "/api/cases/{case_id}/scenarios/{scenario_id}/export/hexaly-excel" in business
     assert "/api/cases/{case_id}/scenarios/{scenario_id}/import/hexaly-excel" in business
     assert "/api/cases/{case_id}/scenarios/{scenario_id}/import/dxf" in business
     assert "/api/cases/{case_id}/assets/dxf/{filename}" in business
     assert "/api/cases/{case_id}/import/dxf/mappings" in business
-    assert len([route for route in app.routes if getattr(route, "path", "").startswith("/api")]) == 41
+    # #41：情景级 DELETE 与既有 GET 同路径不同方法，需按 methods 断言
+    delete_scenario = [
+        route
+        for route in app.routes
+        if getattr(route, "path", "") == "/api/cases/{case_id}/scenarios/{scenario_id}"
+        and "DELETE" in (getattr(route, "methods", None) or set())
+    ]
+    assert len(delete_scenario) == 1
+    assert len([route for route in app.routes if getattr(route, "path", "").startswith("/api")]) == 42
 
 
 def test_create_case_returns_business_summary(client: TestClient, settings: Settings) -> None:
@@ -1433,6 +1442,129 @@ def test_delete_workspace_case_keeps_benchmark_untouched(client: TestClient, set
     assert hashes == before
     assert len(hashes) == 9
     assert hashes["anchors.json"] == "6cdf741a854c6793a6651298a696922891752f4ee9eddc90d50030c27b603452"
+
+
+# ---------------------------------------------------------------------------
+# 阶段 4C 补丁：#41 删除工作区草稿情景（级联清理 SQLite 记录 + 三道门禁）
+# ---------------------------------------------------------------------------
+
+
+def test_delete_workspace_scenario_purges_records_and_keeps_benchmark(
+    client: TestClient, settings: Settings
+) -> None:
+    before = _benchmark_hashes()
+    _clone(client)
+
+    scenario = client.get(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}").json()
+    saved = client.put(
+        f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}/views/layout_2d",
+        json=_moved_layout(scenario["views"]["layout_2d"]),
+    )
+    assert saved.status_code == 200, saved.text
+    review = client.post(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}/governance/review", json={})
+    assert review.status_code == 201, review.text
+
+    scenario_dir = settings.workspaces_dir / CASE_ID / "scenarios" / DRAFT_ID
+    assert scenario_dir.is_dir()
+    assert client.get(f"/api/cases/{CASE_ID}/receipts").json()
+
+    deleted = client.delete(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}")
+    assert deleted.status_code == 200, deleted.text
+    body = deleted.json()
+    assert body["caseId"] == CASE_ID
+    assert body["scenarioId"] == DRAFT_ID
+    assert body["deleted"] is True
+    assert body["removedRecords"]["receipts"] >= 1
+    assert body["removedRecords"]["governance_reviews"] == 1
+    assert DRAFT_ID not in body["remainingScenarioIds"]
+    assert "s01_baseline" in body["remainingScenarioIds"]
+    # 工作区已无任何情景：空壳目录一并清理，案例回退为只读基准包
+    assert body["workspaceCaseRemoved"] is True
+    assert not (settings.workspaces_dir / CASE_ID).exists()
+
+    # 磁盘目录与该情景的 SQLite 记录一并清理，避免同 ID 重建后串历史
+    assert not scenario_dir.exists()
+    assert client.get(f"/api/cases/{CASE_ID}/receipts").json() == []
+    with sqlite3.connect(settings.db_path) as conn:
+        for table in ("receipts", "solver_jobs", "governance_reviews"):
+            count = conn.execute(
+                f"SELECT COUNT(*) FROM {table} WHERE case_id = ? AND scenario_id = ?",
+                (CASE_ID, DRAFT_ID),
+            ).fetchone()[0]
+            assert count == 0, table
+
+    # 情景已不存在；同案例只读基准情景不受影响
+    gone = client.get(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}")
+    assert gone.status_code == 404
+    assert gone.json()["errorCode"] == "SCENARIO_NOT_FOUND"
+    assert client.get(f"/api/cases/{CASE_ID}/scenarios/s01_baseline").status_code == 200
+    assert DRAFT_ID not in [
+        item["scenarioId"] for item in client.get(f"/api/cases/{CASE_ID}").json()["scenarios"]
+    ]
+
+    assert _benchmark_hashes() == before
+
+
+def test_delete_workspace_scenario_keeps_workspace_when_other_drafts_remain(
+    client: TestClient, settings: Settings
+) -> None:
+    _clone(client, new_id="draft-keep")
+    _clone(client, new_id="draft-drop")
+
+    deleted = client.delete(f"/api/cases/{CASE_ID}/scenarios/draft-drop")
+    assert deleted.status_code == 200, deleted.text
+    body = deleted.json()
+    assert body["workspaceCaseRemoved"] is False
+    assert "draft-keep" in body["remainingScenarioIds"]
+    assert not (settings.workspaces_dir / CASE_ID / "scenarios" / "draft-drop").exists()
+    assert (settings.workspaces_dir / CASE_ID / "scenarios" / "draft-keep").is_dir()
+    assert client.get(f"/api/cases/{CASE_ID}/scenarios/draft-keep").status_code == 200
+
+
+def test_delete_scenario_guards_readonly_missing_last_and_busy(
+    client: TestClient, settings: Settings
+) -> None:
+    before = _benchmark_hashes()
+
+    readonly = client.delete(f"/api/cases/{CASE_ID}/scenarios/s01_baseline")
+    assert readonly.status_code == 403
+    assert readonly.json()["errorCode"] == "FORBIDDEN_READONLY_BENCHMARK"
+
+    missing = client.delete(f"/api/cases/{CASE_ID}/scenarios/draft-not-exist")
+    assert missing.status_code == 404
+    assert missing.json()["errorCode"] == "SCENARIO_NOT_FOUND"
+
+    # 自建案例只有一个情景：拒绝删除最后一个情景，目录保持原样
+    _create_workspace_case(client)
+    last = client.delete(f"/api/cases/{NEW_CASE_ID}/scenarios/s01_baseline")
+    assert last.status_code == 409
+    assert last.json()["errorCode"] == "LAST_SCENARIO_NOT_DELETABLE"
+    assert (settings.workspaces_dir / NEW_CASE_ID / "scenarios" / "s01_baseline").is_dir()
+
+    # 该情景仍有排队 / 运行中的寻优任务：拒绝删除
+    _clone(client, new_id="draft-busy")
+    store = LayoutStore(settings.db_path)
+    try:
+        store.save_job(
+            {
+                "jobId": "job-busy-01",
+                "caseId": CASE_ID,
+                "scenarioId": "draft-busy",
+                "solverMethod": "qap_cp_sat",
+                "status": "queued",
+                "requestPayload": {},
+                "createdAt": "2026-12-26T00:00:00+00:00",
+                "updatedAt": "2026-12-26T00:00:00+00:00",
+            }
+        )
+    finally:
+        store.close()
+    busy = client.delete(f"/api/cases/{CASE_ID}/scenarios/draft-busy")
+    assert busy.status_code == 409
+    assert busy.json()["errorCode"] == "SCENARIO_BUSY"
+    assert (settings.workspaces_dir / CASE_ID / "scenarios" / "draft-busy").is_dir()
+
+    assert _benchmark_hashes() == before
 
 
 # ---------------------------------------------------------------------------

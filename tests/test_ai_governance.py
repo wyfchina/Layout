@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import json
+import re
 
 import pytest
 
@@ -18,6 +19,7 @@ from engine.ai_governance import (
     acknowledge,
     adversarial,
     build_snapshot,
+    diagnosis,
     is_stale,
     llm_adapter,
     numeric_guard,
@@ -355,3 +357,44 @@ def test_missing_reverse_flow_rule_and_hard_gate_only_summary(benchmark_case) ->
     stripped_ids = {finding["findingId"] for finding in stripped["modules"]["adversarial"]["findings"]}
     assert "adv-premise-missing-reverse-flow" in stripped_ids
     assert "adv-premise-missing-reverse-flow" in stripped["mandatoryFindingIds"]
+
+
+def test_diagnosis_corridor_findings_hide_internal_ids(benchmark_case) -> None:
+    """P1-03：走廊类诊断（高负荷 / 混行 / 对冲）业务正文 0 内部编号与 0 英文搬运方式枚举。
+
+    原始 ``edgeId`` 与 ``mixedModes`` 仍保留在 ``evidence`` 与 ``findingId`` 供工程视角核对。
+    """
+    corridor: list[dict] = []
+    for scenario_id in (BASELINE, IMPROVED, FAULT):
+        snapshot = build_snapshot(
+            benchmark_case, benchmark_case.scenario(scenario_id), computed_at=FIXED_COMPUTED_AT
+        )
+        edge_ids = {str(load["edgeId"]) for load in snapshot.edge_loads}
+        findings = diagnosis.run(snapshot)["findings"]
+        for finding in findings:
+            if finding["category"] not in {"high_load_edge", "mixed_traffic", "counter_flow"}:
+                continue
+            corridor.append(finding)
+            text = " ".join(
+                [
+                    finding["title"],
+                    finding["businessExplanation"]["trigger"],
+                    finding["businessExplanation"]["systemAction"],
+                    finding["businessExplanation"]["shopfloorHandling"],
+                ]
+            )
+            assert not re.search(r"\be-[A-Za-z0-9_-]+", text), text
+            for edge_id in edge_ids:
+                assert edge_id not in text, text
+            for token in ("forklift", "manual_cart", "pallet_jack", "conveyor", "crane", "pedestrian"):
+                assert token not in text, text
+
+    assert corridor, "三个情景应至少命中一条走廊类诊断"
+
+    for finding in corridor:
+        labels = {str(row["label"]) for row in finding["evidence"]}
+        assert "通道边编号" in labels
+        assert re.search(r"\be-[A-Za-z0-9_-]+", finding["findingId"])
+        if finding["category"] == "mixed_traffic":
+            assert "搬运方式枚举" in labels
+

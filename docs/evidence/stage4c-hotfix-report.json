@@ -1,0 +1,108 @@
+{
+  "steps": [
+    {
+      "name": "setup",
+      "cloneKeep": 201,
+      "cloneDrop": 201,
+      "soloCase": 201
+    },
+    {
+      "name": "select-draft",
+      "caseName": "精益壳体机加与仓储配送车间基准算例",
+      "scenario": "E2E 待删草稿"
+    },
+    {
+      "name": "heatmap-toggle",
+      "heatBefore": 0,
+      "chipBefore": {
+        "pressed": "false",
+        "active": false
+      },
+      "heatAfterRow": 1,
+      "chipAfterRow": {
+        "pressed": "true",
+        "active": true
+      },
+      "heatAfterCancel": 0,
+      "chipAfterCancel": {
+        "pressed": "false",
+        "active": false
+      },
+      "heatReopen": 1,
+      "heatFinal": 0,
+      "pass": true
+    },
+    {
+      "name": "delete-first-draft",
+      "deleteItemVisible": true,
+      "labelAfterFirst": "E2E 保留草稿",
+      "toastsAfterFirst": [
+        {
+          "kind": "toast ok",
+          "text": "已删除草稿情景「E2E 待删草稿」，已切到「E2E 保留草稿」"
+        }
+      ],
+      "scenarioIds": [
+        "s01_baseline",
+        "s02_improved",
+        "s03_fault_injection",
+        "draft-keep"
+      ],
+      "dropDirGone": true,
+      "keepDirExists": true,
+      "pass": true
+    },
+    {
+      "name": "delete-last-draft",
+      "labelAfterSecond": "现状基线方案（跨墙绕行 + 净距违约）",
+      "toastsAfterSecond": [
+        {
+          "kind": "toast ok",
+          "text": "已删除草稿情景「E2E 待删草稿」，已切到「E2E 保留草稿」"
+        },
+        {
+          "kind": "toast ok",
+          "text": "已删除草稿情景「E2E 保留草稿」，已切到「现状基线方案（跨墙绕行 + 净距违约）」"
+        }
+      ],
+      "isReadOnly": true,
+      "hasWorkspace": false,
+      "scenarioIds": [
+        "s01_baseline",
+        "s02_improved",
+        "s03_fault_injection"
+      ],
+      "workspaceDirGone": true,
+      "pass": true
+    },
+    {
+      "name": "readonly-no-delete-item",
+      "readonlyHasDelete": false,
+      "pass": true
+    },
+    {
+      "name": "last-scenario-guard",
+      "soloDeleteItemVisible": true,
+      "dialogStillOpen": true,
+      "toastsGuard": [
+        {
+          "kind": "toast ok",
+          "text": "已删除草稿情景「E2E 保留草稿」，已切到「现状基线方案（跨墙绕行 + 净距违约）」"
+        },
+        {
+          "kind": "toast bad",
+          "text": "删除情景失败：案例 e2e-solo 只剩这一个情景，不能删除；请改用「删除当前自建案例」。"
+        }
+      ],
+      "soloStillExists": true,
+      "pass": true
+    },
+    {
+      "name": "console",
+      "consoleErrors": [],
+      "pageErrors": []
+    }
+  ],
+  "consoleErrors": [],
+  "pageErrors": []
+}

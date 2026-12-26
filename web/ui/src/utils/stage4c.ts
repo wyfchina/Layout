@@ -16,6 +16,7 @@ import type {
   DxfMapping,
   DxfNodeType,
   DxfObstacleType,
+  DxfSavedMapping,
   DxfTransportMode,
   DxfUnit,
 } from '../api/types';
@@ -53,6 +54,38 @@ export const UNIT_LABEL: Record<DxfUnit, string> = {
 export function unitLabel(unit: DxfUnit | '' | null | undefined): string {
   if (!unit) return '未选择';
   return UNIT_LABEL[unit] ?? unit;
+}
+
+/**
+ * 业务视角单位换算文案：`1 个图纸单位 = X 米（单位）`；
+ * 比例系数缺失时回退为纯单位说明（工程视角仍可看 summary.unitScaleText 原文）。
+ */
+export function unitScaleBusinessText(
+  scaleFactor: number | null | undefined,
+  unit: DxfUnit | '' | null | undefined,
+): string {
+  if (typeof scaleFactor !== 'number' || !Number.isFinite(scaleFactor)) return unitLabel(unit);
+  return `1 个图纸单位 = ${scaleFactor} 米（${unitLabel(unit)}）`;
+}
+
+function formatLocalTime(value: string | null | undefined): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString('zh-CN', { hour12: false });
+}
+
+/**
+ * 已保存映射下拉文案（第三方审计 P2-01）：
+ * 业务视角只给「已保存映射 #N（图层数 · 本地化时间）」，不直出 dxf_mapping_*.json 文件名；
+ * 工程视角附原始文件名与 sha256 短指纹，便于与磁盘文件核对。
+ */
+export function savedMappingLabel(item: DxfSavedMapping, index: number, engineering = false): string {
+  const layers = item.layerCount ?? '—';
+  const business = `已保存映射 #${index + 1}（${layers} 图层 · ${formatLocalTime(item.createdAt)}）`;
+  if (!engineering) return business;
+  const fingerprint = (item.sha256 ?? '').slice(0, 8) || '—';
+  return `${business}｜${item.filename} · ${fingerprint}`;
 }
 
 export const LAYER_ROLE_LABEL: Record<DxfLayerRole, string> = {
@@ -267,7 +300,7 @@ const TECH_FIELD_LABEL: Record<string, string> = {
   layout2dViewSha256: '排布视图指纹',
 };
 const TECH_FIELD_NAMES = Object.keys(TECH_FIELD_LABEL);
-const TECH_FIELD_RE = new RegExp(`\\b(${TECH_FIELD_NAMES.join('|')})\\b(\\s*=\\s*)?`, 'g');
+const TECH_FIELD_RE = new RegExp(`\\s*\\b(${TECH_FIELD_NAMES.join('|')})\\b(\\s*=\\s*)?`, 'g');
 const TECH_FIELD_DETECT_RE = new RegExp(`\\b(${TECH_FIELD_NAMES.join('|')})\\b`, 'g');
 
 /** 去掉英文错误码枚举、实体 handle、内部技术标识与英文字段名（业务视角） */

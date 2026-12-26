@@ -20,6 +20,11 @@
 > 2. §5 补「原点说明与多边形绕向」、§6.2 第 7 条补 `dataOrigin = "simulation"`（4C-1 实现口径回写）。
 > 3. §11 补记 `FloorLayer` 实际位于共享场景组件 `web/ui/src/components/canvasScene.tsx`（主画布与只读联动预览共用，`clipPath` id 以 `idPrefix` 隔离）。
 
+> **补丁登记（2026-12-26，阶段 4C 补丁，超出本设计范围）**
+> 1. 新增 `#41 DELETE /api/cases/{case_id}/scenarios/{scenario_id}`：仅允许删除工作区草稿情景——只读基准/示例 `403 FORBIDDEN_READONLY_BENCHMARK`、目录不在工作区预期位置 `403 FORBIDDEN_SCENARIO_PATH`、案例只剩最后一个情景 `409 LAST_SCENARIO_NOT_DELETABLE`、该情景仍有排队/运行中寻优任务 `409 SCENARIO_BUSY`；删除后级联清理该情景的 `receipts` / `solver_jobs` / `governance_reviews` 记录（`comparisons` 为案例级快照不动）；工作区已无任何情景时连同空壳工作区目录一并清理，案例回退为只读包（否则零情景案例包加载会触发 `NO_SCENARIOS` 契约失败）。
+> 2. 业务接口累计 `40 → 41`（含 `/api/health` 共 42 条）；`web/api/main.py` 描述与 `tests/test_api.py` 路由计数断言（`test_business_route_count_is_40` → `..._is_41`）同步更新。
+> 3. 同轮前端补丁：流线与热力分析页预览区新增「热力圆点」开关（行点击仍自动开启，可就地取消）。实施与隔离复测留档见 [stage4c-hotfix-verification.md](evidence/stage4c-hotfix-verification.md)。
+
 ---
 
 ## 1. 背景与目标

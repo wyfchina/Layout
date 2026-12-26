@@ -39,6 +39,7 @@ import type {
   Receipt,
   ReceiptRow,
   SaveLayoutResponse,
+  ScenarioDeleteResponse,
   ScenarioPayload,
   SensitivityPayload,
   SolverCapabilities,
@@ -466,6 +467,17 @@ export const api = {
   /** 40. GET /api/cases/{case_id}/import/dxf/mappings —— 列示工作区已保存的映射配置（目录不存在返回空列表） */
   listDxfMappings: (caseId: string) =>
     request<DxfMappingListResponse>(`/api/cases/${encodeURIComponent(caseId)}/import/dxf/mappings`),
+
+  /**
+   * 41. DELETE .../scenarios/{scenario_id} —— 仅允许删除工作区草稿情景。
+   * 只读基准 / 示例 403 FORBIDDEN_READONLY_BENCHMARK；案例最后一个情景 409 LAST_SCENARIO_NOT_DELETABLE；
+   * 该情景仍有排队 / 运行中寻优任务 409 SCENARIO_BUSY；成功后同步清理该情景的 SQLite 记录。
+   */
+  deleteScenario: (caseId: string, scenarioId: string) =>
+    request<ScenarioDeleteResponse>(
+      `/api/cases/${encodeURIComponent(caseId)}/scenarios/${encodeURIComponent(scenarioId)}`,
+      { method: 'DELETE' },
+    ),
 };
 
 export type { EvaluationPayload };

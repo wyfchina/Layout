@@ -65,6 +65,31 @@ def _flow_to_dict(flow: Any) -> dict[str, Any]:
     }
 
 
+def _edge_names(layout: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """通道边 → 业务命名素材（边 label、两端节点中文 label、通道列表稳定序号）。
+
+    治理模块据此生成**不含内部编号**的中文走廊名；原始 ``edgeId`` 仍保留在 findingId 与
+    evidence 中供工程视角核对。序号取 ``aisleGraph.edges`` 的 1 起始下标，与前端
+    ``edgeDisplayName`` 口径逐位一致。
+    """
+    graph = layout.get("aisleGraph") or {}
+    node_labels: dict[str, str] = {}
+    for node in graph.get("nodes", []):
+        if isinstance(node, Mapping):
+            node_labels[str(node.get("nodeId"))] = str(node.get("label") or "")
+    names: dict[str, dict[str, Any]] = {}
+    for ordinal, edge in enumerate(graph.get("edges", []), start=1):
+        if not isinstance(edge, Mapping):
+            continue
+        names[str(edge.get("edgeId"))] = {
+            "label": str(edge.get("label") or ""),
+            "fromNodeLabel": node_labels.get(str(edge.get("fromNodeId")), ""),
+            "toNodeLabel": node_labels.get(str(edge.get("toNodeId")), ""),
+            "ordinal": ordinal,
+        }
+    return names
+
+
 @dataclass(frozen=True)
 class GovernanceSnapshot:
     """一次治理审查的只读输入快照。"""
@@ -88,6 +113,8 @@ class GovernanceSnapshot:
     input_hashes: Mapping[str, Any]
     equipment_profiles: tuple[Mapping[str, Any], ...]
     roles: tuple[Mapping[str, Any], ...]
+    #: 通道边 → 业务命名素材（见 :func:`_edge_names`），仅供生成中文走廊名
+    edge_names: Mapping[str, Mapping[str, Any]]
 
     @property
     def receipt_id(self) -> str:
@@ -155,4 +182,5 @@ def build_snapshot(
             freeze(copy.deepcopy(item)) for item in case.anchors.get("handlingEquipmentProfiles", [])
         ),
         roles=tuple(freeze(copy.deepcopy(item)) for item in case.anchors.get("manufacturingRoles", [])),
+        edge_names=freeze(_edge_names(scenario.layout)),
     )

@@ -1134,6 +1134,17 @@ export interface DeleteCaseResponse {
   deleted: boolean;
 }
 
+/** #41 删除工作区草稿情景返回体（removedRecords 为各 SQLite 表的删除行数） */
+export interface ScenarioDeleteResponse {
+  caseId: string;
+  scenarioId: string;
+  deleted: boolean;
+  removedRecords: Record<string, number>;
+  remainingScenarioIds: string[];
+  /** 工作区案例目录下已无任何情景时连同空壳目录一并清理，案例回退为只读包 */
+  workspaceCaseRemoved: boolean;
+}
+
 /* ---------------------------------------------------------------------------
    阶段 4B 新增接口（#35–#37）与 #18 扩展字段契约类型
    字段名与 web/api 返回体、engine 输出保持一致，前端只做展示与格式化。

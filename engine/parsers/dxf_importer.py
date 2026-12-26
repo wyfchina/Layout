@@ -1908,10 +1908,30 @@ def _merge_layout(
     return layout
 
 
+def _role_display_names(anchors: dict[str, Any]) -> dict[str, str]:
+    """主锚点 ``id → displayName`` 映射（供业务视角告警正文显示中文业务名）。"""
+    names: dict[str, str] = {}
+    for value in anchors.values():
+        if not isinstance(value, list):
+            continue
+        for item in value:
+            if isinstance(item, dict) and item.get("id") and item.get("displayName"):
+                names.setdefault(str(item["id"]), str(item["displayName"]))
+    return names
+
+
 def _station_warnings(
-    layout: dict[str, Any], extracted: _Extracted, warnings: list[dict[str, str]]
+    layout: dict[str, Any],
+    extracted: _Extracted,
+    warnings: list[dict[str, str]],
+    role_names: dict[str, str] | None = None,
 ) -> None:
-    """既有工位与新几何冲突：只告警不阻断（交由画布人工微调）。"""
+    """既有工位与新几何冲突：只告警不阻断（交由画布人工微调）。
+
+    正文使用工位中文业务名（``displayName``），业务视角既不暴露 ``role-*`` 也不丢失
+    「收货月台」等关键信息；原始 ``role_id`` 保留在 ``handle`` 供工程视角展开核对。
+    """
+    names = role_names or {}
     placements = layout.get("placements") or []
     if not placements:
         return
@@ -1920,13 +1940,15 @@ def _station_warnings(
     for placement in placements:
         world = geo.placement_world_polygon(placement)
         role_id = str(placement.get("targetRef", {}).get("id", ""))
+        display = names.get(role_id) or "未命名工位"
         for polygon in obstacle_polygons:
             if geo.polygon_intersection_area(world, polygon) > 1e-9:
                 warnings.append(
                     _issue(
                         "STATION_OVERLAPS_NEW_OBSTACLE",
                         "warning",
-                        f"既有工位「{role_id}」与本次导入的障碍重叠，请在画布人工微调。",
+                        f"既有工位「{display}」与本次导入的障碍重叠，请在画布人工微调。",
+                        handle=role_id,
                         column="placements",
                     )
                 )
@@ -1936,7 +1958,8 @@ def _station_warnings(
                 _issue(
                     "STATION_OUTSIDE_NEW_FLOOR",
                     "warning",
-                    f"既有工位「{role_id}」越出本次导入的厂房边界，请在画布人工微调。",
+                    f"既有工位「{display}」越出本次导入的厂房边界，请在画布人工微调。",
+                    handle=role_id,
                     column="placements",
                 )
             )
@@ -2313,7 +2336,7 @@ def import_dxf(
     )
     warnings.extend(contract_issues)
     if not contract_issues:
-        _station_warnings(layout, extracted, warnings)
+        _station_warnings(layout, extracted, warnings, _role_display_names(case.anchors))
 
     error_count = sum(1 for item in warnings if item["severity"] == "error")
     warning_items = [item for item in warnings if item["severity"] == "warning"]

@@ -55,8 +55,8 @@ export interface Layers {
   violations: boolean;
 }
 
-/** 顶栏案例切换菜单触发的案例级弹窗（阶段 4A-2） */
-export type CaseDialog = 'new' | 'import' | 'delete' | null;
+/** 顶栏案例切换菜单触发的案例级弹窗（阶段 4A-2）；deleteScenario 为情景级删除确认 */
+export type CaseDialog = 'new' | 'import' | 'delete' | 'deleteScenario' | null;
 
 /** 通道节点属性编辑补丁（草稿态） */
 export interface AisleNodePatch {
@@ -241,6 +241,8 @@ export interface WorkbenchState {
   refreshCasesAndSelect: (caseId: string) => Promise<void>;
   /** 删除当前自建工作区案例，成功后自动切回基准案例 */
   deleteCurrentWorkspaceCase: () => Promise<void>;
+  /** 删除当前工作区草稿情景，成功后自动切到同案例剩余情景；失败返回 false（已弹错误提示） */
+  deleteCurrentWorkspaceScenario: () => Promise<boolean>;
 }
 
 const DEBOUNCE_MS = 150;
@@ -1272,6 +1274,46 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
     } catch (error) {
       set({ loading: false });
       get().pushToast(`删除案例失败：${errorMessage(error)}`, 'bad');
+    } finally {
+      set({ mutating: false });
+    }
+  },
+
+  async deleteCurrentWorkspaceScenario() {
+    const { caseId, scenarioId, scenario } = get();
+    if (!caseId || !scenarioId) return false;
+    if (!scenario || scenario.isReadOnly) {
+      get().pushToast('仅可删除工作区草稿情景（只读基准与示例不可删除）', 'warn');
+      return false;
+    }
+    const name = scenario.scenarioMeta.scenarioName ?? scenarioId;
+    set({ mutating: true });
+    try {
+      const result = await api.deleteScenario(caseId, scenarioId);
+      const detail = await api.getCase(caseId);
+      const cases = await api.listCases();
+      set({ caseDetail: detail, cases });
+      const fallbackId = result.remainingScenarioIds[0] ?? detail.scenarios[0]?.scenarioId ?? null;
+      if (fallbackId) {
+        await get().selectScenario(fallbackId);
+        await get().refreshComparison();
+        const fallbackName =
+          detail.scenarios.find((item) => item.scenarioId === fallbackId)?.scenarioName ?? fallbackId;
+        get().pushToast(`已删除草稿情景「${name}」，已切到「${fallbackName}」`, 'ok');
+      } else {
+        set({
+          scenario: null,
+          scenarioId: null,
+          layout: null,
+          evaluation: null,
+          comparison: null,
+        });
+        get().pushToast(`已删除草稿情景「${name}」`, 'ok');
+      }
+      return true;
+    } catch (error) {
+      get().pushToast(`删除情景失败：${errorMessage(error)}`, 'bad');
+      return false;
     } finally {
       set({ mutating: false });
     }

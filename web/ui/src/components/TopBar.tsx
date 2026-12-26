@@ -217,6 +217,19 @@ export function TopBar() {
                   </span>
                 </DropdownMenu.Item>
               ))}
+              {/* 仅工作区草稿情景可删；只读基准与示例不显示危险项（要删其他草稿先切过去） */}
+              {!isReadOnly && scenarioId ? (
+                <>
+                  <DropdownMenu.Separator className="dropdown-sep" />
+                  <DropdownMenu.Item
+                    className="dropdown-item row danger"
+                    onSelect={() => setCaseDialog('deleteScenario')}
+                  >
+                    <Trash2 size={14} />
+                    <span>删除当前草稿情景</span>
+                  </DropdownMenu.Item>
+                </>
+              ) : null}
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>

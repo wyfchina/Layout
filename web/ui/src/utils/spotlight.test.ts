@@ -9,10 +9,12 @@ import {
   DIM_OPACITY,
   FLOW_DIM_OPACITY,
   endpointTag,
+  flowBadgeText,
   isEdgeTarget,
   isFlowDimmed,
   isFlowLit,
   isSpotlightTarget,
+  polylineMidpoint,
   stationBadgeText,
   stationSpotlight,
   tripsBadgeText,
@@ -142,5 +144,38 @@ describe('压暗透明度只引用语义令牌', () => {
     expect(FLOW_DIM_OPACITY).toBe('var(--focus-flow-dim-opacity)');
     expect(DIM_OPACITY).not.toMatch(/#[0-9a-fA-F]/);
     expect(FLOW_DIM_OPACITY).not.toMatch(/#[0-9a-fA-F]/);
+  });
+});
+
+describe('流线数值牌（第三方审计 P2-06）', () => {
+  it('可达流线给出强度与实际距离', () => {
+    expect(flowBadgeText({ intensity: 120.5, reachable: true, actualDistanceM: 86.34 })).toBe(
+      '强度 120.5 · 实际 86.3 m',
+    );
+  });
+
+  it('不可达流线显示「断路」，不展示距离', () => {
+    expect(flowBadgeText({ intensity: 3, reachable: false, actualDistanceM: 0 })).toBe('强度 3.0 · 断路');
+  });
+
+  it('缺失流线返回空串', () => {
+    expect(flowBadgeText(null)).toBe('');
+    expect(flowBadgeText(undefined)).toBe('');
+  });
+});
+
+describe('折线中点（数值牌定位）', () => {
+  it('按弧长取中点', () => {
+    expect(polylineMidpoint([{ x: 0, y: 0 }, { x: 10, y: 0 }])).toEqual({ x: 5, y: 0 });
+    expect(polylineMidpoint([{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 6 }])).toEqual({ x: 4, y: 1 });
+  });
+
+  it('空数组返回 null，单点原样返回', () => {
+    expect(polylineMidpoint([])).toBeNull();
+    expect(polylineMidpoint([{ x: 3, y: 4 }])).toEqual({ x: 3, y: 4 });
+  });
+
+  it('退化折线（总长为 0）回退首点', () => {
+    expect(polylineMidpoint([{ x: 1, y: 1 }, { x: 1, y: 1 }])).toEqual({ x: 1, y: 1 });
   });
 });

@@ -11,6 +11,7 @@ import type {
   HexalyExportRequest,
   HexalyImportResponse,
   JobView,
+  Layout2D,
   MipBackend,
   OptimizationCandidate,
   OptimizeRequest,
@@ -29,6 +30,7 @@ import {
   businessWarningText,
   capacitySourceLabel,
   conflictTypeLabel,
+  edgeDisplayName,
   fmt,
   fmtSignedPct,
   gradeTone,
@@ -849,7 +851,7 @@ export function OptimizePage() {
                           )
                         }
                       >
-                        {edge.label ?? edge.edgeId}
+                        {edgeDisplayName(layout, edge.edgeId)}
                         {isEngineering ? `（${edge.edgeId}）` : ''}
                         {` · 净宽 ${fmt(edge.widthM, 1)} m`}
                       </button>
@@ -987,6 +989,7 @@ export function OptimizePage() {
             <CongestionResult
               payload={congResult}
               isEngineering={isEngineering}
+              layout={layout}
               textCtx={warnCtx}
               onLocateEdge={locateEdge}
             />
@@ -1146,7 +1149,7 @@ function CandidateCard({
             <td className="r num">
               {delta.aisleEffectivenessPrDeltaPct === null
                 ? '—'
-                : `${fmtSignedPct(delta.aisleEffectivenessPrDeltaPct)} 个点`}
+                : `${delta.aisleEffectivenessPrDeltaPct >= 0 ? '+' : ''}${fmt(delta.aisleEffectivenessPrDeltaPct, 2)} 个百分点`}
             </td>
           </tr>
           <tr>
@@ -1518,11 +1521,13 @@ function FleetReductionResult({
 function CongestionResult({
   payload,
   isEngineering,
+  layout,
   textCtx,
   onLocateEdge,
 }: {
   payload: CongestionPayload;
   isEngineering: boolean;
+  layout: Layout2D | null;
   textCtx: WarningTextContext;
   onLocateEdge: (edgeId: string) => void;
 }) {
@@ -1590,7 +1595,13 @@ function CongestionResult({
                 onClick={() => onLocateEdge(row.edgeId)}
                 title="跳回画布定位该通道段"
               >
-                <td>{isEngineering ? <span className="mono">{row.edgeId}</span> : row.edgeId}</td>
+                <td>
+                  {isEngineering ? (
+                    <span className="mono">{row.edgeId}</span>
+                  ) : (
+                    edgeDisplayName(layout, row.edgeId)
+                  )}
+                </td>
                 <td className="r num">{fmt(row.widthM, 2)}</td>
                 <td className="r num">{fmt(row.peakTripsPerHr, 2)}</td>
                 <td className="r num">{fmt(row.capacityTripsPerHr, 2)}</td>
@@ -1638,7 +1649,13 @@ function CongestionResult({
                   className="clickable-row"
                   onClick={() => onLocateEdge(item.edgeId)}
                 >
-                  <td>{isEngineering ? <span className="mono">{item.edgeId}</span> : item.edgeId}</td>
+                  <td>
+                    {isEngineering ? (
+                      <span className="mono">{item.edgeId}</span>
+                    ) : (
+                      edgeDisplayName(layout, item.edgeId)
+                    )}
+                  </td>
                   <td>{conflictTypeLabel(item.conflictType)}</td>
                   <td>{item.mixedModes.map(modeLabel).join('、')}</td>
                   <td className="r num">{fmt(item.totalTrips, 1)}</td>

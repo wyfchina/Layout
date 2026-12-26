@@ -422,6 +422,88 @@ def clone_scenario(
     }
 
 
+@router.delete("/{case_id}/scenarios/{scenario_id}")
+def delete_scenario(
+    case_id: str,
+    scenario_id: str,
+    settings: Settings = Depends(get_settings),
+    store: LayoutStore = Depends(get_store),
+) -> dict[str, Any]:
+    """删除仅存在于 ``output/workspaces/`` 的草稿情景，并级联清理其 SQLite 记录。
+
+    边界：
+
+    - 只读基准 / 示例情景一律 ``403 FORBIDDEN_READONLY_BENCHMARK``（``cases/`` 为冻结目录）；
+    - 案例下最后一个情景 ``409 LAST_SCENARIO_NOT_DELETABLE``，避免案例变成 0 情景；
+    - 该情景仍有排队 / 运行中的寻优任务时 ``409 SCENARIO_BUSY``；
+    - 只删 ``workspaces_dir/{case_id}/scenarios/{scenario_id}`` 这一个目录，路径不符即拒绝；
+    - 同步清理 ``receipts`` / ``solver_jobs`` / ``governance_reviews`` 中该情景的记录，
+      避免同 ID 情景重建后读到已删除情景的历史；
+    - 若删除后工作区案例目录下已无任何情景（只剩 ``cases/`` 只读情景可回退），
+      连同空壳工作区目录一并清理，否则零情景案例包会在加载时触发 ``NO_SCENARIOS`` 契约失败。
+    """
+    locator = resolve_case(settings, case_id)
+    ref = resolve_scenario(locator, scenario_id)
+    if ref.source != SOURCE_WORKSPACE or ref.is_read_only:
+        raise ApiError(
+            403,
+            "FORBIDDEN_READONLY_BENCHMARK",
+            "只读基准与示例情景禁止删除；仅可删除工作区草稿情景。",
+        )
+
+    workspace_ids = set(locator.workspace.scenarios) if locator.workspace is not None else set()
+    read_only_ids = {sid for _source, package in locator.read_only for sid in package.scenarios}
+    remaining = sorted((workspace_ids - {scenario_id}) | read_only_ids)
+    if not remaining:
+        raise ApiError(
+            409,
+            "LAST_SCENARIO_NOT_DELETABLE",
+            f"案例 {case_id} 只剩这一个情景，不能删除；请改用「删除当前自建案例」。",
+        )
+
+    busy = [
+        job["jobId"]
+        for job in store.list_jobs(case_id=case_id, scenario_id=scenario_id, limit=50)
+        if job["status"] in ("queued", "running")
+    ]
+    if busy:
+        raise ApiError(
+            409,
+            "SCENARIO_BUSY",
+            f"情景 {scenario_id} 仍有排队或运行中的寻优任务，请等待结束或先取消后再删除。",
+        )
+
+    scenario_dir = ref.scenario.scenario_dir.resolve()
+    expected_parent = (settings.workspaces_dir / case_id / "scenarios").resolve()
+    if scenario_dir.parent != expected_parent or scenario_dir.name != scenario_id:
+        raise ApiError(
+            403,
+            "FORBIDDEN_SCENARIO_PATH",
+            "情景目录不在工作区预期位置，拒绝删除。",
+        )
+
+    shutil.rmtree(scenario_dir)
+    removed_records = store.delete_scenario_records(case_id, scenario_id)
+
+    # 工作区已无任何情景：清理空壳工作区目录，案例回退为只读包（避免 NO_SCENARIOS 契约失败）
+    workspace_case_dir = expected_parent.parent
+    workspace_case_removed = False
+    if not (workspace_ids - {scenario_id}) and workspace_case_dir == (
+        settings.workspaces_dir / case_id
+    ).resolve():
+        shutil.rmtree(workspace_case_dir)
+        workspace_case_removed = True
+
+    return {
+        "caseId": case_id,
+        "scenarioId": scenario_id,
+        "deleted": True,
+        "removedRecords": removed_records,
+        "remainingScenarioIds": remaining,
+        "workspaceCaseRemoved": workspace_case_removed,
+    }
+
+
 @router.put("/{case_id}/scenarios/{scenario_id}/views/layout_2d")
 def save_layout_2d(
     case_id: str,

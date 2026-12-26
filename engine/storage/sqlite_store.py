@@ -379,3 +379,21 @@ class LayoutStore:
     def latest_governance_review(self, case_id: str, scenario_id: str) -> dict[str, Any] | None:
         reviews = self.list_governance_reviews(case_id, scenario_id, limit=1)
         return reviews[0] if reviews else None
+
+    # -- 情景级联清理 -----------------------------------------------------
+
+    def delete_scenario_records(self, case_id: str, scenario_id: str) -> dict[str, int]:
+        """按 ``(case_id, scenario_id)`` 清理该情景的回执 / 寻优任务 / 治理审查记录。
+
+        删除工作区情景时调用：避免同 ID 情景重建后读到已删除情景的历史记录。
+        ``comparisons`` 为案例级快照，不在此清理。返回各表删除行数。
+        """
+        removed: dict[str, int] = {}
+        for table in ("receipts", "solver_jobs", "governance_reviews"):
+            cursor = self._conn.execute(
+                f"DELETE FROM {table} WHERE case_id = ? AND scenario_id = ?",
+                (case_id, scenario_id),
+            )
+            removed[table] = int(cursor.rowcount or 0)
+        self._conn.commit()
+        return removed

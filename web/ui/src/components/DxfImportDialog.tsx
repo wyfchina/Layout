@@ -22,7 +22,7 @@ import type {
   SolverCapabilities,
 } from '../api/types';
 import { useWorkbench } from '../store/useWorkbench';
-import { fmt } from '../utils/labels';
+import { countReceiptViolations, fmt } from '../utils/labels';
 import {
   applySavedMapping,
   ARC_POLICY_LABEL,
@@ -39,6 +39,7 @@ import {
   OBSTACLE_TYPE_LABEL,
   OBSTACLE_TYPE_OPTIONS,
   parseMappingDocument,
+  savedMappingLabel,
   severityLabel,
   suggestMappingForm,
   toMappingSubmitPayload,
@@ -46,6 +47,7 @@ import {
   TRANSPORT_MODE_OPTIONS,
   UNIT_LABEL,
   unitLabel,
+  unitScaleBusinessText,
   validateDxfFile,
   validateMappingForm,
   type DxfMappingForm,
@@ -363,6 +365,7 @@ export function DxfImportDialog() {
 
   const geometry = preview?.geometryPreview ?? null;
   const evaluation = preview?.evaluationPreview ?? null;
+  const receiptCounts = countReceiptViolations(evaluation?.receipt);
   const blockingIssues = (preview?.issues ?? []).filter((item) => item.severity === 'error');
 
   return (
@@ -484,9 +487,9 @@ export function DxfImportDialog() {
                             ? '工作区暂无已保存映射'
                             : '请选择已保存映射配置'}
                       </option>
-                      {savedMappings.map((item) => (
+                      {savedMappings.map((item, index) => (
                         <option key={item.filename} value={item.filename}>
-                          {`${item.filename}（${item.layerCount ?? '—'} 图层 · ${item.createdAt ?? '—'}）`}
+                          {savedMappingLabel(item, index, isEngineering)}
                         </option>
                       ))}
                     </select>
@@ -1070,7 +1073,11 @@ export function DxfImportDialog() {
                             </tr>
                             <tr>
                               <td>单位换算</td>
-                              <td className="r num">{preview.summary.unitScaleText ?? unitLabel(preview.unit)}</td>
+                              <td className="r num">
+                                {isEngineering
+                                  ? (preview.summary.unitScaleText ?? unitLabel(preview.unit))
+                                  : unitScaleBusinessText(preview.scaleFactor, preview.unit)}
+                              </td>
                             </tr>
                           </tbody>
                         </table>
@@ -1110,9 +1117,9 @@ export function DxfImportDialog() {
                               </td>
                             </tr>
                             <tr>
-                              <td>硬约束违约 / 不可达流线</td>
+                              <td>硬约束违约 / 预警 / 不可达流线</td>
                               <td className="r num">
-                                {`${evaluation.receipt.violations.length} / ${evaluation.receipt.unreachableFlows.length}`}
+                                {`${receiptCounts.hardGateViolations} / ${receiptCounts.warningViolations} / ${receiptCounts.unreachableFlows}`}
                               </td>
                             </tr>
                             <tr>

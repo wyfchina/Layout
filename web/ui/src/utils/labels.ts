@@ -388,6 +388,39 @@ export interface BusinessTextContext {
   flows?: Array<{ flowId: string; displayName: string }> | null;
 }
 
+/** 纯 ASCII 标识（内部编号 / 英文枚举）一律不得作为业务名称 */
+const ASCII_TOKEN_RE = /^[A-Za-z0-9][A-Za-z0-9_./-]*$/;
+
+/** 只接受中文业务名；纯 ASCII 标识视为缺失，避免内部编号进入业务正文 */
+function businessLabelText(value: string | null | undefined): string {
+  const text = (value ?? '').trim();
+  if (!text || ASCII_TOKEN_RE.test(text)) return '';
+  return text;
+}
+
+/**
+ * 通道段 → 业务可读走廊名（绝不暴露 `e-*` 内部编号）：
+ * 1) 优先边 label；
+ * 2) 否则用两端节点中文 label 组合；
+ * 3) 再否则用通道列表稳定序号「通道段 #N」（1 起始，与后端
+ *    `engine/ai_governance/diagnosis.py::_edge_name` 口径逐位一致）；
+ * 4) 全部缺失时回退「未命名走廊」。
+ */
+export function edgeDisplayName(layout: Layout2D | null | undefined, edgeId: string): string {
+  const edges = layout?.aisleGraph.edges ?? [];
+  const index = edges.findIndex((edge) => edge.edgeId === edgeId);
+  const edge = index >= 0 ? edges[index] : undefined;
+  const label = businessLabelText(edge?.label);
+  if (label) return label;
+  const nodesById = new Map((layout?.aisleGraph.nodes ?? []).map((node) => [node.nodeId, node]));
+  const start = businessLabelText(edge ? nodesById.get(edge.fromNodeId)?.label : undefined);
+  const end = businessLabelText(edge ? nodesById.get(edge.toNodeId)?.label : undefined);
+  if (start && end) return `${start}—${end} 走廊段`;
+  if (start || end) return `${start || end} 侧走廊段`;
+  if (index >= 0) return `通道段 #${index + 1}`;
+  return '未命名走廊';
+}
+
 /** 引擎文案里残留的英文枚举：先去括号整串，再兜底替换单词 */
 const ENUM_TEXT_REPLACEMENTS: Array<[string, string]> = [
   ['（UNREACHABLE）', ''],
@@ -395,10 +428,32 @@ const ENUM_TEXT_REPLACEMENTS: Array<[string, string]> = [
 ];
 
 /**
+ * 搬运方式英文枚举 → 中文（业务视角 0 泄漏；工程视角不经过本函数）。
+ * 口径与后端 `engine/ai_governance/diagnosis.py::MODE_LABELS` 逐位一致。
+ */
+const MODE_BUSINESS_LABEL: Record<string, string> = {
+  forklift: '叉车',
+  manual_cart: '手推车',
+  pallet_jack: '手动液压车',
+  agv: 'AGV',
+  conveyor: '输送线',
+  crane: '行车',
+  pedestrian: '人员步行',
+};
+
+/**
+ * 只替换独立枚举词：前后不得紧邻标识符字符（含 `-` / `_`），
+ * 避免把 `eqp-forklift-09` 这类内部编号误改写成 `eqp-叉车-09`。
+ */
+const MODE_TOKEN_RE =
+  /(^|[^A-Za-z0-9_-])(forklift|manual_cart|pallet_jack|agv|conveyor|crane|pedestrian)(?![A-Za-z0-9_-])/g;
+
+/**
  * 业务视角文案去内部编号与英文枚举（工程视角折叠区仍保留原文）：
  * - 通道节点编号 → 节点中文标签（同时登记「标签 编号」长键，避免出现重复名称）；
+ * - 通道边编号 → 中文走廊名（`edgeDisplayName`，旧历史审查记录同样兜底）；
  * - 流线编号（含引擎提示里的 `pr-02a` 简写形式）→ 流线中文名称；
- * - `（UNREACHABLE）` 等英文枚举 → 中文或直接去掉。
+ * - `（UNREACHABLE）` 等英文枚举与搬运方式英文枚举 → 中文。
  * 长键优先替换，避免短编号截断误替换；未登记的编号保持原样，绝不静默丢弃。
  */
 export function businessText(text: string | null | undefined, ctx: BusinessTextContext): string {
@@ -409,6 +464,11 @@ export function businessText(text: string | null | undefined, ctx: BusinessTextC
     if (!label) continue;
     replacements.push([`${label} ${node.nodeId}`, `“${label}”`]);
     replacements.push([node.nodeId, `“${label}”`]);
+  }
+  if (ctx.layout) {
+    for (const edge of ctx.layout.aisleGraph.edges) {
+      replacements.push([edge.edgeId, `“${edgeDisplayName(ctx.layout, edge.edgeId)}”`]);
+    }
   }
   for (const flow of ctx.flows ?? []) {
     const name = (flow.displayName ?? '').trim();
@@ -424,7 +484,36 @@ export function businessText(text: string | null | undefined, ctx: BusinessTextC
   for (const [raw, label] of ENUM_TEXT_REPLACEMENTS) {
     if (out.includes(raw)) out = out.split(raw).join(label);
   }
+  out = out.replace(
+    MODE_TOKEN_RE,
+    (_match, prefix: string, token: string) => `${prefix}${MODE_BUSINESS_LABEL[token]}`,
+  );
   return out;
+}
+
+/** 回执违约计数（主画布 KPI 与 DXF 预检摘要共用，保证三值逐位一致） */
+export interface ReceiptViolationCounts {
+  hardGateViolations: number;
+  warningViolations: number;
+  unreachableFlows: number;
+}
+
+export function countReceiptViolations(
+  receipt:
+    | {
+        violations?: Array<{ severity: string }> | null;
+        unreachableFlows?: Array<unknown> | null;
+      }
+    | null
+    | undefined,
+): ReceiptViolationCounts {
+  const violations = receipt?.violations ?? [];
+  const hard = violations.filter((item) => item.severity === 'hard_gate').length;
+  return {
+    hardGateViolations: hard,
+    warningViolations: violations.length - hard,
+    unreachableFlows: (receipt?.unreachableFlows ?? []).length,
+  };
 }
 
 /** 数字格式化：统一千分位与小数位，缺失值显示破折号 */
@@ -884,5 +973,117 @@ export function importPreviewCounts(
     flowCount: summary?.flowCount ?? mapped.materialFlowSpecs ?? 0,
     ruleCount: summary?.ruleCount ?? mapped.spatialConstraintRules ?? 0,
   };
+}
+
+// ---------------------------------------------------------------------------
+// 第三方审计 P2-03：CDM_UNS 预检字段中文化（业务视角不直出英文点分代码键）。
+// 工程视角附原始字段路径，便于与上游快照逐项核对。
+// ---------------------------------------------------------------------------
+
+/** CDM_UNS 上游集合名 → 中文业务名（未识别集合回退中文统称，不直出英文键） */
+export const CDM_COLLECTION_LABEL: Record<string, string> = {
+  equipment: '设备',
+  workUnits: '工作单元',
+  workCenters: '工作中心',
+  locations: '位置',
+  materials: '物料',
+  products: '产品',
+  materialHandlingEquipment: '搬运设备',
+  transporters: '运输工具',
+  bopRoutes: '工艺路线',
+  routings: '工艺路线',
+  operations: '工序',
+  materialFlows: '物料流线',
+  fromToTrips: '起止频次流线',
+  constraints: '约束规则',
+  safetyRules: '安全规则',
+  materialFlowSpecs: '物料流线',
+  snapshot: '快照元数据',
+};
+
+/** CDM_UNS 字段路径片段 → 中文业务名 */
+const CDM_FIELD_SEGMENT_LABEL: Record<string, string> = {
+  ...CDM_COLLECTION_LABEL,
+  spaceClass: '区域类别',
+  hierarchyScope: '层级',
+  enterprise: '企业',
+  site: '厂区',
+  area: '区域',
+  workCenter: '工作中心',
+  workUnit: '工作单元',
+  footprint: '占地',
+  widthM: '宽度',
+  lengthM: '长度',
+  heightM: '高度',
+  assetSerialNumber: '资产序列号',
+  assetClass: '资产类别',
+  calibrationStatus: '校准状态',
+  materialClass: '物料类别',
+  plannedVolumePerPeriod: '周期计划产量',
+  periodUnit: '周期单位',
+  transportMode: '搬运方式',
+  effectivenessFactor: '效率系数',
+  costModel: '成本模型',
+  requiredRoleCapabilities: '所需工位能力',
+  productCode: '产品编码',
+  flowFactor: '流量系数',
+  equipmentProfileRef: '搬运设备引用',
+  evaluatorRef: '评估者引用',
+  ruleCategory: '规则类别',
+  severity: '严重度',
+  distanceBasis: '距离口径',
+  minDistanceM: '最小净距',
+  businessExplanation: '业务说明',
+  trigger: '触发原因',
+  systemAction: '系统处置',
+  shopfloorHandling: '车间处理',
+  floorWidthM: '厂房宽度',
+  floorLengthM: '厂房长度',
+};
+
+/** 完整路径覆盖（需要合并表述的口径） */
+const CDM_FIELD_PATH_LABEL: Record<string, string> = {
+  'equipment.heightM': '设备高度',
+  'materialFlowSpecs.flowFactor': '流线流量系数',
+  'materialFlows.flowFactor': '流线流量系数',
+  'fromToTrips.flowFactor': '起止频次流量系数',
+};
+
+function cdmFieldFallback(path: string): string {
+  const segments = path.split('.').filter(Boolean);
+  if (segments.length === 0) return '未登记字段';
+  const parts: string[] = [];
+  for (let index = 0; index < segments.length; index += 1) {
+    const segment = segments[index];
+    if (segment === 'hierarchyScope' && index + 1 < segments.length) {
+      const scope = CDM_FIELD_SEGMENT_LABEL[segments[index + 1]];
+      if (!scope) return '未登记字段';
+      const prefix = parts.join('');
+      parts.length = 0;
+      parts.push(`${prefix}层级（${scope}）`);
+      index += 1;
+      continue;
+    }
+    const label = CDM_FIELD_SEGMENT_LABEL[segment];
+    if (!label) return '未登记字段';
+    parts.push(label);
+  }
+  return segments.length === 2 ? parts.join('') : parts.join(' · ');
+}
+
+/**
+ * CDM_UNS 字段路径 → 展示文案。
+ * 业务视角给中文业务表述（含未知路径的中文回退，绝不直出英文点分代码键）；
+ * 工程视角附原始路径，便于与上游快照逐项核对。
+ */
+export function cdmFieldText(path: string, engineering = false): string {
+  const label = CDM_FIELD_PATH_LABEL[path] ?? cdmFieldFallback(path);
+  return engineering ? `${label}（${path}）` : label;
+}
+
+/** CDM_UNS 集合名 → 展示文案（未识别集合回退中文统称） */
+export function cdmCollectionText(name: string, engineering = false): string {
+  const label = CDM_COLLECTION_LABEL[name] ?? '未识别集合';
+  return engineering ? `${label}（${name}）` : label;
 }
 

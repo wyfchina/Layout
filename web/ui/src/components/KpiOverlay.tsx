@@ -2,7 +2,7 @@ import { AlertCircle, ArrowLeftRight } from 'lucide-react';
 import { useState } from 'react';
 
 import { useWorkbench } from '../store/useWorkbench';
-import { fmt, hoursByTransportMode, kpiDistanceSub } from '../utils/labels';
+import { countReceiptViolations, fmt, hoursByTransportMode, kpiDistanceSub } from '../utils/labels';
 
 interface KpiCardProps {
   label: string;
@@ -66,10 +66,11 @@ export function KpiOverlay() {
 
   if (!evaluation) return null;
 
-  const { metrics, violations, unreachableFlows } = evaluation.receipt;
-  const hardCount = violations.filter((v) => v.severity === 'hard_gate').length;
-  const warnCount = violations.length - hardCount;
-  const unreachableCount = unreachableFlows.length;
+  const { metrics } = evaluation.receipt;
+  const counts = countReceiptViolations(evaluation.receipt);
+  const hardCount = counts.hardGateViolations;
+  const warnCount = counts.warningViolations;
+  const unreachableCount = counts.unreachableFlows;
 
   const row = comparison?.scenarios.find((item) => item.scenarioId === scenarioId);
   const delta = row?.deltaVsBaseline ?? null;

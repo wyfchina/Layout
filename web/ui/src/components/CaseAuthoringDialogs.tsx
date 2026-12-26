@@ -14,7 +14,7 @@ import type {
   ImportResult,
 } from '../api/types';
 import { useWorkbench } from '../store/useWorkbench';
-import { coverageCollectionText, importPreviewCounts } from '../utils/labels';
+import { cdmCollectionText, cdmFieldText, coverageCollectionText, importPreviewCounts } from '../utils/labels';
 
 const CASE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
 
@@ -641,20 +641,23 @@ function ImportDialog() {
                   <div style={{ fontSize: 11.5, marginTop: 6 }}>
                     <strong>被跳过集合：</strong>
                     {coverage.skippedCollections
-                      .map((item) => `${item.collection}（${item.itemCount} 条，${item.reason}）`)
+                      .map(
+                        (item) =>
+                          `${cdmCollectionText(item.collection, isEngineering)}（${item.itemCount} 条，${item.reason}）`,
+                      )
                       .join('；')}
                   </div>
                 ) : null}
                 {coverage.ignoredFields.length > 0 ? (
                   <div style={{ fontSize: 11.5, marginTop: 4 }}>
                     <strong>忽略的多余字段：</strong>
-                    {coverage.ignoredFields.join('、')}
+                    {coverage.ignoredFields.map((field) => cdmFieldText(field, isEngineering)).join('、')}
                   </div>
                 ) : null}
                 {coverage.defaultedFields.length > 0 ? (
                   <div style={{ fontSize: 11.5, marginTop: 4 }}>
                     <strong>按默认值补齐：</strong>
-                    {coverage.defaultedFields.join('、')}
+                    {coverage.defaultedFields.map((field) => cdmFieldText(field, isEngineering)).join('、')}
                   </div>
                 ) : null}
               </div>
@@ -790,6 +793,74 @@ function DeleteCaseDialog() {
   );
 }
 
+/* ------------------------------ 删除草稿情景 ------------------------------ */
+
+function DeleteScenarioDialog() {
+  const open = useWorkbench((s) => s.caseDialog === 'deleteScenario');
+  const setCaseDialog = useWorkbench((s) => s.setCaseDialog);
+  const scenario = useWorkbench((s) => s.scenario);
+  const dirty = useWorkbench((s) => s.dirty);
+  const deleteCurrentWorkspaceScenario = useWorkbench((s) => s.deleteCurrentWorkspaceScenario);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (open) setBusy(false);
+  }, [open]);
+
+  const handleConfirm = async () => {
+    setBusy(true);
+    const ok = await deleteCurrentWorkspaceScenario();
+    setBusy(false);
+    // 失败（只读基准 / 最后一个情景 / 仍有寻优任务）时保留弹窗，由顶部错误提示说明原因
+    if (ok) setCaseDialog(null);
+  };
+
+  const name = scenario?.scenarioMeta.scenarioName ?? '（未知）';
+
+  return (
+    <AlertDialog.Root
+      open={open}
+      onOpenChange={(next) => setCaseDialog(next ? 'deleteScenario' : null)}
+    >
+      <AlertDialog.Portal>
+        <AlertDialog.Overlay className="modal-backdrop" />
+        <AlertDialog.Content className="modal-card" aria-describedby={undefined}>
+          <div className="modal-head">
+            <AlertDialog.Title asChild>
+              <h3>删除草稿情景</h3>
+            </AlertDialog.Title>
+          </div>
+          <div className="modal-body">
+            <p className="panel-lead">
+              {`将永久删除工作区草稿情景「${name}」的布局与视图，并同步清理该情景的计算回执、寻优任务与治理审查记录；删除后自动切到同案例的剩余情景。该操作不可撤销。`}
+            </p>
+            {dirty ? (
+              <p style={{ fontSize: 12.5, color: 'var(--color-text-secondary)', margin: '8px 0 0' }}>
+                当前情景还有未保存的改动，删除后这些改动将一并丢弃。
+              </p>
+            ) : null}
+          </div>
+          <div className="modal-foot">
+            <AlertDialog.Cancel asChild>
+              <button type="button" className="btn btn-ghost" disabled={busy}>
+                取消
+              </button>
+            </AlertDialog.Cancel>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy}
+              onClick={() => void handleConfirm()}
+            >
+              {busy ? '删除中…' : '确认删除'}
+            </button>
+          </div>
+        </AlertDialog.Content>
+      </AlertDialog.Portal>
+    </AlertDialog.Root>
+  );
+}
+
 /** 案例级弹窗总入口（顶栏案例切换菜单触发），全部基于 Radix，零原生弹窗 */
 export function CaseAuthoringDialogs() {
   return (
@@ -797,6 +868,7 @@ export function CaseAuthoringDialogs() {
       <NewCaseDialog />
       <ImportDialog />
       <DeleteCaseDialog />
+      <DeleteScenarioDialog />
     </>
   );
 }

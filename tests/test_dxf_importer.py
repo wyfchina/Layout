@@ -646,6 +646,57 @@ def test_existing_station_hits_new_wall_only_warns(
     assert result["errorCount"] == 0
 
 
+def _station_issues(result: dict[str, Any], code: str) -> list[dict[str, Any]]:
+    items = list(result.get("issues", [])) + list(result.get("warnings", []))
+    return [item for item in items if str(item["code"]) == code]
+
+
+def test_station_overlap_warning_uses_chinese_business_name(
+    case_package: CasePackage, scenario: ScenarioPackage
+) -> None:
+    """P2-02：重叠告警正文用中文业务名，role_id 只保留在 handle 供工程视角核对。"""
+
+    def build(_doc: Any, msp: Any) -> None:
+        msp.add_lwpolyline(
+            [(11000, 14000), (13000, 14000), (13000, 16000), (11000, 16000)],
+            close=True,
+            dxfattribs={"layer": "WALL"},
+        )
+
+    mapping = _mapping(layers=[{"layer": "WALL", "role": "obstacle", "obstacleType": "wall", "blocksRouting": True}])
+    result = import_dxf(case_package, scenario, _dxf_bytes(build), filename="plant.dxf", mapping=mapping, dry_run=True)
+
+    items = _station_issues(result, "STATION_OVERLAPS_NEW_OBSTACLE")
+    assert items
+    for item in items:
+        assert "CNC 粗加工区" in item["message"]
+        assert "role-cnc-01" not in item["message"]
+        assert item["handle"] == "role-cnc-01"
+
+
+def test_station_outside_new_floor_warning_uses_chinese_business_name(
+    case_package: CasePackage, scenario: ScenarioPackage
+) -> None:
+    """P2-02：越界告警正文同样使用中文业务名，不暴露 role-*。"""
+
+    def build(_doc: Any, msp: Any) -> None:
+        # 新厂房边界只覆盖 0–12 m × 0–12 m，基准工位多数落在其外
+        msp.add_lwpolyline(
+            [(0, 0), (12000, 0), (12000, 12000), (0, 12000)], close=True, dxfattribs={"layer": "FLOOR"}
+        )
+
+    mapping = _mapping(layers=[{"layer": "FLOOR", "role": "floor_boundary"}])
+    result = import_dxf(case_package, scenario, _dxf_bytes(build), filename="plant.dxf", mapping=mapping, dry_run=True)
+
+    items = _station_issues(result, "STATION_OUTSIDE_NEW_FLOOR")
+    assert items
+    names = {str(role["displayName"]) for role in case_package.anchors["manufacturingRoles"]}
+    for item in items:
+        assert "role-" not in item["message"]
+        assert any(name in item["message"] for name in names)
+        assert item["handle"].startswith("role-")
+
+
 def test_chinese_layer_names_produce_unique_slugs(
     case_package: CasePackage, scenario: ScenarioPackage
 ) -> None:

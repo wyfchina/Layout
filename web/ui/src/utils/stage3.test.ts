@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
+import type { Layout2D } from '../api/types';
 import {
   TECH_WARNING_TOKENS,
   ackActionLabel,
   barPercent,
+  businessText,
   businessWarningText,
   capacitySourceLabel,
   conflictTypeLabel,
+  countReceiptViolations,
+  edgeDisplayName,
   evidenceText,
   gateBannerText,
   gateStatusLabel,
@@ -302,5 +306,158 @@ describe('第三方审计 P2-01/02：保存前置守卫', () => {
     expect(canSaveState({ ...base, hasLayout: false })).toBe(false);
     expect(canSaveState({ ...base, caseId: null })).toBe(false);
     expect(canSaveState({ ...base, scenarioId: null })).toBe(false);
+  });
+});
+
+function makeEdgeLayout(): Layout2D {
+  return {
+    viewDomain: 'layout_2d',
+    schemaVersion: '1.0.0',
+    coordinateSystem: {
+      unit: 'm',
+      handedness: 'right',
+      rotationPositive: 'ccw',
+      originLabel: '厂房左下角',
+    },
+    floorBoundary: [
+      { x: 0, y: 0 },
+      { x: 40, y: 0 },
+      { x: 40, y: 24 },
+      { x: 0, y: 24 },
+    ],
+    obstacles: [],
+    placements: [],
+    aisleGraph: {
+      nodes: [
+        { nodeId: 'n1', label: '西门', x: 2, y: 12, nodeType: 'door' },
+        { nodeId: 'n2', label: '中段交叉口', x: 20, y: 12, nodeType: 'intersection' },
+        { nodeId: 'n3', label: '东门', x: 38, y: 12, nodeType: 'door' },
+        { nodeId: 'n4', x: 30, y: 4, nodeType: 'door' },
+        { nodeId: 'n5', x: 34, y: 4, nodeType: 'door' },
+      ],
+      edges: [
+        {
+          edgeId: 'e1',
+          label: '西段主通道',
+          fromNodeId: 'n1',
+          toNodeId: 'n2',
+          lengthM: 18,
+          widthM: 3,
+          allowedModes: ['forklift'],
+          oneWay: false,
+          costMultiplier: 1,
+        },
+        {
+          edgeId: 'e2',
+          fromNodeId: 'n2',
+          toNodeId: 'n3',
+          lengthM: 18,
+          widthM: 3,
+          allowedModes: ['forklift'],
+          oneWay: false,
+          costMultiplier: 1,
+        },
+        {
+          edgeId: 'e3',
+          fromNodeId: 'n4',
+          toNodeId: 'n5',
+          lengthM: 4,
+          widthM: 2,
+          allowedModes: ['manual_cart'],
+          oneWay: false,
+          costMultiplier: 1,
+        },
+        {
+          edgeId: 'e4',
+          label: 'aisle_x',
+          fromNodeId: 'n4',
+          toNodeId: 'n5',
+          lengthM: 4,
+          widthM: 2,
+          allowedModes: ['manual_cart'],
+          oneWay: false,
+          costMultiplier: 1,
+        },
+      ],
+    },
+  };
+}
+
+describe('第三方审计 P1-01：回执违约三值计数纯函数', () => {
+  it('hard_gate / 非 hard_gate / 不可达流线三项分别统计，与主画布逐位一致', () => {
+    const counts = countReceiptViolations({
+      violations: [
+        { severity: 'hard_gate' },
+        { severity: 'warning' },
+        { severity: 'hard_gate' },
+        { severity: 'info' },
+      ],
+      unreachableFlows: [{ flowId: 'f1' }, { flowId: 'f2' }],
+    });
+    expect(counts.hardGateViolations).toBe(2);
+    expect(counts.warningViolations).toBe(2);
+    expect(counts.unreachableFlows).toBe(2);
+  });
+
+  it('空回执与缺失字段一律按 0 处理', () => {
+    expect(countReceiptViolations(null)).toEqual({
+      hardGateViolations: 0,
+      warningViolations: 0,
+      unreachableFlows: 0,
+    });
+    expect(countReceiptViolations({})).toEqual({
+      hardGateViolations: 0,
+      warningViolations: 0,
+      unreachableFlows: 0,
+    });
+    expect(countReceiptViolations({ violations: [], unreachableFlows: [] })).toEqual({
+      hardGateViolations: 0,
+      warningViolations: 0,
+      unreachableFlows: 0,
+    });
+  });
+});
+
+describe('第三方审计 P1-02：通道段业务可读名称', () => {
+  const layout = makeEdgeLayout();
+
+  it('优先边中文 label，无 label 时用两端节点中文 label 组合', () => {
+    expect(edgeDisplayName(layout, 'e1')).toBe('西段主通道');
+    expect(edgeDisplayName(layout, 'e2')).toBe('中段交叉口—东门 走廊段');
+  });
+
+  it('纯 ASCII label 不作为业务名，回退到通道列表稳定序号', () => {
+    expect(edgeDisplayName(layout, 'e3')).toBe('通道段 #3');
+    expect(edgeDisplayName(layout, 'e4')).toBe('通道段 #4');
+  });
+
+  it('未知边与空布局回退「未命名走廊」，绝不暴露内部编号', () => {
+    expect(edgeDisplayName(layout, 'e-unknown')).toBe('未命名走廊');
+    expect(edgeDisplayName(null, 'e1')).toBe('未命名走廊');
+    for (const edgeId of ['e1', 'e2', 'e3', 'e4']) {
+      expect(edgeDisplayName(layout, edgeId)).not.toMatch(/^e-/);
+    }
+  });
+});
+
+describe('第三方审计 P1-03：业务视角残余通道编号与搬运枚举兜底', () => {
+  it('旧历史审查记录中的 e-* 与英文搬运枚举在业务视角 0 泄漏', () => {
+    const out = businessText('通道 e2 高负荷，混行 forklift / manual_cart。', {
+      layout: makeEdgeLayout(),
+    });
+    expect(out).not.toContain('e2');
+    expect(out).not.toContain('forklift');
+    expect(out).not.toContain('manual_cart');
+    expect(out).toContain('中段交叉口—东门 走廊段');
+    expect(out).toContain('叉车');
+    expect(out).toContain('手推车');
+  });
+
+  it('独立枚举词照常中文化，ID 内嵌片段绝不误改写', () => {
+    const out = businessText('设备 eqp-forklift-09 未登记；混行 forklift / manual_cart。', {});
+    expect(out).toContain('eqp-forklift-09');
+    expect(out).toContain('叉车');
+    expect(out).toContain('手推车');
+    expect(out).not.toMatch(/(^|[^A-Za-z0-9_-])(forklift|manual_cart)(?![A-Za-z0-9_-])/);
   });
 });

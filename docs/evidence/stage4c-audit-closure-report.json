@@ -1,0 +1,204 @@
+{
+  "startedAt": "2026-12-26T10:20:34.778Z",
+  "appUrl": "http://127.0.0.1:5198/",
+  "viewport": "1440x900@1x",
+  "checks": [
+    {
+      "id": "基线-业务视角画布 0 泄漏",
+      "pass": true,
+      "detail": "{\"edge\":0,\"mode\":0}"
+    },
+    {
+      "id": "P2-06 流线页预览聚光灯数值牌",
+      "pass": true,
+      "detail": "[\"强度 20.0 · 实际 12.0 m\"]"
+    },
+    {
+      "id": "P2-06 主画布聚光灯数值牌",
+      "pass": true,
+      "detail": "[\"强度 20.0 · 实际 12.0 m\"]"
+    },
+    {
+      "id": "P1-02 封路多选业务视角 0 个 e-*",
+      "pass": true,
+      "detail": "[]"
+    },
+    {
+      "id": "P1-02 封路多选出现中文走廊名",
+      "pass": true,
+      "detail": "[\"西走廊-收货口—西走廊-粗加/原料口 走廊段 · 净宽 3.0 m\",\"西走廊-粗加/原料口—窄门西侧 走廊段 · 净宽 3.0 m\",\"窄门东侧—东走廊-精加/清洗口 走廊段 · 净宽 3.0 m\",\"东走廊-精加/清洗口—东走廊-检验接入点 走廊段 · 净宽 3.0 m\",\"东走廊-检验接入点—东走廊-发货口 走廊段 · 净宽 3.0 m\",\"西走廊-收货口—北主干道-西端 走廊段 · 净宽 3.5 m\"]"
+    },
+    {
+      "id": "P1-02 封路勾选生效",
+      "pass": true,
+      "detail": "activeChips=2"
+    },
+    {
+      "id": "P1-02 封路结论业务视角 0 个 e-*",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "P1-02 高峰拥堵表业务视角 0 个 e-*",
+      "pass": true,
+      "detail": "edgeHits=0"
+    },
+    {
+      "id": "P1-02 高峰拥堵表业务视角 0 个英文搬运枚举",
+      "pass": true,
+      "detail": "modeHits=0"
+    },
+    {
+      "id": "P1-02 拥堵表首列为中文业务名",
+      "pass": true,
+      "detail": "[\"西走廊-收货口—西走廊-粗加/原料口 走廊段\",\"西走廊-粗加/原料口—窄门西侧 走廊段\",\"中央窄门(仅人推/人行)\",\"窄门东侧—东走廊-精加/清洗口 走廊段\",\"东走廊-精加/清洗口—东走廊-检验接入点 走廊段\",\"东走廊-检验接入点—东走廊-发货口 走廊段\"]"
+    },
+    {
+      "id": "P1-02 工程视角保留 edgeId",
+      "pass": true,
+      "detail": "edgeHits=23"
+    },
+    {
+      "id": "P1-03 治理页业务视角 0 个 e-*",
+      "pass": true,
+      "detail": "edgeHits=0"
+    },
+    {
+      "id": "P1-03 治理页业务视角 0 个英文搬运枚举",
+      "pass": true,
+      "detail": "modeHits=0"
+    },
+    {
+      "id": "P1-03 治理页出现中文搬运方式",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "P1-03 工程视角保留原文（edgeId 或英文枚举）",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "P2-07 候选卡使用「个百分点」",
+      "pass": true,
+      "detail": "候选 1 违约清零 主力工艺总距（实际） 4,218.73 m -27.76% 通道效率（主力工艺） 42.10% -19.10 个百分点 年化运行成本 98,995 元 省 4,210 元 混行 / 逆流冲突 7 -3 移动工位 3 个 · 加权目标 5,260.59 采纳为草稿 | 候选 2 违约清零 主力工艺总距（实际） 4,466.94 m -23.51% 通道效率（主力工艺） 44.03"
+    },
+    {
+      "id": "P2-07 候选卡无「% 个点」重复单位",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "DXF 向导入口可见",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "DXF 映射 JSON 套用成功",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "P2-04 单位换算业务视角",
+      "pass": true,
+      "detail": "[\"单位换算\",\"1 个图纸单位 = 0.001 米（毫米（mm））\"]"
+    },
+    {
+      "id": "P1-01 第 3 步三值标签",
+      "pass": true,
+      "detail": "[\"硬约束违约 / 预警 / 不可达流线\",\"3 / 1 / 6\"]"
+    },
+    {
+      "id": "P2-04 业务视角无「已按 墙厚」多余空格",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "P2-04 业务视角无 wallThicknessM 原始字段名",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "P2-04 业务视角出现「已按墙厚」",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "DXF 预检业务视角 0 泄漏",
+      "pass": true,
+      "detail": "{\"edge\":0,\"mode\":0}"
+    },
+    {
+      "id": "DXF 预检工程视角保留 unitScaleText 或原始字段",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "DXF 采纳为草稿成功",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "P1-01 主画布 KPI 三值与向导一致",
+      "pass": true,
+      "detail": "kpi=\"硬阻断与断路 9 条 硬约束 3 条 · 预警 1 条 · 断路 6 条\" dialog=[\"硬约束违约 / 预警 / 不可达流线\",\"3 / 1 / 6\"]"
+    },
+    {
+      "id": "P2-01 映射下拉业务视角",
+      "pass": true,
+      "detail": "[\"已保存映射 #1（8 图层 · 2026/12/26 18:21:13）\"]"
+    },
+    {
+      "id": "P2-01 工程视角附原始文件名",
+      "pass": true,
+      "detail": "[\"已保存映射 #1（8 图层 · 2026/12/26 18:21:13）｜dxf_mapping_2dbdf1a5.json · 06483ae0\"]"
+    },
+    {
+      "id": "P2-03 业务视角无英文点分代码键",
+      "pass": true,
+      "detail": "[]"
+    },
+    {
+      "id": "P2-03 出现中文业务字段名",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "id": "P2-03 工程视角可查原始字段路径",
+      "pass": true,
+      "detail": ""
+    }
+  ],
+  "consoleErrors": [],
+  "pageExceptions": [],
+  "failedRequests": [],
+  "httpErrors": [],
+  "shots": [
+    "01-canvas-baseline-business.png",
+    "02-flows-spotlight-plate.png",
+    "03-canvas-spotlight-plate.png",
+    "04-optimize-closure-chips-business.png",
+    "05-optimize-closure-result-business.png",
+    "06-optimize-congestion-business.png",
+    "07-optimize-congestion-engineering.png",
+    "08-governance-business.png",
+    "09-governance-engineering.png",
+    "10-optimize-candidates-pct.png",
+    "11-dxf-step1-layers.png",
+    "12-dxf-step2-mapping.png",
+    "13-dxf-step3-preview-business.png",
+    "14-dxf-step3-preview-engineering.png",
+    "15-dxf-step4-adopted.png",
+    "16-canvas-kpi-three-values.png",
+    "17-dxf-mapping-dropdown-business.png",
+    "18-dxf-mapping-dropdown-engineering.png",
+    "19-cdm-precheck-business.png",
+    "20-cdm-precheck-engineering.png"
+  ],
+  "finishedAt": "2026-12-26T10:21:34.419Z",
+  "summary": {
+    "total": 33,
+    "passed": 33,
+    "failed": []
+  }
+}

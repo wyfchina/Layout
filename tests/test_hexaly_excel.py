@@ -421,6 +421,56 @@ def test_invalid_option_index_is_rejected(benchmark_case, solver_opt: dict[str, 
     assert excinfo.value.status_code == 422
 
 
+def _set_decision_cell(payload: bytes, role_id: str, value: Any) -> tuple[bytes, int]:
+    """把某个可移动工位的决策格改写为任意值（``None`` 表示清空），返回新字节与行号。"""
+    workbook = load_workbook(io.BytesIO(payload))
+    sheet = workbook[SHEET_DASHBOARD]
+    row = next(
+        row
+        for row in range(1, int(sheet.max_row or 0) + 1)
+        if sheet.cell(row=row, column=2).value == role_id
+    )
+    sheet.cell(row=row, column=4).value = value
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue(), row
+
+
+def test_non_numeric_decision_cell_is_rejected(benchmark_case, solver_opt: dict[str, Any]) -> None:
+    """P2-05：决策格填非数字文本 → 422 OPTION_INDEX_INVALID，提示点明 D 列单元格。"""
+    payload = _set_decisions(_export(benchmark_case, "s01_baseline", solver_opt), OPTIMAL_LOCAL_IDX)
+    payload, row = _set_decision_cell(payload, "role-asm-01", "abc")
+    with pytest.raises(HexalyImportError) as excinfo:
+        import_hexaly_workbook(
+            benchmark_case,
+            benchmark_case.scenario("s01_baseline"),
+            payload,
+            filename="text-cell.xlsx",
+            solver_opt=solver_opt,
+            dry_run=True,
+        )
+    assert excinfo.value.code == "OPTION_INDEX_INVALID"
+    assert excinfo.value.status_code == 422
+    assert f"D{row}" in excinfo.value.message
+    assert "abc" in excinfo.value.message
+
+
+def test_blank_decision_cell_still_reports_role_missing(benchmark_case, solver_opt: dict[str, Any]) -> None:
+    """P2-05：空单元格不算非法值，仍按缺失工位报 ROLE_MISSING。"""
+    payload = _set_decisions(_export(benchmark_case, "s01_baseline", solver_opt), OPTIMAL_LOCAL_IDX)
+    payload, _row = _set_decision_cell(payload, "role-asm-01", None)
+    with pytest.raises(HexalyImportError) as excinfo:
+        import_hexaly_workbook(
+            benchmark_case,
+            benchmark_case.scenario("s01_baseline"),
+            payload,
+            filename="blank-cell.xlsx",
+            solver_opt=solver_opt,
+            dry_run=True,
+        )
+    assert excinfo.value.code == "ROLE_MISSING"
+
+
 def test_missing_movable_role_is_rejected(benchmark_case, solver_opt: dict[str, Any]) -> None:
     payload = _drop_role_row(_export(benchmark_case, "s01_baseline", solver_opt), "role-wash-01")
     with pytest.raises(HexalyImportError) as excinfo:

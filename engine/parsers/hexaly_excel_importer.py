@@ -175,19 +175,23 @@ def _read_import_table(ws) -> list[tuple[str, str, float]] | None:
 
 
 def _read_decision_cells(ws, movable_ids: list[str]) -> dict[str, int]:
-    """扫描 ``1_高管看板与决策``：B 列命中可移动工位 ID 且 D 列为整数的行即决策行。"""
+    """扫描 ``1_高管看板与决策``：B 列命中可移动工位 ID 且 D 列为整数的行即决策行。
+
+    空单元格（``None`` / 纯空白字符串）跳过，保持下游按缺失工位报 ``ROLE_MISSING``；
+    任何非法非数字值（布尔、文本、非整数浮点）立即报 ``OPTION_INDEX_INVALID`` 并点明单元格。
+    """
     decisions: dict[str, int] = {}
     for row in range(1, int(ws.max_row or 0) + 1):
         role = ws.cell(row=row, column=2).value
         if not isinstance(role, str) or role not in movable_ids:
             continue
         raw = ws.cell(row=row, column=4).value
-        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
             continue
-        if float(raw) != int(raw):
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)) or float(raw) != int(raw):
             raise HexalyImportError(
                 "OPTION_INDEX_INVALID",
-                f"工位 {role} 的决策格必须为整数，收到：{raw}",
+                f"工位 {role} 的决策格（D{row}）必须为整数，收到：{raw!r}",
             )
         decisions[role] = int(raw)
     return decisions

@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import type { DxfIssue, DxfLayerStat, DxfMapping } from '../api/types';
+import type { DxfIssue, DxfLayerStat, DxfMapping, DxfSavedMapping } from '../api/types';
 import {
   applySavedMapping,
   buildDxfImportForm,
@@ -22,6 +22,7 @@ import {
   nodeTypeLabel,
   obstacleTypeLabel,
   parseMappingDocument,
+  savedMappingLabel,
   severityLabel,
   suggestLayerRole,
   suggestMappingForm,
@@ -29,6 +30,7 @@ import {
   toMappingSubmitPayload,
   transportModeLabel,
   unitLabel,
+  unitScaleBusinessText,
   validateDxfFile,
   validateMappingForm,
 } from './stage4c';
@@ -490,5 +492,82 @@ describe('#38 表单组装', () => {
     expect(buildDxfImportForm({ file, dryRun: true, mapping: '   ' }).get('mapping')).toBeNull();
     expect(buildDxfImportForm({ file, dryRun: true, mapping: null }).get('mapping')).toBeNull();
     expect(buildDxfImportForm({ file, dryRun: true }).get('mapping')).toBeNull();
+  });
+});
+
+describe('第三方审计 P2-04：字段名中文化不留多余空格', () => {
+  it('带 = 的英文字段名替换后不残留前导空格', () => {
+    const text = businessIssueText(
+      issue({
+        code: 'WALL_OFFSET_APPLIED',
+        severity: 'warning',
+        layer: 'WALL',
+        message: '图层「WALL」的单线墙已按 wallThicknessM=0.2 m 双侧偏置生成 1 段闭合墙体。',
+      }),
+    );
+    expect(text).toContain('已按墙厚 0.2 m');
+    expect(text).not.toContain('已按 墙厚');
+    expect(findTechLeaks(text)).toEqual([]);
+  });
+
+  it('无 = 的英文字段名替换后不残留前导空格', () => {
+    const text = businessIssueText(
+      issue({
+        code: 'ARC_APPROXIMATED',
+        severity: 'warning',
+        layer: 'WALL',
+        message: '净宽 widthM 不足。',
+      }),
+    );
+    expect(text).toContain('净宽');
+    expect(text).not.toContain('widthM');
+    expect(text).not.toContain(' 净宽');
+    expect(text).not.toMatch(/\s{2,}/);
+    expect(findTechLeaks(text)).toEqual([]);
+  });
+});
+
+describe('第三方审计 P2-01：已保存映射下拉不直出技术文件名', () => {
+  const saved: DxfSavedMapping = {
+    filename: 'dxf_mapping_20261226_101500_ab12cd34.json',
+    url: '/api/cases/bm_mfg_wh_01/import/dxf/mappings/dxf_mapping_20261226_101500_ab12cd34.json',
+    sourceDxfSha256: null,
+    createdAt: '2026-12-26T10:15:00Z',
+    layerCount: 6,
+    sha256: 'ab12cd34ef567890abcdef1234567890abcdef1234567890abcdef1234567890',
+    sizeBytes: 512,
+    mapping: null,
+  };
+
+  it('业务视角只给序号、图层数与本地化时间', () => {
+    const text = savedMappingLabel(saved, 0, false);
+    expect(text).toContain('已保存映射 #1');
+    expect(text).toContain('6 图层');
+    expect(text).not.toContain('dxf_mapping_');
+    expect(text).not.toContain('.json');
+  });
+
+  it('工程视角附原始文件名与 sha256 短指纹', () => {
+    const text = savedMappingLabel(saved, 1, true);
+    expect(text).toContain('已保存映射 #2');
+    expect(text).toContain(saved.filename);
+    expect(text).toContain('ab12cd34');
+  });
+
+  it('缺图层数与时间时回退「—」，绝不直出 undefined', () => {
+    const text = savedMappingLabel({ ...saved, layerCount: null, createdAt: null }, 0, false);
+    expect(text).toContain('已保存映射 #1（— 图层 · —）');
+  });
+});
+
+describe('第三方审计 P2-04：业务视角单位换算文案', () => {
+  it('给出「1 个图纸单位 = X 米（单位）」', () => {
+    expect(unitScaleBusinessText(0.001, 'mm')).toBe('1 个图纸单位 = 0.001 米（毫米（mm））');
+    expect(unitScaleBusinessText(1, 'm')).toBe('1 个图纸单位 = 1 米（米（m））');
+  });
+
+  it('比例系数缺失时回退纯单位说明，不编造数值', () => {
+    expect(unitScaleBusinessText(null, 'mm')).toBe('毫米（mm）');
+    expect(unitScaleBusinessText(undefined, null)).toBe('未选择');
   });
 });
