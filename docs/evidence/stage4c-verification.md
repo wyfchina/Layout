@@ -1,13 +1,14 @@
 # 阶段 4C-2 验证留档：DXF 四步导入向导与非矩形厂房边界画布升级
 
-- 依据设计：`docs/stage4c-cad-dxf-import-design.md`（v0.2 定版 §3 / §4 / §7 / §8 / §9 / §11）
+- 依据设计：`docs/stage4c-cad-dxf-import-design.md`（实施时为 v0.2 定版 §3 / §4 / §7 / §8 / §9 / §11；实施回写后为 v0.3）
 - 实施范围：仅 `web/ui/**`、`docs/evidence/stage4c-verification.md`、`docs/evidence/stage4c-shots/`
   （与既有前端体验补丁留档 `stage4c2-verification.md` / `stage4c2-shots/` 明确区隔）
 - 留档时间：2026-12-26（本地 UTC+8）
 - 结论：前端回归 `tsc 0 error`、`vitest 7 files / 125 passed`、`build` 成功、静态扫描硬编码 `#hex 0`、原生弹窗 `0`；
   后端回归复跑 `pytest 248 passed`、`ruff` 全绿（本轮零后端改动）；
   隔离 `1440×900` headless Edge 端到端 9 项断言全 `true`、`consoleErrors=0`、`exceptions=0`、`badResponses=[]`；
-  只读基准 9 份 JSON 指纹未变、项目 `output/` 14 项零写入；**未执行 `git commit` / `git push`**。
+  只读基准 9 份 JSON 指纹未变、项目 `output/` 14 项零写入。
+- 提交状态：本轮前端与本留档已提交为 `bc42381`；第 7 / 8 节的收口回写随其后的文档提交入库（见第 8 节）。
 
 ## 1. 交付清单（相对仓库根 `C:\AI\Layout`）
 
@@ -112,17 +113,19 @@ CRLF 版 21687 字节（SHA-256 `6ae38df6…5c2696e`）、LF 版 18115 字节（
 - 清理：隔离后端（8012）与隔离 Vite（5199）进程已停止、端口已释放；headless Edge（CDP 9403）已退出；
   仓库内临时 `web/ui/vite.e2e.config.ts` 已删除；临时目录 `%TEMP%\layout-4c-e2e`（夹具、驱动、隔离工作区、`before.json`）已删除；
   失败轮次残留 `99-adopt-stuck.png`、`e2e-result-partial.json` 与重复截图 `06-canvas-nonrect-floor.png` 已删除。
-- **未执行 `git commit` / `git push`**；工作区改动待独立复审。
+- 提交状态：本轮前端与本留档已提交为 `bc42381`（留档初稿写入时工作区尚未提交，故初稿原文记为「未执行 `git commit` / `git push`」）。
 
 ## 7. 实现口径、偏差与已知问题
 
 1. **`FloorLayer` 落点**：设计 §11 写「升级 `CanvasStage.tsx` 的 `FloorLayer`」，实际实现落在共享场景组件
    `web/ui/src/components/canvasScene.tsx`（主画布 `CanvasStage` 与只读联动预览 `LinkedPreviewCanvas` 共用同一 `FloorLayer`），
-   `clipPath` id 以 `idPrefix` 隔离（主画布 `floor-clip`、预览 `preview-floor-clip`）。行为满足 §9 第 4 条，建议设计 §11 措辞同步。
-2. **后端 CRLF 解析缺陷（本轮禁改 `engine/`，未修）**：夹具由 `ezdxf.saveas` 在 Windows 写出为 CRLF 时，
+   `clipPath` id 以 `idPrefix` 隔离（主画布 `floor-clip`、预览 `preview-floor-clip`）。行为满足 §9 第 4 条；设计 §11 措辞已于本轮回写（文档升至 `v0.3`）。
+2. **后端 CRLF 解析缺陷（4C-2 轮次禁改 `engine/`，当时未修）**：夹具由 `ezdxf.saveas` 在 Windows 写出为 CRLF 时，
    `engine/parsers/dxf_importer.py` 约 283 行 `ezdxf.read(io.StringIO(text))` 解析为空（AC1009 / 模型空间 0 实体 / `insunits=6`），
    同一文件 `ezdxf.readfile` 读出 AC1024 / 11 实体 / `insunits=4`，转 LF 后走后端同一路径即正常。
    本轮仅在前端第 1 步补「未读到任何图层与模型空间实体」中文提示与另存为建议，不改后端契约。
+   **已由 `3dea1ff` 修复**：`_read_document()` 改为 `utf-8-sig` → `gb18030` → `cp1252`（`errors="replace"`）顺序解码并在解析前统一换行符为 LF，
+   回归 `pytest 250 passed`，详见 `docs/evidence/stage4c1-verification.md` 第 10 节；本条保留为 4C-2 轮次当时状态记录。
 3. **缺 `ezdxf` 分支未做浏览器实测**：隔离环境已装 `ezdxf 1.4.5`，该分支仅由代码路径与 4C-1 用例覆盖。
 4. **采纳重名 `409` 未在本轮 E2E 覆盖**：前端 `errorText` 在业务视角只显示后端中文 `message`、错误码仅在工程视角显示；
    后端 `409 SCENARIO_ALREADY_EXISTS` 由 4C-1 用例覆盖。
@@ -130,9 +133,11 @@ CRLF 版 21687 字节（SHA-256 `6ae38df6…5c2696e`）、LF 版 18115 字节（
    业务视角正文显示为「已按 墙厚 0.2 m 双侧偏置」，可读但不够顺。
 6. **截图遮挡**：`05-canvas-after-adopt.png` 顶部厂房标题被「草稿预览」提示条部分遮挡，完整标题以 `e2e-result.json` 的 `floorTitle` 为准。
 
-## 8. 待用户拍板项
+## 8. 待用户拍板项（2026-12-26 收口后）
 
-- 第 7 节第 2 条的 CRLF 解析缺陷是否另开 4C-1 收尾补丁（读入前统一换行或改用 `readfile` 语义）。
-- 设计 §11 的 `FloorLayer` 落点措辞是否回写设计文档。
-- 4C-1 三处实现口径是否回写设计（见 `docs/evidence/stage4c1-verification.md` 第 7 节）。
-- 第 7 节第 5 条的措辞空格是否本轮顺手修掉（需重跑 `vitest` / `build` 与端到端实测）。
+- ~~第 7 节第 2 条的 CRLF 解析缺陷~~ → **已收口**：由 `3dea1ff` 修复（解码顺序 + 换行归一化），回归 `pytest 250 passed`，
+  详见 `docs/evidence/stage4c1-verification.md` 第 10 节。
+- ~~设计 §11 的 `FloorLayer` 落点措辞~~ → **已回写**：设计文档升至 `v0.3`，§11 已改为共享场景组件 `web/ui/src/components/canvasScene.tsx`。
+- 4C-1 三处实现口径 → **前两处已回写**（§5「原点说明与多边形绕向」、§6.2 第 7 条 `dataOrigin = "simulation"`）；
+  第 3 处（`cad` extra 只含 `ezdxf`，而底图渲染依赖 Pillow、缺 Pillow 返 `503 RENDER_ENGINE_UNAVAILABLE`）**仍未回写**，待拍板。
+- 第 7 节第 5 条的措辞空格是否顺手修掉（需重跑 `vitest` / `build` 与端到端实测）——**仍待拍板**。

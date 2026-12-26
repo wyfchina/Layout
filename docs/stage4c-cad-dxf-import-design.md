@@ -1,8 +1,8 @@
 # 车间 CAD（DXF）矢量直读与图层语义映射设计（阶段 4C）
 
-- 文档版本：`v0.2`（**定版，待实施**）
+- 文档版本：`v0.3`（**4C-1 / 4C-2 实施回写**）
 - 更新日期：`2026-12-26`
-- 状态：**设计已评审定版，待按 4C-1 / 4C-2 分期实施**；本文件不改动任何代码与冻结资产
+- 状态：**设计已评审定版；4C-1（后端）与 4C-2（前端）已实施并留档**（`docs/evidence/stage4c1-verification.md`、`docs/evidence/stage4c-verification.md`）；本文件不改动任何代码与冻结资产
 - 上游依据：[stage4a-case-authoring-and-import-design.md](stage4a-case-authoring-and-import-design.md)（v0.1，底图垫图与两阶段导入）、[stage4b-advanced-solvers-and-excel-export-design.md](stage4b-advanced-solvers-and-excel-export-design.md)（v0.2，情景级回传与落盘）、[data-contract-and-views.md](data-contract-and-views.md)、[metrics-and-routing-spec.md](metrics-and-routing-spec.md)
 - 触发原因：阶段 4A 明确「首期仅支持 PNG/JPEG/WebP 平面图底图，CAD DWG/DXF 留待后续」；本设计给出 DXF 矢量直读通道的完整定版边界、接口契约与验收口径
 
@@ -14,6 +14,11 @@
 > 5. **圆弧、合并策略与兜底底图定版**：`arcPolicy` 默认 `"approximate"`（固定弦高容差 `0.01 m` 并记 `warning`），可选 `"reject"`；`mergePolicy` 默认 `"replace_mapped"`；新增可选 `renderFloorplanPng`（用 `Pillow` 将转换后的模型空间渲染为带精确两点标尺的 PNG 底图写入 `backgroundLayer`）。
 > 6. **追溯位置与权限口径修正**：映射配置路径与资产引用仅写入 `scenario.yaml`，绝不写入 `anchors.json` 或 `layout_2d.json`；明确允许以只读基准情景为模板在 `output/workspaces/<case_id>/` 生成新草稿（与 `#37` 一致）；补齐默认业务视角脱敏口径与 4C-2 非矩形厂房画布渲染要求；新增 `#40` 列示已保存映射配置，业务接口累计 `37 → 40`。
 > 7. **§12 全部 7 项未决问题评审定版**（2026-12-26）。
+
+> **变更记录（v0.2 → v0.3，2026-12-26 实施回写）**
+> 1. §5 补「文本解码与换行归一化」：按 `utf-8-sig` → `gb18030` → `cp1252`（`errors="replace"`）顺序解码，并在交给 `ezdxf.read` 前统一换行符为 LF；修复 Windows CRLF 换行 DXF 被误判为 AC1009（R12）且模型空间为空（见 `docs/evidence/stage4c1-verification.md` 第 10 节）。
+> 2. §5 补「原点说明与多边形绕向」、§6.2 第 7 条补 `dataOrigin = "simulation"`（4C-1 实现口径回写）。
+> 3. §11 补记 `FloorLayer` 实际位于共享场景组件 `web/ui/src/components/canvasScene.tsx`（主画布与只读联动预览共用，`clipPath` id 以 `idPrefix` 隔离）。
 
 ---
 
