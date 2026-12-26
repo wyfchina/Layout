@@ -18,7 +18,15 @@ from fastapi.responses import JSONResponse
 from engine.contracts import ContractViolationError
 from engine.solvers.evaluator import ENGINE_VERSION
 from web.api.deps import ApiError, Settings, get_settings, list_case_summaries
-from web.api.routers import cases, compare, governance, import_cases, optimize, scenarios
+from web.api.routers import (
+    advanced_solvers,
+    cases,
+    compare,
+    governance,
+    import_cases,
+    optimize,
+    scenarios,
+)
 from web.api.schemas import HealthResponse
 
 DEFAULT_CORS_ORIGINS: tuple[str, ...] = ("http://localhost:5173", "http://127.0.0.1:5173")
@@ -34,7 +42,7 @@ def cors_origins() -> list[str]:
 app = FastAPI(
     title="Layout 布局规划工作台后端",
     version=ENGINE_VERSION,
-    description="阶段 4A-1：34 个 REST 接口，全部计算复用阶段 1 确定性引擎。",
+    description="阶段 4B-1：37 个 REST 接口，全部计算复用阶段 1 确定性引擎。",
 )
 
 app.add_middleware(
@@ -115,3 +123,4 @@ app.include_router(optimize.jobs_router)
 app.include_router(governance.router)
 app.include_router(governance.reviews_router)
 app.include_router(import_cases.router)
+app.include_router(advanced_solvers.router)

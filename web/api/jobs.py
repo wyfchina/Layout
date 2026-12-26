@@ -116,6 +116,8 @@ class JobManager:
         case_dir: Path,
         solver_opt: dict[str, Any],
         subjective_mode: str | None = None,
+        mip_backend: str = "auto",
+        gurobi_threads: int = 1,
     ) -> JobState:
         """登记任务并立即返回（``queued``）；实际求解在后台线程执行。"""
         created = _now_iso()
@@ -128,6 +130,8 @@ class JobManager:
             request_payload={
                 "solverOpt": solver_opt,
                 "subjectiveMode": subjective_mode,
+                "mipBackend": mip_backend,
+                "gurobiThreads": gurobi_threads,
             },
             created_at=created,
             updated_at=created,
@@ -193,6 +197,8 @@ class JobManager:
                 state.request_payload["solverOpt"],
                 cancel_event=state.cancel_event,
                 subjective_mode=subjective_mode,
+                mip_backend=str(state.request_payload.get("mipBackend", "auto")),
+                gurobi_threads=int(state.request_payload.get("gurobiThreads", 1) or 0),
             )
             with self._lock:
                 state.result_payload = result.to_dict()

@@ -8,13 +8,20 @@ import type {
   CongestionPayload,
   EdgeClosurePayload,
   FleetReductionPayload,
+  HexalyExportRequest,
+  HexalyImportResponse,
   JobView,
+  MipBackend,
   OptimizationCandidate,
+  OptimizeRequest,
   SensitivityPayload,
+  SolverCapabilities,
   SolverOptView,
+  SolverStats,
   VolumeSweepPayload,
 } from '../api/types';
 import { AdoptCandidateDialog } from '../components/AdoptCandidateDialog';
+import { HexalyImportDialog } from '../components/HexalyImportDialog';
 import { SolverSettingsForm } from '../components/SolverSettingsForm';
 import { findRole, useWorkbench } from '../store/useWorkbench';
 import {
@@ -31,9 +38,19 @@ import {
   peakFactorSourceLabel,
   reasonLabel,
   slotBusinessLabel,
+  solverMethodLabel,
   warningsSummaryText,
   type WarningTextContext,
 } from '../utils/labels';
+import {
+  bestBoundText,
+  fallbackReasonText,
+  mipBackendLabel,
+  mipGapText,
+  primaryProvenRound,
+  solverBackendLabel,
+  solverCapabilityBadge,
+} from '../utils/stage4b';
 import { PageShell } from './PageShell';
 
 /** 当前情景没有求解视图时的回退情景（基准算例中仅该情景带 solver_opt.json） */
@@ -81,6 +98,19 @@ export function OptimizePage() {
   const [useOverride, setUseOverride] = useState(true);
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  // ---- 阶段 4B-2：求解后端能力、本次运行求解方法与多核开关 ----
+  const [caps, setCaps] = useState<SolverCapabilities | null>(null);
+  const [capsError, setCapsError] = useState<string | null>(null);
+  /** 本次运行求解方法：view = 按情景配置；qap_mip = 精确整数规划（仅本次运行，不写入情景） */
+  const [runMethod, setRunMethod] = useState<'view' | 'qap_mip'>('view');
+  const [mipBackend, setMipBackend] = useState<MipBackend>('auto');
+  const [multiCore, setMultiCore] = useState(false);
+
+  // ---- 阶段 4B-2：Hexaly 工作簿导出与回传 ----
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   // ---- 寻优任务 ----
   const [job, setJob] = useState<JobView | null>(null);
@@ -157,6 +187,26 @@ export function OptimizePage() {
     };
   }, [caseId, currentView]);
 
+  // 进入页面即探测求解后端能力（只读；探测失败不影响寻优，仅不展示徽标）
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getSolverCapabilities()
+      .then((payload) => {
+        if (cancelled) return;
+        setCaps(payload);
+        setCapsError(null);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setCaps(null);
+        setCapsError(error instanceof ApiError ? error.message : '求解后端能力探测失败');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // 切换情景即清空上一情景的推演结果，避免跨情景误读
   useEffect(() => {
     if (skipResetRef.current && skipResetRef.current === scenarioId) {
@@ -173,6 +223,8 @@ export function OptimizePage() {
     setCongError(null);
     setClosedEdgeIds([]);
     setSaveError(null);
+    setExportError(null);
+    setImportOpen(false);
   }, [scenarioId]);
 
   useEffect(() => {
@@ -216,6 +268,20 @@ export function OptimizePage() {
   const isRunning = Boolean(job && !TERMINAL_STATUS.includes(job.status));
   const canRun = Boolean(caseId && scenarioId && (currentView || (fallbackView && useOverride)));
 
+  // ---- 阶段 4B-2：本次运行求解方法、后端选择与多核开关的可见性 ----
+  const effectiveMethod = runMethod === 'qap_mip' ? 'qap_mip' : (view?.solverMethod ?? '');
+  const gurobiAvailable = Boolean(caps?.gurobi?.available);
+  const showBackendOptions = effectiveMethod === 'qap_mip' && gurobiAvailable;
+  const showMultiCore = showBackendOptions && mipBackend !== 'ortools';
+  const badge = solverCapabilityBadge(caps);
+
+  // 导出 / 回传：当前情景没有 solver_opt 且未勾选借用配置时一律禁用并给出原因
+  const canExport = Boolean(caseId && scenarioId && (currentView || (fallbackView && useOverride)));
+  const exportBlockedReason = canExport
+    ? null
+    : '当前情景没有求解视图：请先勾选上方的借用求解视图，或复制到当前草稿后再导出。';
+  const importOverrideView = !currentView && fallbackView && useOverride ? fallbackView : null;
+
   const existingScenarioIds = useMemo(
     () => (caseDetail?.scenarios ?? []).map((item) => item.scenarioId),
     [caseDetail],
@@ -242,9 +308,16 @@ export function OptimizePage() {
     setJobError(null);
     setAdopted(null);
     try {
-      const payload = currentView
-        ? {}
-        : { solverOptOverride: (fallbackView ?? undefined) as SolverOptView | undefined };
+      const payload: OptimizeRequest = {
+        mipBackend,
+        gurobiThreads: multiCore ? 0 : 1,
+      };
+      // 本次运行显式选择精确整数规划时，用求解视图副本覆盖 solverMethod（不写入情景、不改基准）
+      if (runMethod === 'qap_mip' && view) {
+        payload.solverOptOverride = { ...view, solverMethod: 'qap_mip' };
+      } else if (!currentView) {
+        payload.solverOptOverride = (fallbackView ?? undefined) as SolverOptView | undefined;
+      }
       const created = await api.submitOptimize(caseId, scenarioId, payload);
       setJob({
         jobId: created.jobId,
@@ -302,6 +375,42 @@ export function OptimizePage() {
     } finally {
       setAdoptBusy(false);
     }
+  };
+
+  /** 导出 6 页签 Hexaly 求解工作簿（零写盘；无自身求解视图时自动带 solverOptOverride） */
+  const handleExportHexaly = async () => {
+    if (!caseId || !scenarioId) return;
+    setExportBusy(true);
+    setExportError(null);
+    try {
+      const body: HexalyExportRequest = {};
+      if (!currentView && fallbackView) body.solverOptOverride = fallbackView;
+      await api.exportHexalyExcel(caseId, scenarioId, body);
+      pushToast(
+        '已导出 6 页签工作簿；请使用正版 Microsoft Excel（启用 Analytic Solver 加载项）打开并点击 Optimize 求解，保存后可点击旁侧按钮回传。',
+        'ok',
+      );
+    } catch (error) {
+      setExportError(errorText(error));
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
+  /** 回传工作簿采纳为草稿：与阶段 3 采纳同一基线更新逻辑，绝不误标新草稿为对比基线 */
+  const handleHexalyAdopted = async (result: HexalyImportResponse) => {
+    const newScenarioId = result.newScenarioId;
+    if (!newScenarioId) return;
+    await refreshCase();
+    skipResetRef.current = newScenarioId;
+    await selectScenario(newScenarioId);
+    // 采纳后立即刷新对比表：画布 KPI 需立刻拿到新草稿的对比行，避免误标「当前情景为对比基线」
+    await refreshComparison();
+    pushToast(
+      `已采纳回传排布为未批准草稿「${result.scenarioName ?? newScenarioId}」`,
+      'ok',
+    );
+    setNav('canvas');
   };
 
   const handleRunSensitivity = async () => {
@@ -395,6 +504,17 @@ export function OptimizePage() {
 
         {/* ============================ 页签 1：自动排布寻优 ============================ */}
         <Tabs.Content className="tab-body" value="optimize">
+          <div className="chip-row" style={{ marginBottom: 8 }}>
+            <span className={`mini-pill pill-${badge.tone}`}>{badge.text}</span>
+            {capsError ? <span className="page-note">{capsError}</span> : null}
+          </div>
+          {isEngineering && caps ? (
+            <details className="tech-fold">
+              <summary>工程视角：求解后端探测结果</summary>
+              <div className="code-block">{JSON.stringify(caps)}</div>
+            </details>
+          ) : null}
+
           {loadError ? <p className="page-note">{loadError}</p> : null}
 
           {!view ? (
@@ -453,6 +573,57 @@ export function OptimizePage() {
                 <p className="panel-lead">
                   提交后异步求解，不阻塞也不修改当前情景；每个候选都经阶段 1 权威复核（含硬约束与不可达检查）。
                 </p>
+
+                <div className="inline-form">
+                  <div className="field">
+                    <label htmlFor="opt-run-method">本次运行求解方法</label>
+                    <select
+                      id="opt-run-method"
+                      value={runMethod}
+                      onChange={(event) => setRunMethod(event.target.value as 'view' | 'qap_mip')}
+                    >
+                      <option value="view">
+                        {`按情景配置（${solverMethodLabel(view.solverMethod)}）`}
+                      </option>
+                      <option value="qap_mip">精确整数规划（可给出最优性证明）</option>
+                    </select>
+                  </div>
+                  {showBackendOptions ? (
+                    <div className="field">
+                      <label htmlFor="opt-mip-backend">求解后端</label>
+                      <select
+                        id="opt-mip-backend"
+                        value={mipBackend}
+                        onChange={(event) => setMipBackend(event.target.value as MipBackend)}
+                      >
+                        {(['auto', 'gurobi', 'ortools'] as const).map((item) => (
+                          <option key={item} value={item}>
+                            {mipBackendLabel(item)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : null}
+                  {showMultiCore ? (
+                    <label className="rot-check">
+                      <input
+                        type="checkbox"
+                        checked={multiCore}
+                        onChange={(event) => setMultiCore(event.target.checked)}
+                      />
+                      启用多核加速
+                    </label>
+                  ) : null}
+                </div>
+                {showMultiCore ? (
+                  <p className="page-note">多核模式下次优解可能略有波动；默认单线程保证结果可复现。</p>
+                ) : null}
+                {runMethod === 'qap_mip' ? (
+                  <p className="page-note">
+                    精确整数规划仅对本次运行生效，不写入当前情景，也不修改基准。
+                  </p>
+                ) : null}
+
                 <div className="inline-form">
                   <button
                     type="button"
@@ -467,12 +638,36 @@ export function OptimizePage() {
                       取消
                     </button>
                   ) : null}
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={!canExport || exportBusy}
+                    title={exportBlockedReason ?? '导出 6 页签 Analytic Solver / Hexaly 求解工作簿'}
+                    onClick={() => void handleExportHexaly()}
+                  >
+                    {exportBusy ? '导出中…' : '导出 Hexaly 求解工作簿'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={!canExport}
+                    title={exportBlockedReason ?? '回传已在 Excel 中求解并保存的工作簿'}
+                    onClick={() => setImportOpen(true)}
+                  >
+                    回传 Excel 候选排布
+                  </button>
                   {job ? (
                     <span className="mini-pill pill-muted">
                       {jobStatusLabel(job.status)} · 已用 {fmt(job.elapsedSec, 2)} 秒
                     </span>
                   ) : null}
                 </div>
+                {exportBlockedReason ? (
+                  <p className="page-note">{exportBlockedReason}</p>
+                ) : null}
+                {exportError ? (
+                  <div style={{ marginTop: 8, color: 'var(--color-bad)', fontSize: 12 }}>{exportError}</div>
+                ) : null}
 
                 {job && !TERMINAL_STATUS.includes(job.status) ? (
                   <div className="progress-line">
@@ -511,6 +706,7 @@ export function OptimizePage() {
                         </ul>
                       </details>
                     ) : null}
+                    <SolverStatsBlock stats={job.solverStats} isEngineering={isEngineering} />
                     {job.baseline ? (
                       <div className="stat-mini-grid" style={{ marginTop: 8 }}>
                         <div className="stat-mini">
@@ -809,7 +1005,97 @@ export function OptimizePage() {
         error={adoptError}
         onSubmit={(payload) => void handleAdopt(payload)}
       />
+
+      <HexalyImportDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        overrideView={importOverrideView}
+        onAdopted={handleHexalyAdopted}
+      />
     </PageShell>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 求解质量（阶段 4B-2）：理论下界 / 最优性间隙 / 后端与回退说明
+// ---------------------------------------------------------------------------
+
+function SolverStatsBlock({ stats, isEngineering }: { stats: SolverStats; isEngineering: boolean }) {
+  const rounds = stats.rounds ?? [];
+  const proven = primaryProvenRound(rounds);
+  const fallback = fallbackReasonText(stats.fallbackReason);
+  if (!proven && !stats.backend && !fallback) return null;
+
+  return (
+    <div className="panel-card" style={{ marginTop: 8 }}>
+      <h3>求解质量</h3>
+      <div className="stat-mini-grid">
+        {proven ? (
+          <>
+            <div className="stat-mini">
+              <div className="l">理论下界</div>
+              <div className="v num">{bestBoundText(proven.bestBound)}</div>
+            </div>
+            <div className="stat-mini">
+              <div className="l">最优性间隙</div>
+              <div className="v num">{mipGapText(proven.mipGap)}</div>
+            </div>
+          </>
+        ) : null}
+        <div className="stat-mini">
+          <div className="l">求解后端</div>
+          <div className="v" style={{ fontSize: 13 }}>
+            {isEngineering ? (stats.backend ?? '—') : solverBackendLabel(stats.backend)}
+          </div>
+        </div>
+        <div className="stat-mini">
+          <div className="l">求解轮次</div>
+          <div className="v num">{rounds.length}</div>
+        </div>
+      </div>
+      {proven ? (
+        <p className="page-note">
+          理论下界与最优性间隙取自第 1 轮全局最优（求解器目标值口径），仅用于证明最优性；与上方平台权威总距（米）不是同一量纲。
+        </p>
+      ) : null}
+      {fallback ? <p className="page-note">{fallback}</p> : null}
+      {isEngineering ? (
+        <details className="tech-fold">
+          <summary>工程视角：求解器原始诊断</summary>
+          <div className="code-block">
+            {`backend: ${stats.backend ?? '—'} · fallbackReason: ${stats.fallbackReason ?? '—'} · branch: ${stats.branch ?? '—'} · version: ${stats.version ?? '—'} · threads: ${stats.threads ?? '—'}`}
+          </div>
+          {rounds.length > 0 ? (
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th className="r">轮次</th>
+                  <th>状态</th>
+                  <th className="r">objective</th>
+                  <th className="r">bestBound</th>
+                  <th className="r">mipGap</th>
+                  <th className="r">nodeCount</th>
+                  <th className="r">wallTimeSec</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rounds.map((item, index) => (
+                  <tr key={index}>
+                    <td className="r num">{item.round ?? index + 1}</td>
+                    <td className="mono">{item.status ?? '—'}</td>
+                    <td className="r num">{fmt(item.objective ?? null, 2)}</td>
+                    <td className="r num">{fmt(item.bestBound ?? null, 2)}</td>
+                    <td className="r num">{fmt(item.mipGap ?? null, 4)}</td>
+                    <td className="r num">{item.nodeCount ?? '—'}</td>
+                    <td className="r num">{fmt(item.wallTimeSec ?? null, 3)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : null}
+        </details>
+      ) : null}
+    </div>
   );
 }
 

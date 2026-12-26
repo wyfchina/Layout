@@ -25,17 +25,21 @@ import type {
   FlowElementResponse,
   GovernanceReview,
   GovernanceReviewList,
+  HexalyExportRequest,
+  HexalyImportResponse,
   ImportMode,
   ImportResult,
   InputHashes,
   JobView,
   Layout2D,
+  OptimizeRequest,
   OptimizeSubmitResponse,
   Receipt,
   ReceiptRow,
   SaveLayoutResponse,
   ScenarioPayload,
   SensitivityPayload,
+  SolverCapabilities,
   SolverOptSaveResponse,
   SolverOptView,
   StationDeleteResponse,
@@ -117,6 +121,33 @@ async function requestForm<T>(path: string, form: FormData): Promise<T> {
 
 function jsonBody(payload: unknown): string {
   return JSON.stringify(payload);
+}
+
+/** 从 Content-Disposition 解析附件文件名（解析失败时回退到约定命名） */
+function filenameFromDisposition(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (utf8?.[1]) {
+    try {
+      return decodeURIComponent(utf8[1]);
+    } catch {
+      return fallback;
+    }
+  }
+  const plain = /filename="?([^";]+)"?/i.exec(header);
+  return plain?.[1] ?? fallback;
+}
+
+/** 触发浏览器下载：Blob → 临时链接触发（零原生弹窗，不落任何本地路径） */
+function triggerDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 export const api = {
@@ -231,11 +262,7 @@ export const api = {
     ),
 
   /** 18. POST .../optimize —— 提交异步寻优任务（不修改当前情景） */
-  submitOptimize: (
-    caseId: string,
-    scenarioId: string,
-    payload: { solverOptOverride?: SolverOptView },
-  ) =>
+  submitOptimize: (caseId: string, scenarioId: string, payload: OptimizeRequest = {}) =>
     request<OptimizeSubmitResponse>(`/api/cases/${caseId}/scenarios/${scenarioId}/optimize`, {
       method: 'POST',
       body: jsonBody(payload),
@@ -372,6 +399,54 @@ export const api = {
   /** 34. DELETE /api/cases/{case_id} —— 仅允许删除仅存在于 output/workspaces/ 的自建案例 */
   deleteCase: (caseId: string) =>
     request<DeleteCaseResponse>(`/api/cases/${encodeURIComponent(caseId)}`, { method: 'DELETE' }),
+
+  /** 35. GET /api/solvers/capabilities —— 只读探测各求解后端可用性（gurobi 为实时探测） */
+  getSolverCapabilities: () => request<SolverCapabilities>('/api/solvers/capabilities'),
+
+  /**
+   * 36. POST .../export/hexaly-excel —— 导出 6 页签 Analytic Solver / Hexaly 工作簿（零写盘）。
+   * 返回 Blob 与文件名，并触发浏览器下载；失败时抛 ApiError（422 SOLVER_OPT_MISSING / CONTRACT_VIOLATION）。
+   */
+  exportHexalyExcel: async (
+    caseId: string,
+    scenarioId: string,
+    body?: HexalyExportRequest,
+  ): Promise<{ blob: Blob; filename: string }> => {
+    const response = await fetch(
+      `/api/cases/${encodeURIComponent(caseId)}/scenarios/${encodeURIComponent(scenarioId)}/export/hexaly-excel`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: jsonBody(body ?? {}),
+      },
+    );
+    if (!response.ok) {
+      let envelope: ErrorEnvelope | null = null;
+      try {
+        envelope = (await response.json()) as ErrorEnvelope;
+      } catch {
+        envelope = null;
+      }
+      throw new ApiError(response.status, envelope, `导出失败（HTTP ${response.status}）`);
+    }
+    const blob = await response.blob();
+    const filename = filenameFromDisposition(
+      response.headers.get('Content-Disposition'),
+      `${caseId}-${scenarioId}-hexaly.xlsx`,
+    );
+    triggerDownload(blob, filename);
+    return { blob, filename };
+  },
+
+  /**
+   * 37. POST .../import/hexaly-excel —— 回传已求解工作簿（dryRun=true 预检零写盘 / false 落盘草稿）。
+   * 表单字段：file、dryRun、newScenarioId?、scenarioName?、solverOptOverride?（JSON 字符串）。
+   */
+  importHexalyExcel: (caseId: string, scenarioId: string, form: FormData) =>
+    requestForm<HexalyImportResponse>(
+      `/api/cases/${encodeURIComponent(caseId)}/scenarios/${encodeURIComponent(scenarioId)}/import/hexaly-excel`,
+      form,
+    ),
 };
 
 export type { EvaluationPayload };

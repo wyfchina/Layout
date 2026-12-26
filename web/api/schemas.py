@@ -162,6 +162,20 @@ class OptimizeRequest(BaseModel):
 
     solverOptOverride: dict[str, Any] | None = None
     subjectiveMode: str | None = None
+    #: 仅 ``solverMethod == "qap_mip"`` 时生效；``auto`` 有授权即用 Gurobi，否则回退 CP-SAT
+    mipBackend: Literal["auto", "gurobi", "ortools"] = "auto"
+    #: Gurobi 线程数（``0`` 表示允许全核并行；默认 ``1`` 保障结果可复现）
+    gurobiThreads: int = Field(default=1, ge=0, le=64)
+
+
+class HexalyExportRequest(BaseModel):
+    """导出 Analytic Solver / Hexaly 6 页签求解工作簿（零写盘）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    solverOptOverride: dict[str, Any] | None = None
+    maxNoImproveSec: int | None = Field(default=None, ge=1, le=86400)
+    timeLimitSec: int | None = Field(default=None, ge=1, le=86400)
 
 
 class AdoptRequest(BaseModel):

@@ -25,11 +25,12 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 from PIL import Image
 
+from engine.exporters.hexaly_excel_exporter import SHEET_DASHBOARD, SHEET_NAMES
 from engine.exporters.template_exporter import SHEET_FLOWS, export_template_bytes
 from engine.parsers.case_loader import load_case
 from engine.solvers.evaluator import evaluate_scenario
 from web.api.deps import Settings, get_settings, scenario_with_layout
-from web.api.jobs import shutdown_job_managers
+from web.api.jobs import load_job_row, shutdown_job_managers
 from web.api.main import app
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -1140,15 +1141,19 @@ def _workspace_entries(settings: Settings) -> list[str]:
     return sorted(item.name for item in directory.iterdir()) if directory.is_dir() else []
 
 
-def test_business_route_count_is_34() -> None:
-    """阶段 4A-1 后业务接口由 27 条增至 34 条（``/api/health`` 不计入）。"""
+def test_business_route_count_is_37() -> None:
+    """阶段 4B-1 后业务接口由 34 条增至 37 条（``/api/health`` 不计入，合计 38 条）。"""
     business = [
         route.path
         for route in app.routes
         if getattr(route, "path", "").startswith("/api") and route.path != "/api/health"
     ]
-    assert len(business) == 34
-    assert app.description.endswith("34 个 REST 接口，全部计算复用阶段 1 确定性引擎。")
+    assert len(business) == 37
+    assert app.description.endswith("37 个 REST 接口，全部计算复用阶段 1 确定性引擎。")
+    assert "/api/solvers/capabilities" in business
+    assert "/api/cases/{case_id}/scenarios/{scenario_id}/export/hexaly-excel" in business
+    assert "/api/cases/{case_id}/scenarios/{scenario_id}/import/hexaly-excel" in business
+    assert len([route for route in app.routes if getattr(route, "path", "").startswith("/api")]) == 38
 
 
 def test_create_case_returns_business_summary(client: TestClient, settings: Settings) -> None:
@@ -1424,3 +1429,258 @@ def test_delete_workspace_case_keeps_benchmark_untouched(client: TestClient, set
     assert hashes == before
     assert len(hashes) == 9
     assert hashes["anchors.json"] == "6cdf741a854c6793a6651298a696922891752f4ee9eddc90d50030c27b603452"
+
+
+# ---------------------------------------------------------------------------
+# 阶段 4B-1：接口 #35–#37（可选求解后端能力、Hexaly Excel 导出与回传）
+# ---------------------------------------------------------------------------
+
+#: 两基准的最优决策索引（工位内选项序号，1 起）
+HEXALY_OPTIMAL_IDX = {"role-cnc-02": 3, "role-wash-01": 1, "role-asm-01": 5}
+
+
+def _set_hexaly_decisions(payload: bytes, values: dict[str, int]) -> bytes:
+    """改写 ``1_高管看板与决策`` 的整数决策格（Excel 侧求解器唯一可改的一列）。"""
+    workbook = load_workbook(io.BytesIO(payload))
+    sheet = workbook[SHEET_DASHBOARD]
+    for row in range(1, int(sheet.max_row or 0) + 1):
+        role = sheet.cell(row=row, column=2).value
+        if role in values:
+            sheet.cell(row=row, column=4).value = values[role]
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def test_solver_capabilities_endpoint(client: TestClient) -> None:
+    response = client.get("/api/solvers/capabilities")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["cpSat"]["available"] is True
+    assert body["localSearch"]["available"] is True
+    assert body["hexalyExcelExport"]["available"] is True
+    assert set(body["gurobi"]) == {"available", "version", "reason"}
+    assert isinstance(body["gurobi"]["available"], bool)
+
+
+def test_hexaly_export_endpoint_streams_workbook(client: TestClient) -> None:
+    before = _benchmark_hashes()
+
+    missing = client.post(f"/api/cases/{CASE_ID}/scenarios/s01_baseline/export/hexaly-excel")
+    assert missing.status_code == 422
+    assert missing.json()["errorCode"] == "SOLVER_OPT_MISSING"
+
+    exported = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/export/hexaly-excel",
+        json={"solverOptOverride": _solver_opt(), "timeLimitSec": 90, "maxNoImproveSec": 45},
+    )
+    assert exported.status_code == 200, exported.text
+    assert exported.headers["content-type"].startswith(XLSX_MIME)
+    assert exported.headers["content-disposition"].startswith("attachment;")
+    assert exported.content[:2] == b"PK"
+    workbook = load_workbook(io.BytesIO(exported.content))
+    assert workbook.sheetnames == list(SHEET_NAMES)
+
+    invalid = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/export/hexaly-excel",
+        json={"solverOptOverride": {**_solver_opt(), "unknownField": 1}},
+    )
+    assert invalid.status_code == 422
+    assert invalid.json()["errorCode"] == "CONTRACT_VIOLATION"
+
+    # 零写盘：只读基准指纹不变
+    assert _benchmark_hashes() == before
+
+
+def test_hexaly_import_endpoint_roundtrip_and_guards(
+    client: TestClient, settings: Settings
+) -> None:
+    before = _benchmark_hashes()
+    import_url = f"/api/cases/{CASE_ID}/scenarios/s02_improved/import/hexaly-excel"
+
+    exported = client.post(f"/api/cases/{CASE_ID}/scenarios/s02_improved/export/hexaly-excel")
+    assert exported.status_code == 200, exported.text
+    solved = _set_hexaly_decisions(exported.content, HEXALY_OPTIMAL_IDX)
+
+    dry = client.post(
+        import_url,
+        files={"file": ("solved.xlsx", solved, XLSX_MIME)},
+        data={"dryRun": "true"},
+    )
+    assert dry.status_code == 200, dry.text
+    body = dry.json()
+    assert body["dryRun"] is True
+    assert body["readPath"] == "decision_cells"
+    assert body["warnings"] == []
+    assert body["metrics"]["tvdActualPr"] == pytest.approx(3160.0, abs=1e-6)
+    assert not (settings.workspaces_dir / CASE_ID).exists()
+
+    bad_extension = client.post(
+        import_url,
+        files={"file": ("solved.xlsm", solved, XLSX_MIME)},
+        data={"dryRun": "true"},
+    )
+    assert bad_extension.status_code == 400
+    assert bad_extension.json()["errorCode"] == "INVALID_EXTENSION"
+
+    oversize = client.post(
+        import_url,
+        files={"file": ("huge.xlsx", b"x" * (10 * 1024 * 1024 + 1), XLSX_MIME)},
+        data={"dryRun": "true"},
+    )
+    assert oversize.status_code == 413
+    assert oversize.json()["errorCode"] == "FILE_TOO_LARGE"
+
+    invalid_option = client.post(
+        import_url,
+        files={
+            "file": (
+                "invalid.xlsx",
+                _set_hexaly_decisions(exported.content, {**HEXALY_OPTIMAL_IDX, "role-asm-01": 99}),
+                XLSX_MIME,
+            )
+        },
+        data={"dryRun": "true"},
+    )
+    assert invalid_option.status_code == 422
+    assert invalid_option.json()["errorCode"] == "OPTION_INDEX_INVALID"
+
+    missing_solver_opt = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/import/hexaly-excel",
+        files={"file": ("solved.xlsx", solved, XLSX_MIME)},
+        data={"dryRun": "true"},
+    )
+    assert missing_solver_opt.status_code == 422
+    assert missing_solver_opt.json()["errorCode"] == "SOLVER_OPT_MISSING"
+
+    committed = client.post(
+        import_url,
+        files={"file": ("solved.xlsx", solved, XLSX_MIME)},
+        data={"dryRun": "false", "newScenarioId": "hexaly-api-01", "scenarioName": "回传草稿"},
+    )
+    assert committed.status_code == 201, committed.text
+    created = committed.json()
+    assert created["newScenarioId"] == "hexaly-api-01"
+    assert created["authorityStatus"] == "candidate_not_approved"
+    assert created["temporalGroup"] == "projected_suggestion"
+    assert created["dataOrigin"] == "simulation"
+    assert created["importSource"] == "hexaly_excel"
+    assert (
+        settings.workspaces_dir / CASE_ID / "scenarios" / "hexaly-api-01" / "views" / "layout_2d.json"
+    ).exists()
+
+    duplicate = client.post(
+        import_url,
+        files={"file": ("solved.xlsx", solved, XLSX_MIME)},
+        data={"dryRun": "false", "newScenarioId": "hexaly-api-01"},
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["errorCode"] == "SCENARIO_ALREADY_EXISTS"
+
+    # 只读基准零变动
+    assert _benchmark_hashes() == before
+
+
+def test_optimize_accepts_mip_backend_options(client: TestClient, settings: Settings) -> None:
+    submitted = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s02_improved/optimize",
+        json={"mipBackend": "gurobi", "gurobiThreads": 2},
+    )
+    assert submitted.status_code == 202, submitted.text
+    job_id = submitted.json()["jobId"]
+    job = _wait_for_job(client, job_id)
+    assert job["status"] == "completed"
+    # 任务行必须如实记录后端选择（接口响应按业务视角脱敏，不暴露请求载荷）
+    row = load_job_row(settings.db_path, job_id)
+    assert row is not None
+    assert row["requestPayload"]["mipBackend"] == "gurobi"
+    assert row["requestPayload"]["gurobiThreads"] == 2
+
+    invalid_backend = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s02_improved/optimize",
+        json={"mipBackend": "cplex"},
+    )
+    assert invalid_backend.status_code == 422
+
+    out_of_range = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s02_improved/optimize",
+        json={"gurobiThreads": 999},
+    )
+    assert out_of_range.status_code == 422
+
+
+def test_hexaly_import_accepts_solver_opt_override_for_scenario_without_view(
+    client: TestClient, settings: Settings
+) -> None:
+    """基准 s01 没有 ``views/solver_opt.json``，须靠 ``solverOptOverride`` 才能回传。"""
+    before = _benchmark_hashes()
+    import_url = f"/api/cases/{CASE_ID}/scenarios/s01_baseline/import/hexaly-excel"
+
+    exported = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/export/hexaly-excel",
+        json={"solverOptOverride": _solver_opt()},
+    )
+    assert exported.status_code == 200, exported.text
+    solved = _set_hexaly_decisions(exported.content, HEXALY_OPTIMAL_IDX)
+    override = json.dumps(_solver_opt(), ensure_ascii=False)
+
+    dry = client.post(
+        import_url,
+        files={"file": ("solved.xlsx", solved, XLSX_MIME)},
+        data={"dryRun": "true", "solverOptOverride": override},
+    )
+    assert dry.status_code == 200, dry.text
+    body = dry.json()
+    assert body["readPath"] == "decision_cells"
+    assert body["warnings"] == []
+    assert body["metrics"]["tvdActualPr"] == pytest.approx(4218.725865914974, abs=1e-6)
+    assert not (settings.workspaces_dir / CASE_ID).exists()
+
+    committed = client.post(
+        import_url,
+        files={"file": ("solved.xlsx", solved, XLSX_MIME)},
+        data={
+            "dryRun": "false",
+            "newScenarioId": "hexaly-api-s01",
+            "scenarioName": "s01 回传草稿",
+            "solverOptOverride": override,
+        },
+    )
+    assert committed.status_code == 201, committed.text
+    created = committed.json()
+    assert created["newScenarioId"] == "hexaly-api-s01"
+    assert created["authorityStatus"] == "candidate_not_approved"
+    assert created["parentScenarioId"] == "s01_baseline"
+    assert (
+        settings.workspaces_dir / CASE_ID / "scenarios" / "hexaly-api-s01" / "views" / "layout_2d.json"
+    ).exists()
+
+    malformed = client.post(
+        import_url,
+        files={"file": ("solved.xlsx", solved, XLSX_MIME)},
+        data={"dryRun": "true", "solverOptOverride": "{不是 JSON"},
+    )
+    assert malformed.status_code == 400
+    assert malformed.json()["errorCode"] == "INVALID_PARAMETER"
+
+    not_object = client.post(
+        import_url,
+        files={"file": ("solved.xlsx", solved, XLSX_MIME)},
+        data={"dryRun": "true", "solverOptOverride": "[1, 2, 3]"},
+    )
+    assert not_object.status_code == 400
+    assert not_object.json()["errorCode"] == "INVALID_PARAMETER"
+
+    invalid_contract = client.post(
+        import_url,
+        files={"file": ("solved.xlsx", solved, XLSX_MIME)},
+        data={
+            "dryRun": "true",
+            "solverOptOverride": json.dumps({**_solver_opt(), "unknownField": 1}, ensure_ascii=False),
+        },
+    )
+    assert invalid_contract.status_code == 422
+    assert invalid_contract.json()["errorCode"] == "CONTRACT_VIOLATION"
+
+    # 只读基准零变动
+    assert _benchmark_hashes() == before

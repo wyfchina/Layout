@@ -633,6 +633,31 @@ export interface OptimizationBaseline {
   crossingSummary: CrossingSummary;
 }
 
+export interface SolverStatsRound {
+  round?: number;
+  status?: string;
+  objective?: number | null;
+  /** 理论下界（仅 Gurobi 等精确后端返回） */
+  bestBound?: number | null;
+  /** 最优性间隙（0–1 的比例值，仅精确后端返回） */
+  mipGap?: number | null;
+  nodeCount?: number | null;
+  wallTimeSec?: number | null;
+  [key: string]: unknown;
+}
+
+/** 寻优任务诊断信息：后端标识、回退原因与逐轮质量证明 */
+export interface SolverStats {
+  backend?: string;
+  branch?: string;
+  version?: string;
+  threads?: number;
+  seed?: number;
+  fallbackReason?: string | null;
+  rounds?: SolverStatsRound[];
+  [key: string]: unknown;
+}
+
 export interface JobView {
   jobId: string;
   caseId: string;
@@ -644,7 +669,7 @@ export interface JobView {
   candidates: OptimizationCandidate[];
   baseline: OptimizationBaseline | null;
   warnings: string[];
-  solverStats: Record<string, unknown>;
+  solverStats: SolverStats;
   error: string | null;
   createdAt: string;
   updatedAt: string;
@@ -1107,5 +1132,95 @@ export interface FloorplanUploadResponse {
 export interface DeleteCaseResponse {
   caseId: string;
   deleted: boolean;
+}
+
+/* ---------------------------------------------------------------------------
+   阶段 4B 新增接口（#35–#37）与 #18 扩展字段契约类型
+   字段名与 web/api 返回体、engine 输出保持一致，前端只做展示与格式化。
+   --------------------------------------------------------------------------- */
+
+/** 精确整数规划后端选择（仅 solverMethod == "qap_mip" 时生效） */
+export type MipBackend = 'auto' | 'gurobi' | 'ortools';
+
+/** #18 POST .../optimize 请求体（后端 extra="forbid"，不得多传字段） */
+export interface OptimizeRequest {
+  solverOptOverride?: SolverOptView;
+  subjectiveMode?: string;
+  mipBackend?: MipBackend;
+  /** Gurobi 线程数：1 = 单线程可复现，0 = 允许全核并行 */
+  gurobiThreads?: number;
+}
+
+/** 单个求解后端的可用性（gurobi 为实时探测结果，缺包 / 无授权如实标注） */
+export interface SolverCapability {
+  available: boolean;
+  version?: string | null;
+  reason?: string | null;
+}
+
+/** #35 GET /api/solvers/capabilities */
+export interface SolverCapabilities {
+  cpSat: SolverCapability;
+  gurobi: SolverCapability;
+  localSearch: SolverCapability;
+  hexalyExcelExport: SolverCapability;
+}
+
+/** #36 POST .../export/hexaly-excel 请求体（后端 extra="forbid"） */
+export interface HexalyExportRequest {
+  solverOptOverride?: SolverOptView;
+  maxNoImproveSec?: number;
+  timeLimitSec?: number;
+}
+
+/** #37 回传告警（如 SOURCE_HASH_MISMATCH：来源标识或输入指纹与当前情景不一致） */
+export interface HexalyImportWarning {
+  code: string;
+  message: string;
+  details?: string[];
+}
+
+/** #37 回传排布明细（每个可移动工位一条） */
+export interface HexalyImportPlacement {
+  roleId: string;
+  slotId: string;
+  rotationDeg: number;
+  posX: number;
+  posY: number;
+  isRelocated: boolean;
+}
+
+/**
+ * #37 POST .../import/hexaly-excel 返回体：
+ * dryRun=true（HTTP 200）只含权威复核结果；dryRun=false（HTTP 201）追加草稿元数据。
+ * 所有指标均由平台确定性引擎重新核验，绝不采用 Excel 自算数字。
+ */
+export interface HexalyImportResponse {
+  caseId: string;
+  scenarioId: string;
+  dryRun: boolean;
+  /** 读值路径：import_table（回传导入表）或 decision_cells（决策格兜底） */
+  readPath: string;
+  sourceMeta: Record<string, unknown>;
+  warnings: HexalyImportWarning[];
+  placements: HexalyImportPlacement[];
+  inputHashes: InputHashes;
+  review: OptimizationCandidate;
+  metrics: Metrics;
+  objective: OptimizationObjective;
+  deltaVsBaseline: CandidateDelta;
+  crossingSummary: CrossingSummary;
+  crossingConflicts: CrossingConflict[];
+  kpiCounts: KpiCounts;
+  /* ---- 以下仅落盘模式（dryRun=false）返回 ---- */
+  newScenarioId?: string;
+  scenarioName?: string;
+  authorityStatus?: string;
+  temporalGroup?: string;
+  dataOrigin?: string;
+  importSource?: string;
+  parentScenarioId?: string;
+  workspacePath?: string;
+  persistedEvaluation?: { receipt: Receipt; inputHashes: InputHashes };
 }
 

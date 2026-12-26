@@ -222,6 +222,10 @@ export const ASSUMPTION_LABEL: Record<string, string> = {
 
 export const SOLVER_METHOD_LABEL: Record<string, string> = {
   qap_cp_sat: '二次指派 + 约束规划（QAP / CP-SAT）',
+  // 阶段 4B-2：补齐冻结枚举其余三值的中文名，避免业务视角直出英文枚举
+  qap_mip: '精确整数规划（可给出最优性证明）',
+  tabu_search: '禁忌搜索',
+  simulated_annealing: '模拟退火',
 };
 
 export const CAPABILITY_LABEL: Record<string, string> = {

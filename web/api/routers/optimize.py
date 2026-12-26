@@ -126,6 +126,8 @@ def submit_optimize(
         case_dir=ref.package.case_dir,
         solver_opt=solver_opt,
         subjective_mode=mode,
+        mip_backend=body.mipBackend,
+        gurobi_threads=body.gurobiThreads,
     )
     return {
         "jobId": state.job_id,

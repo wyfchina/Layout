@@ -1097,6 +1097,65 @@ def authoritative_objective(
     }
 
 
+def _solve_mip_or_cp_sat(
+    model: AssignmentModel,
+    *,
+    method: str,
+    top_n: int,
+    time_limit_sec: float,
+    cancel_event: threading.Event | None,
+    mip_backend: str,
+    gurobi_threads: int,
+) -> tuple[list[dict[str, PlacementOption]], dict[str, Any]]:
+    """``qap_mip`` 按 ``mip_backend`` 调度可选 Gurobi 后端，其余情况一律走内置 CP-SAT。
+
+    - ``qap_cp_sat``：始终使用 OR-Tools CP-SAT（不探测 Gurobi，保持阶段 3 行为逐位不变）；
+    - ``mip_backend == "ortools"``：显式指定内置求解器，记 ``fallbackReason: EXPLICIT_ORTOOLS``；
+    - ``mip_backend in ("auto", "gurobi")``：探测通过则用 Gurobi，缺包/无授权/运行期异常一律
+      平稳回退 CP-SAT 并在 ``solver_stats`` 记录 ``backend: ortools_cp_sat_fallback`` 与 ``fallbackReason``。
+    """
+    if mip_backend not in ("auto", "gurobi", "ortools"):
+        raise ValueError(f"mip_backend 仅支持 auto/gurobi/ortools，收到：{mip_backend!r}")
+
+    def _cp_sat() -> tuple[list[dict[str, PlacementOption]], dict[str, Any]]:
+        return _solve_cp_sat(
+            model, top_n=top_n, time_limit_sec=time_limit_sec, cancel_event=cancel_event
+        )
+
+    if method != "qap_mip":
+        return _cp_sat()
+    if mip_backend == "ortools":
+        solutions, stats = _cp_sat()
+        return solutions, {**stats, "backend": "ortools_cp_sat_fallback", "fallbackReason": "EXPLICIT_ORTOOLS"}
+
+    from engine.solvers import gurobi_solver  # noqa: PLC0415 - 保持 Gurobi 为可选后端
+
+    probe = gurobi_solver.probe_gurobi()
+    if not probe.get("available"):
+        solutions, stats = _cp_sat()
+        return solutions, {
+            **stats,
+            "backend": "ortools_cp_sat_fallback",
+            "fallbackReason": probe.get("reason") or "GUROBI_UNAVAILABLE",
+        }
+
+    try:
+        return gurobi_solver.solve_qap_gurobi(
+            model,
+            top_n=top_n,
+            time_limit_sec=time_limit_sec,
+            cancel_event=cancel_event,
+            threads=gurobi_threads,
+        )
+    except Exception as exc:  # noqa: BLE001 - 商业求解器运行期异常不得中断平台寻优
+        solutions, stats = _cp_sat()
+        return solutions, {
+            **stats,
+            "backend": "ortools_cp_sat_fallback",
+            "fallbackReason": f"GUROBI_RUNTIME_ERROR:{type(exc).__name__}",
+        }
+
+
 def optimize(
     case: CasePackage,
     scenario: ScenarioPackage,
@@ -1108,12 +1167,16 @@ def optimize(
     computed_at: str | None = None,
     engine_version: str = ENGINE_VERSION,
     max_iterations: int = DEFAULT_MAX_ITERATIONS,
+    mip_backend: str = "auto",
+    gurobi_threads: int = 1,
 ) -> OptimizationResult:
     """运行显式布局寻优并返回经阶段 1 权威复核的 Top-N 候选。
 
     - ``solver_opt``：符合 ``views/solver_opt.schema.json`` 的配置（零 Schema 变更）；
     - ``cancel_event``：在求解轮次 / 迭代步之间响应取消；
-    - ``computed_at``：透传给权威评估，用于结果逐位可复现。
+    - ``computed_at``：透传给权威评估，用于结果逐位可复现；
+    - ``mip_backend``：``"auto" | "gurobi" | "ortools"``，仅在 ``solverMethod == "qap_mip"`` 时生效；
+    - ``gurobi_threads``：Gurobi 线程数（默认 ``1`` 保障复现，``0`` 允许全核并行）。
     """
     started = time.perf_counter()
     method = str(solver_opt["solverMethod"])
@@ -1129,8 +1192,14 @@ def optimize(
     base_hashes = compute_input_hashes(case.case_dir, scenario.scenario_dir)
 
     if method in ("qap_cp_sat", "qap_mip"):
-        raw_solutions, stats = _solve_cp_sat(
-            model, top_n=top_n, time_limit_sec=float(time_limit_sec), cancel_event=cancel_event
+        raw_solutions, stats = _solve_mip_or_cp_sat(
+            model,
+            method=method,
+            top_n=top_n,
+            time_limit_sec=float(time_limit_sec),
+            cancel_event=cancel_event,
+            mip_backend=mip_backend,
+            gurobi_threads=gurobi_threads,
         )
     elif method in ("simulated_annealing", "tabu_search"):
         raw_solutions, stats = _solve_local_search(
