@@ -252,6 +252,8 @@ export function SolverSettingsForm({
         ) : null}
       </div>
 
+      {/* 目标权重（2 列）与可移动工位（2–3 列）：两块窄面板左右并排，窄屏折回单列 */}
+      <div className="panel-grid-2">
       <div className="panel-card">
         <h3>目标权重</h3>
         <table className="data-table">
@@ -384,12 +386,14 @@ export function SolverSettingsForm({
           </div>
         )}
       </div>
+      </div>
 
       <div className="panel-card">
         <h3>候选槽位</h3>
         <p className="panel-lead">
           槽位为工位可落位的候选中心点与最大轮廓；允许能力留空表示不限制。
         </p>
+        <div className="table-scroll">
         <table className="data-table">
           <thead>
             <tr>
@@ -479,6 +483,7 @@ export function SolverSettingsForm({
             })}
           </tbody>
         </table>
+        </div>
         {isReadOnly ? null : (
           <div className="finding-foot">
             <button

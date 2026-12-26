@@ -203,6 +203,7 @@ export function FlowsPage() {
   return (
     <PageShell
       title="流线与热力分析"
+      width="wide"
       lead="通道段负荷、工位搬运强度与全量流线明细；点击任意行在本页右侧预览图聚光灯高亮，需要编辑时再点「去主画布编辑 ↗」"
     >
       <div
@@ -233,12 +234,14 @@ export function FlowsPage() {
           </div>
 
           {leftTab === 'matrix' ? (
-            <div className="panel-card">
-              <h3>From-To 矩阵</h3>
-              <p className="panel-lead">
-                行 = 起点工位，列 = 终点工位；点击单元格在本页右侧预览图聚光灯高亮该起止对，不跳页。
-              </p>
-              <FromToMatrixPanel />
+            <div className="table-scroll">
+              <div className="panel-card">
+                <h3>From-To 矩阵</h3>
+                <p className="panel-lead">
+                  行 = 起点工位，列 = 终点工位；点击单元格在本页右侧预览图聚光灯高亮该起止对，不跳页。
+                </p>
+                <FromToMatrixPanel />
+              </div>
             </div>
           ) : null}
 
@@ -252,6 +255,7 @@ export function FlowsPage() {
             {edgeLoads.length === 0 ? (
               <p className="page-note">当前情景没有通道负荷数据。</p>
             ) : (
+              <div className="table-scroll">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -293,6 +297,7 @@ export function FlowsPage() {
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
           </div>
 
@@ -304,6 +309,7 @@ export function FlowsPage() {
             {heatRows.length === 0 ? (
               <p className="page-note">当前情景没有工位强度数据。</p>
             ) : (
+              <div className="table-scroll">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -345,6 +351,7 @@ export function FlowsPage() {
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
             <p className="page-note">
               「较基线增减」取自多方案对比接口的当前情景行；草稿预览态保存后才会更新。
@@ -380,6 +387,7 @@ export function FlowsPage() {
                 {`共 ${filteredFlows.length} / ${flows.length} 条`}
               </span>
             </div>
+            <div className="table-scroll">
             <table className="data-table">
               <thead>
                 <tr>
@@ -420,6 +428,7 @@ export function FlowsPage() {
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
             </>
           ) : null}

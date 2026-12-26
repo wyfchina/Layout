@@ -1,4 +1,5 @@
 import * as Tabs from '@radix-ui/react-tabs';
+import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { api, ApiError } from '../api/client';
@@ -486,9 +487,53 @@ export function OptimizePage() {
     setNav('canvas');
   };
 
+  // 高峰拥堵参数触发区：尚无结论时独占整行；有结论后与「高峰假设与容量口径」卡片并排
+  const congestionTriggerPanel = (
+    <div className="panel-card">
+      <h3>高峰拥堵与交叉冲突</h3>
+      <p className="panel-lead">
+        无副作用推演：按周期车次 × 高峰尖峰系数折算各段通道的高峰饱和度，并列出混行与逆流冲突；点击表格行可跳回画布定位该通道段。
+      </p>
+      <div className="inline-form">
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={congBusy}
+          onClick={() => void handleRunCongestion(false)}
+        >
+          {congBusy ? '推演中…' : '运行高峰拥堵推演'}
+        </button>
+        <div className="field">
+          <label htmlFor="cong-peak">覆盖尖峰系数（可选）</label>
+          <input
+            id="cong-peak"
+            type="number"
+            step={0.05}
+            min={0.1}
+            placeholder="例如 2.0"
+            value={peakOverrideText}
+            onChange={(event) => setPeakOverrideText(event.target.value)}
+          />
+        </div>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          disabled={congBusy}
+          onClick={() => void handleRunCongestion(true)}
+        >
+          按覆盖系数重算
+        </button>
+      </div>
+      {congError ? (
+        <div style={{ marginTop: 8, color: 'var(--color-bad)', fontSize: 12 }}>{congError}</div>
+      ) : null}
+    </div>
+  );
+
   return (
     <PageShell
       title="自动排布寻优"
+      width="standard"
       lead="显式寻优（QAP / CP-SAT）、敏感性压测与高峰拥堵推演；推演均不修改当前情景"
     >
       <Tabs.Root value={tab} onValueChange={setTab}>
@@ -945,55 +990,18 @@ export function OptimizePage() {
 
         {/* ============================ 页签 3：高峰拥堵与交叉冲突 ============================ */}
         <Tabs.Content className="tab-body" value="congestion">
-          <div className="panel-card">
-            <h3>高峰拥堵与交叉冲突</h3>
-            <p className="panel-lead">
-              无副作用推演：按周期车次 × 高峰尖峰系数折算各段通道的高峰饱和度，并列出混行与逆流冲突；点击表格行可跳回画布定位该通道段。
-            </p>
-            <div className="inline-form">
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={congBusy}
-                onClick={() => void handleRunCongestion(false)}
-              >
-                {congBusy ? '推演中…' : '运行高峰拥堵推演'}
-              </button>
-              <div className="field">
-                <label htmlFor="cong-peak">覆盖尖峰系数（可选）</label>
-                <input
-                  id="cong-peak"
-                  type="number"
-                  step={0.05}
-                  min={0.1}
-                  placeholder="例如 2.0"
-                  value={peakOverrideText}
-                  onChange={(event) => setPeakOverrideText(event.target.value)}
-                />
-              </div>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                disabled={congBusy}
-                onClick={() => void handleRunCongestion(true)}
-              >
-                按覆盖系数重算
-              </button>
-            </div>
-            {congError ? (
-              <div style={{ marginTop: 8, color: 'var(--color-bad)', fontSize: 12 }}>{congError}</div>
-            ) : null}
-          </div>
-
           {congResult ? (
             <CongestionResult
               payload={congResult}
+              lead={congestionTriggerPanel}
               isEngineering={isEngineering}
               layout={layout}
               textCtx={warnCtx}
               onLocateEdge={locateEdge}
             />
-          ) : null}
+          ) : (
+            congestionTriggerPanel
+          )}
         </Tabs.Content>
       </Tabs.Root>
 
@@ -1247,6 +1255,7 @@ function VolumeSweepResult({
             : ''}
         </p>
       ) : null}
+      <div className="table-scroll">
       <table className="data-table">
         <thead>
           <tr>
@@ -1281,6 +1290,7 @@ function VolumeSweepResult({
           ))}
         </tbody>
       </table>
+      </div>
 
       {stepRows.length > 0 ? (
         <>
@@ -1310,6 +1320,7 @@ function VolumeSweepResult({
 
       <details className="tech-fold">
         <summary>按设备负荷率明细</summary>
+        <div className="table-scroll">
         <table className="data-table">
           <thead>
             <tr>
@@ -1340,6 +1351,7 @@ function VolumeSweepResult({
             )}
           </tbody>
         </table>
+        </div>
         {isEngineering ? (
           <div className="code-block">{`materialIds: ${JSON.stringify(payload.materialIds)}`}</div>
         ) : null}
@@ -1417,6 +1429,7 @@ function EdgeClosureResult({
       {payload.reroutedFlows.length > 0 ? (
         <>
           <h3 style={{ marginTop: 12 }}>改道绕行流线</h3>
+          <div className="table-scroll">
           <table className="data-table">
             <thead>
               <tr>
@@ -1439,6 +1452,7 @@ function EdgeClosureResult({
               ))}
             </tbody>
           </table>
+          </div>
         </>
       ) : null}
 
@@ -1473,6 +1487,7 @@ function FleetReductionResult({
         {`减配后共评估 ${payload.rows.length} 台设备：超限 ${over} 台、逼近上限 ${approaching} 台。`}
         {over > 0 ? '超限设备需补台或调整班次，否则搬运任务无法在周期内完成。' : '未出现超限设备。'}
       </p>
+      <div className="table-scroll">
       <table className="data-table">
         <thead>
           <tr>
@@ -1503,6 +1518,7 @@ function FleetReductionResult({
           ))}
         </tbody>
       </table>
+      </div>
       {payload.warnings.length > 0 ? (
         <ul className="evidence-list">
           {payload.warnings.map((item, index) => (
@@ -1520,12 +1536,15 @@ function FleetReductionResult({
 
 function CongestionResult({
   payload,
+  lead,
   isEngineering,
   layout,
   textCtx,
   onLocateEdge,
 }: {
   payload: CongestionPayload;
+  /** 参数触发区（由页面传入）：与「高峰假设与容量口径」卡片左右并排 */
+  lead?: ReactNode;
   isEngineering: boolean;
   layout: Layout2D | null;
   textCtx: WarningTextContext;
@@ -1534,6 +1553,8 @@ function CongestionResult({
   const { assumptions, summary } = payload;
   return (
     <>
+      <div className="panel-grid-2">
+        {lead}
       <div className={`rule-card${assumptions.isUnapprovedAssumption ? ' warning' : ' ok'}`}>
         <div className="rule-card-head">
           <span>高峰假设与容量口径</span>
@@ -1571,10 +1592,12 @@ function CongestionResult({
           </div>
         ) : null}
       </div>
+      </div>
 
       <div className="panel-card">
         <h3>各段通道高峰饱和度</h3>
         <p className="page-note">点击任意行跳回画布并高亮该通道段。</p>
+        <div className="table-scroll">
         <table className="data-table">
           <thead>
             <tr>
@@ -1624,6 +1647,7 @@ function CongestionResult({
             ))}
           </tbody>
         </table>
+        </div>
       </div>
 
       <div className="panel-card">
@@ -1631,6 +1655,7 @@ function CongestionResult({
         {payload.crossingConflicts.length === 0 ? (
           <p className="panel-lead">当前情景没有混行或逆流冲突。</p>
         ) : (
+          <div className="table-scroll">
           <table className="data-table">
             <thead>
               <tr>
@@ -1669,12 +1694,14 @@ function CongestionResult({
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
 
       {payload.equipmentReliability.length > 0 ? (
         <div className="panel-card">
           <h3>设备可用度折算</h3>
+          <div className="table-scroll">
           <table className="data-table">
             <thead>
               <tr>
@@ -1705,6 +1732,7 @@ function CongestionResult({
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       ) : null}
 

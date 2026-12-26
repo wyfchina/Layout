@@ -1,0 +1,58 @@
+[
+  {
+    "nav": "flows",
+    "measure": {
+      "vw": 2560,
+      "inner": {
+        "cls": "page-inner wide",
+        "max": "1760px",
+        "w": 1760,
+        "left": 421,
+        "right": 380
+      },
+      "docOverflowX": false,
+      "pageOverflowX": false,
+      "panelGrids": []
+    },
+    "shot": "2560x1440-flows.png"
+  },
+  {
+    "nav": "ledger",
+    "measure": {
+      "vw": 2560,
+      "inner": {
+        "cls": "page-inner",
+        "max": "1560px",
+        "w": 1560,
+        "left": 528,
+        "right": 472
+      },
+      "docOverflowX": false,
+      "pageOverflowX": false,
+      "panelGrids": []
+    },
+    "shot": "2560x1440-ledger.png"
+  },
+  {
+    "nav": "compare",
+    "measure": {
+      "vw": 2560,
+      "inner": {
+        "cls": "page-inner wide",
+        "max": "1760px",
+        "w": 1760,
+        "left": 428,
+        "right": 372
+      },
+      "docOverflowX": false,
+      "pageOverflowX": false,
+      "panelGrids": [
+        {
+          "cols": 2,
+          "w": 1760
+        }
+      ]
+    },
+    "shot": "2560x1440-compare.png"
+  }
+]

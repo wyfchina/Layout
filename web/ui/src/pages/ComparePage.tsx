@@ -37,7 +37,7 @@ export function ComparePage() {
 
   if (!comparison) {
     return (
-      <PageShell title="多方案横向对比" lead="多方案对比尚未加载完成">
+      <PageShell title="多方案横向对比" width="wide" lead="多方案对比尚未加载完成">
         <div className="panel-card">
           <p className="panel-lead">请稍候或返回画布重新加载案例。</p>
         </div>
@@ -89,6 +89,7 @@ export function ComparePage() {
   return (
     <PageShell
       title="多方案横向对比"
+      width="wide"
       lead={`评估周期 ${periodLabel} · 排名口径：${rankingRuleText}`}
       actions={
         <button type="button" className="btn" onClick={exportHtml}>
@@ -96,6 +97,8 @@ export function ComparePage() {
         </button>
       }
     >
+      {/* 结论导读 + 强度变化：两栏并排（内容比例 0.85 / 1.15），主表独占整行 */}
+      <div className="panel-grid-2 asym">
       <div className="panel-card">
         <h3>对比结论导读</h3>
         <p className="panel-lead">
@@ -115,7 +118,45 @@ export function ComparePage() {
       </div>
 
       <div className="panel-card">
+        <h3>工位搬运强度较现状变化</h3>
+        {intensityRows.length === 0 ? (
+          <p className="page-note">
+            当前对比中各方案工位搬运强度与基线一致（差值均为 0）；搬运强度由主锚点流线与产量决定，与布局位置无关。
+          </p>
+        ) : (
+          <div className="table-scroll">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>情景</th>
+                <th>工位</th>
+                <th className="r">基线强度</th>
+                <th className="r">方案强度</th>
+                <th className="r">增减</th>
+                {isEngineering ? <th>工位编号</th> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {intensityRows.map((item) => (
+                <tr key={`${item.scenarioId}-${item.roleId}`}>
+                  <td>{item.scenarioName}</td>
+                  <td>{item.roleName}</td>
+                  <td className="r num">{fmt(item.baseIntensity, 2)}</td>
+                  <td className="r num">{fmt(item.intensity, 2)}</td>
+                  <td className="r num">{`${item.delta > 0 ? '+' : ''}${fmt(item.delta, 2)}`}</td>
+                  {isEngineering ? <td className="mono">{item.roleId}</td> : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          </div>
+        )}
+      </div>
+      </div>
+
+      <div className="panel-card">
         <h3>横向对比表</h3>
+        <div className="table-scroll">
         <table className="data-table">
           <thead>
             <tr>
@@ -215,41 +256,8 @@ export function ComparePage() {
             })}
           </tbody>
         </table>
+        </div>
         <p className="page-note">点击任意行切换到该情景；全部数值来自后端对比接口。</p>
-      </div>
-
-      <div className="panel-card">
-        <h3>工位搬运强度较现状变化</h3>
-        {intensityRows.length === 0 ? (
-          <p className="page-note">
-            当前对比中各方案工位搬运强度与基线一致（差值均为 0）；搬运强度由主锚点流线与产量决定，与布局位置无关。
-          </p>
-        ) : (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>情景</th>
-                <th>工位</th>
-                <th className="r">基线强度</th>
-                <th className="r">方案强度</th>
-                <th className="r">增减</th>
-                {isEngineering ? <th>工位编号</th> : null}
-              </tr>
-            </thead>
-            <tbody>
-              {intensityRows.map((item) => (
-                <tr key={`${item.scenarioId}-${item.roleId}`}>
-                  <td>{item.scenarioName}</td>
-                  <td>{item.roleName}</td>
-                  <td className="r num">{fmt(item.baseIntensity, 2)}</td>
-                  <td className="r num">{fmt(item.intensity, 2)}</td>
-                  <td className="r num">{`${item.delta > 0 ? '+' : ''}${fmt(item.delta, 2)}`}</td>
-                  {isEngineering ? <td className="mono">{item.roleId}</td> : null}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
       </div>
     </PageShell>
   );

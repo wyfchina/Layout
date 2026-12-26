@@ -77,6 +77,7 @@ export function LedgerPage() {
   return (
     <PageShell
       title="基础数据台账"
+      width="standard"
       lead="案例主锚点与未批准假设的只读台账；业务视角呈中文单据，工程视角可展开规范字段与原始 JSON"
     >
       <Tabs.Root defaultValue="roles">

@@ -1,0 +1,2108 @@
+{
+  "tag": "run1",
+  "base": "http://127.0.0.1:8766/",
+  "steps": [
+    {
+      "res": "1440x900",
+      "page": "flows-matrix",
+      "measure": {
+        "vw": 1440,
+        "vh": 900,
+        "doc": {
+          "sw": 1440,
+          "cw": 1440,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1384,
+          "cw": 1384,
+          "sh": 852,
+          "ch": 852,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner wide",
+          "maxWidth": "1760px",
+          "leftGap": 84,
+          "rightGap": 28,
+          "w": 1328
+        },
+        "panelGrids": [],
+        "grid2s": [],
+        "moduleGrids": [],
+        "tableScrolls": [
+          {
+            "sw": 637,
+            "cw": 637,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": {
+          "tpl": "637.438px 14px 676.562px",
+          "splitterDisplay": "block"
+        },
+        "h3s": [
+          "From-To 矩阵",
+          "只读基准情景",
+          "联动预览（只读）"
+        ]
+      }
+    },
+    {
+      "res": "1440x900",
+      "page": "flows",
+      "clicked": true,
+      "ok": true,
+      "shots": [
+        "1440x900-flows-top.png",
+        "1440x900-flows-matrix.png",
+        "1440x900-flows-bottom.png"
+      ],
+      "measure": {
+        "vw": 1440,
+        "vh": 900,
+        "doc": {
+          "sw": 1440,
+          "cw": 1440,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1369,
+          "cw": 1369,
+          "sh": 2047,
+          "ch": 852,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner wide",
+          "maxWidth": "1760px",
+          "leftGap": 84,
+          "rightGap": 43,
+          "w": 1313
+        },
+        "panelGrids": [],
+        "grid2s": [],
+        "moduleGrids": [],
+        "tableScrolls": [
+          {
+            "sw": 596,
+            "cw": 596,
+            "scrolls": false
+          },
+          {
+            "sw": 596,
+            "cw": 596,
+            "scrolls": false
+          },
+          {
+            "sw": 596,
+            "cw": 596,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": {
+          "tpl": "630.234px 14px 668.766px",
+          "splitterDisplay": "block"
+        },
+        "h3s": [
+          "通道段负荷排行",
+          "工位搬运强度热力表",
+          "全量流线明细",
+          "联动预览（只读）"
+        ]
+      }
+    },
+    {
+      "res": "1440x900",
+      "page": "ledger",
+      "clicked": true,
+      "ok": true,
+      "shots": [
+        "1440x900-ledger-top.png",
+        "1440x900-ledger-bottom.png"
+      ],
+      "measure": {
+        "vw": 1440,
+        "vh": 900,
+        "doc": {
+          "sw": 1440,
+          "cw": 1440,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1384,
+          "cw": 1384,
+          "sh": 852,
+          "ch": 852,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner",
+          "maxWidth": "1560px",
+          "leftGap": 84,
+          "rightGap": 28,
+          "w": 1328
+        },
+        "panelGrids": [],
+        "grid2s": [
+          {
+            "cols": 3,
+            "tpl": "433.328px 433.328px 433.344px",
+            "box": {
+              "left": 84,
+              "top": 175,
+              "w": 1328,
+              "h": 462
+            },
+            "kids": 8
+          }
+        ],
+        "moduleGrids": [],
+        "tableScrolls": [],
+        "overflowing": [],
+        "flowsSplit": null,
+        "h3s": []
+      }
+    },
+    {
+      "res": "1440x900",
+      "page": "compare",
+      "clicked": true,
+      "ok": true,
+      "shots": [
+        "1440x900-compare-top.png",
+        "1440x900-compare-bottom.png"
+      ],
+      "measure": {
+        "vw": 1440,
+        "vh": 900,
+        "doc": {
+          "sw": 1440,
+          "cw": 1440,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1384,
+          "cw": 1384,
+          "sh": 852,
+          "ch": 852,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner wide",
+          "maxWidth": "1760px",
+          "leftGap": 84,
+          "rightGap": 28,
+          "w": 1328
+        },
+        "panelGrids": [
+          {
+            "cls": "panel-grid-2 asym",
+            "cols": 2,
+            "tpl": "558.438px 755.562px",
+            "gap": "14px",
+            "box": {
+              "left": 84,
+              "top": 151,
+              "w": 1328,
+              "h": 160
+            },
+            "kids": [
+              {
+                "cls": "panel-card",
+                "title": "对比结论导读",
+                "box": {
+                  "left": 84,
+                  "top": 151,
+                  "w": 558,
+                  "h": 160
+                }
+              },
+              {
+                "cls": "panel-card",
+                "title": "工位搬运强度较现状变化",
+                "box": {
+                  "left": 656,
+                  "top": 151,
+                  "w": 756,
+                  "h": 76
+                }
+              }
+            ]
+          }
+        ],
+        "grid2s": [],
+        "moduleGrids": [],
+        "tableScrolls": [
+          {
+            "sw": 1294,
+            "cw": 1294,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": null,
+        "h3s": [
+          "对比结论导读",
+          "工位搬运强度较现状变化",
+          "横向对比表"
+        ]
+      }
+    },
+    {
+      "res": "1440x900",
+      "page": "governance-review",
+      "started": true,
+      "got": true
+    },
+    {
+      "res": "1440x900",
+      "page": "governance-review",
+      "measure": {
+        "vw": 1440,
+        "vh": 900,
+        "doc": {
+          "sw": 1440,
+          "cw": 1440,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1369,
+          "cw": 1369,
+          "sh": 5024,
+          "ch": 852,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner",
+          "maxWidth": "1560px",
+          "leftGap": 84,
+          "rightGap": 43,
+          "w": 1313
+        },
+        "panelGrids": [
+          {
+            "cls": "panel-grid-2",
+            "cols": 2,
+            "tpl": "649.5px 649.5px",
+            "gap": "14px",
+            "box": {
+              "left": 84,
+              "top": 4284,
+              "w": 1313,
+              "h": 297
+            },
+            "kids": [
+              {
+                "cls": "panel-card",
+                "title": "硬约束阻断（1 条）",
+                "box": {
+                  "left": 84,
+                  "top": 4284,
+                  "w": 650,
+                  "h": 297
+                }
+              },
+              {
+                "cls": "panel-card",
+                "title": "不可达断路（0 条）",
+                "box": {
+                  "left": 748,
+                  "top": 4284,
+                  "w": 650,
+                  "h": 76
+                }
+              }
+            ]
+          }
+        ],
+        "grid2s": [],
+        "moduleGrids": [
+          {
+            "cols": 2,
+            "tpl": "633.5px 633.5px",
+            "box": {
+              "left": 101,
+              "top": 412,
+              "w": 1279,
+              "h": 3646
+            }
+          }
+        ],
+        "tableScrolls": [
+          {
+            "sw": 1279,
+            "cw": 1279,
+            "scrolls": false
+          },
+          {
+            "sw": 1279,
+            "cw": 1279,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": null,
+        "h3s": [
+          "四模块独立审查（离线确定性）",
+          "规则合规",
+          "对抗式前提证伪",
+          "异常诊断",
+          "知识拓展",
+          "审查历史",
+          "硬约束阻断（1 条）",
+          "安全净距不足",
+          "不可达断路（0 条）",
+          "预警提示（1 条）",
+          "安全净距不足",
+          "回执审计流水"
+        ]
+      }
+    },
+    {
+      "res": "1440x900",
+      "page": "governance",
+      "clicked": true,
+      "ok": true,
+      "shots": [
+        "1440x900-governance-top.png",
+        "1440x900-governance-review.png",
+        "1440x900-governance-bottom.png"
+      ],
+      "measure": {
+        "vw": 1440,
+        "vh": 900,
+        "doc": {
+          "sw": 1440,
+          "cw": 1440,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1369,
+          "cw": 1369,
+          "sh": 1022,
+          "ch": 852,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner",
+          "maxWidth": "1560px",
+          "leftGap": 84,
+          "rightGap": 43,
+          "w": 1313
+        },
+        "panelGrids": [
+          {
+            "cls": "panel-grid-2",
+            "cols": 2,
+            "tpl": "649.5px 649.5px",
+            "gap": "14px",
+            "box": {
+              "left": 84,
+              "top": 282,
+              "w": 1313,
+              "h": 297
+            },
+            "kids": [
+              {
+                "cls": "panel-card",
+                "title": "硬约束阻断（1 条）",
+                "box": {
+                  "left": 84,
+                  "top": 282,
+                  "w": 650,
+                  "h": 297
+                }
+              },
+              {
+                "cls": "panel-card",
+                "title": "不可达断路（0 条）",
+                "box": {
+                  "left": 748,
+                  "top": 282,
+                  "w": 650,
+                  "h": 76
+                }
+              }
+            ]
+          }
+        ],
+        "grid2s": [],
+        "moduleGrids": [],
+        "tableScrolls": [
+          {
+            "sw": 1279,
+            "cw": 1279,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": null,
+        "h3s": [
+          "硬约束阻断（1 条）",
+          "安全净距不足",
+          "不可达断路（0 条）",
+          "预警提示（1 条）",
+          "安全净距不足",
+          "回执审计流水"
+        ]
+      }
+    },
+    {
+      "res": "1440x900",
+      "page": "optimize-sensitivity",
+      "ran": true,
+      "measure": {
+        "vw": 1440,
+        "vh": 900,
+        "doc": {
+          "sw": 1440,
+          "cw": 1440,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1384,
+          "cw": 1384,
+          "sh": 852,
+          "ch": 852,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner",
+          "maxWidth": "1560px",
+          "leftGap": 84,
+          "rightGap": 28,
+          "w": 1328
+        },
+        "panelGrids": [],
+        "grid2s": [],
+        "moduleGrids": [],
+        "tableScrolls": [
+          {
+            "sw": 1294,
+            "cw": 1294,
+            "scrolls": false
+          },
+          {
+            "sw": 1294,
+            "cw": 1294,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": null,
+        "h3s": [
+          "敏感性压测",
+          "产量扫表结论"
+        ]
+      }
+    },
+    {
+      "res": "1440x900",
+      "page": "optimize-congestion",
+      "ran": true,
+      "measure": {
+        "vw": 1440,
+        "vh": 900,
+        "doc": {
+          "sw": 1440,
+          "cw": 1440,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1369,
+          "cw": 1369,
+          "sh": 1536,
+          "ch": 852,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner",
+          "maxWidth": "1560px",
+          "leftGap": 84,
+          "rightGap": 43,
+          "w": 1313
+        },
+        "panelGrids": [
+          {
+            "cls": "panel-grid-2",
+            "cols": 2,
+            "tpl": "649.5px 649.5px",
+            "gap": "14px",
+            "box": {
+              "left": 84,
+              "top": 177,
+              "w": 1313,
+              "h": 166
+            },
+            "kids": [
+              {
+                "cls": "panel-card",
+                "title": "高峰拥堵与交叉冲突",
+                "box": {
+                  "left": 84,
+                  "top": 177,
+                  "w": 650,
+                  "h": 166
+                }
+              },
+              {
+                "cls": "rule-card warning",
+                "title": "",
+                "box": {
+                  "left": 748,
+                  "top": 177,
+                  "w": 650,
+                  "h": 139
+                }
+              }
+            ]
+          }
+        ],
+        "grid2s": [],
+        "moduleGrids": [],
+        "tableScrolls": [
+          {
+            "sw": 1279,
+            "cw": 1279,
+            "scrolls": false
+          },
+          {
+            "sw": 1279,
+            "cw": 1279,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": null,
+        "h3s": [
+          "高峰拥堵与交叉冲突",
+          "高峰假设与容量口径",
+          "各段通道高峰饱和度",
+          "混行交叉与逆流冲突",
+          "推演提示"
+        ]
+      }
+    },
+    {
+      "res": "1440x900",
+      "page": "optimize",
+      "clicked": true,
+      "ok": true,
+      "shots": [
+        "1440x900-optimize-top.png",
+        "1440x900-optimize-sensitivity.png",
+        "1440x900-optimize-congestion.png",
+        "1440x900-optimize-bottom.png"
+      ],
+      "measure": {
+        "vw": 1440,
+        "vh": 900,
+        "doc": {
+          "sw": 1440,
+          "cw": 1440,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1369,
+          "cw": 1369,
+          "sh": 1379,
+          "ch": 852,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner",
+          "maxWidth": "1560px",
+          "leftGap": 84,
+          "rightGap": 43,
+          "w": 1313
+        },
+        "panelGrids": [
+          {
+            "cls": "panel-grid-2",
+            "cols": 2,
+            "tpl": "649.5px 649.5px",
+            "gap": "14px",
+            "box": {
+              "left": 84,
+              "top": 650,
+              "w": 1313,
+              "h": 226
+            },
+            "kids": [
+              {
+                "cls": "panel-card",
+                "title": "目标权重",
+                "box": {
+                  "left": 84,
+                  "top": 650,
+                  "w": 650,
+                  "h": 226
+                }
+              },
+              {
+                "cls": "panel-card",
+                "title": "可移动工位",
+                "box": {
+                  "left": 748,
+                  "top": 650,
+                  "w": 650,
+                  "h": 221
+                }
+              }
+            ]
+          }
+        ],
+        "grid2s": [],
+        "moduleGrids": [],
+        "tableScrolls": [
+          {
+            "sw": 1279,
+            "cw": 1279,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": null,
+        "h3s": [
+          "当前情景没有求解视图",
+          "求解设置",
+          "当前情景只读，求解设置不可编辑",
+          "目标权重",
+          "可移动工位",
+          "候选槽位",
+          "自动排布执行"
+        ]
+      }
+    },
+    {
+      "res": "1920x1080",
+      "page": "flows-matrix",
+      "measure": {
+        "vw": 1920,
+        "vh": 1080,
+        "doc": {
+          "sw": 1920,
+          "cw": 1920,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1864,
+          "cw": 1864,
+          "sh": 1032,
+          "ch": 1032,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner wide",
+          "maxWidth": "1760px",
+          "leftGap": 108,
+          "rightGap": 52,
+          "w": 1760
+        },
+        "panelGrids": [],
+        "grid2s": [],
+        "moduleGrids": [],
+        "tableScrolls": [
+          {
+            "sw": 845,
+            "cw": 845,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": {
+          "tpl": "844.797px 14px 901.203px",
+          "splitterDisplay": "block"
+        },
+        "h3s": [
+          "From-To 矩阵",
+          "只读基准情景",
+          "联动预览（只读）"
+        ]
+      }
+    },
+    {
+      "res": "1920x1080",
+      "page": "flows",
+      "clicked": true,
+      "ok": true,
+      "shots": [
+        "1920x1080-flows-top.png",
+        "1920x1080-flows-matrix.png",
+        "1920x1080-flows-bottom.png"
+      ],
+      "measure": {
+        "vw": 1920,
+        "vh": 1080,
+        "doc": {
+          "sw": 1920,
+          "cw": 1920,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1849,
+          "cw": 1849,
+          "sh": 2010,
+          "ch": 1032,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner wide",
+          "maxWidth": "1760px",
+          "leftGap": 101,
+          "rightGap": 60,
+          "w": 1760
+        },
+        "panelGrids": [],
+        "grid2s": [],
+        "moduleGrids": [],
+        "tableScrolls": [
+          {
+            "sw": 811,
+            "cw": 811,
+            "scrolls": false
+          },
+          {
+            "sw": 811,
+            "cw": 811,
+            "scrolls": false
+          },
+          {
+            "sw": 811,
+            "cw": 811,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": {
+          "tpl": "844.797px 14px 901.203px",
+          "splitterDisplay": "block"
+        },
+        "h3s": [
+          "通道段负荷排行",
+          "工位搬运强度热力表",
+          "全量流线明细",
+          "联动预览（只读）"
+        ]
+      }
+    },
+    {
+      "res": "1920x1080",
+      "page": "ledger",
+      "clicked": true,
+      "ok": true,
+      "shots": [
+        "1920x1080-ledger-top.png",
+        "1920x1080-ledger-bottom.png"
+      ],
+      "measure": {
+        "vw": 1920,
+        "vh": 1080,
+        "doc": {
+          "sw": 1920,
+          "cw": 1920,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1864,
+          "cw": 1864,
+          "sh": 1032,
+          "ch": 1032,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner",
+          "maxWidth": "1560px",
+          "leftGap": 208,
+          "rightGap": 152,
+          "w": 1560
+        },
+        "panelGrids": [],
+        "grid2s": [
+          {
+            "cols": 4,
+            "tpl": "379.5px 379.5px 379.5px 379.5px",
+            "box": {
+              "left": 208,
+              "top": 175,
+              "w": 1560,
+              "h": 303
+            },
+            "kids": 8
+          }
+        ],
+        "moduleGrids": [],
+        "tableScrolls": [],
+        "overflowing": [],
+        "flowsSplit": null,
+        "h3s": []
+      }
+    },
+    {
+      "res": "1920x1080",
+      "page": "compare",
+      "clicked": true,
+      "ok": true,
+      "shots": [
+        "1920x1080-compare-top.png",
+        "1920x1080-compare-bottom.png"
+      ],
+      "measure": {
+        "vw": 1920,
+        "vh": 1080,
+        "doc": {
+          "sw": 1920,
+          "cw": 1920,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1864,
+          "cw": 1864,
+          "sh": 1032,
+          "ch": 1032,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner wide",
+          "maxWidth": "1760px",
+          "leftGap": 108,
+          "rightGap": 52,
+          "w": 1760
+        },
+        "panelGrids": [
+          {
+            "cls": "panel-grid-2 asym",
+            "cols": 2,
+            "tpl": "742.047px 1003.95px",
+            "gap": "14px",
+            "box": {
+              "left": 108,
+              "top": 132,
+              "w": 1760,
+              "h": 143
+            },
+            "kids": [
+              {
+                "cls": "panel-card",
+                "title": "对比结论导读",
+                "box": {
+                  "left": 108,
+                  "top": 132,
+                  "w": 742,
+                  "h": 143
+                }
+              },
+              {
+                "cls": "panel-card",
+                "title": "工位搬运强度较现状变化",
+                "box": {
+                  "left": 864,
+                  "top": 132,
+                  "w": 1004,
+                  "h": 76
+                }
+              }
+            ]
+          }
+        ],
+        "grid2s": [],
+        "moduleGrids": [],
+        "tableScrolls": [
+          {
+            "sw": 1726,
+            "cw": 1726,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": null,
+        "h3s": [
+          "对比结论导读",
+          "工位搬运强度较现状变化",
+          "横向对比表"
+        ]
+      }
+    },
+    {
+      "res": "1920x1080",
+      "page": "governance-review",
+      "measure": {
+        "vw": 1920,
+        "vh": 1080,
+        "doc": {
+          "sw": 1920,
+          "cw": 1920,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1849,
+          "cw": 1849,
+          "sh": 4898,
+          "ch": 1032,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner",
+          "maxWidth": "1560px",
+          "leftGap": 201,
+          "rightGap": 160,
+          "w": 1560
+        },
+        "panelGrids": [
+          {
+            "cls": "panel-grid-2",
+            "cols": 2,
+            "tpl": "773px 773px",
+            "gap": "14px",
+            "box": {
+              "left": 201,
+              "top": 4176,
+              "w": 1560,
+              "h": 279
+            },
+            "kids": [
+              {
+                "cls": "panel-card",
+                "title": "硬约束阻断（1 条）",
+                "box": {
+                  "left": 201,
+                  "top": 4176,
+                  "w": 773,
+                  "h": 279
+                }
+              },
+              {
+                "cls": "panel-card",
+                "title": "不可达断路（0 条）",
+                "box": {
+                  "left": 988,
+                  "top": 4176,
+                  "w": 773,
+                  "h": 76
+                }
+              }
+            ]
+          }
+        ],
+        "grid2s": [],
+        "moduleGrids": [
+          {
+            "cols": 2,
+            "tpl": "757px 757px",
+            "box": {
+              "left": 218,
+              "top": 412,
+              "w": 1526,
+              "h": 3538
+            }
+          }
+        ],
+        "tableScrolls": [
+          {
+            "sw": 1526,
+            "cw": 1526,
+            "scrolls": false
+          },
+          {
+            "sw": 1526,
+            "cw": 1526,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": null,
+        "h3s": [
+          "四模块独立审查（离线确定性）",
+          "规则合规",
+          "对抗式前提证伪",
+          "异常诊断",
+          "知识拓展",
+          "审查历史",
+          "硬约束阻断（1 条）",
+          "安全净距不足",
+          "不可达断路（0 条）",
+          "预警提示（1 条）",
+          "安全净距不足",
+          "回执审计流水"
+        ]
+      }
+    },
+    {
+      "res": "1920x1080",
+      "page": "governance",
+      "clicked": true,
+      "ok": true,
+      "shots": [
+        "1920x1080-governance-top.png",
+        "1920x1080-governance-review.png",
+        "1920x1080-governance-bottom.png"
+      ],
+      "measure": {
+        "vw": 1920,
+        "vh": 1080,
+        "doc": {
+          "sw": 1920,
+          "cw": 1920,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1849,
+          "cw": 1849,
+          "sh": 4898,
+          "ch": 1032,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner",
+          "maxWidth": "1560px",
+          "leftGap": 201,
+          "rightGap": 160,
+          "w": 1560
+        },
+        "panelGrids": [
+          {
+            "cls": "panel-grid-2",
+            "cols": 2,
+            "tpl": "773px 773px",
+            "gap": "14px",
+            "box": {
+              "left": 201,
+              "top": 4176,
+              "w": 1560,
+              "h": 279
+            },
+            "kids": [
+              {
+                "cls": "panel-card",
+                "title": "硬约束阻断（1 条）",
+                "box": {
+                  "left": 201,
+                  "top": 4176,
+                  "w": 773,
+                  "h": 279
+                }
+              },
+              {
+                "cls": "panel-card",
+                "title": "不可达断路（0 条）",
+                "box": {
+                  "left": 988,
+                  "top": 4176,
+                  "w": 773,
+                  "h": 76
+                }
+              }
+            ]
+          }
+        ],
+        "grid2s": [],
+        "moduleGrids": [
+          {
+            "cols": 2,
+            "tpl": "757px 757px",
+            "box": {
+              "left": 218,
+              "top": 412,
+              "w": 1526,
+              "h": 3538
+            }
+          }
+        ],
+        "tableScrolls": [
+          {
+            "sw": 1526,
+            "cw": 1526,
+            "scrolls": false
+          },
+          {
+            "sw": 1526,
+            "cw": 1526,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": null,
+        "h3s": [
+          "四模块独立审查（离线确定性）",
+          "规则合规",
+          "对抗式前提证伪",
+          "异常诊断",
+          "知识拓展",
+          "审查历史",
+          "硬约束阻断（1 条）",
+          "安全净距不足",
+          "不可达断路（0 条）",
+          "预警提示（1 条）",
+          "安全净距不足",
+          "回执审计流水"
+        ]
+      }
+    },
+    {
+      "res": "1920x1080",
+      "page": "optimize-sensitivity",
+      "ran": true,
+      "measure": {
+        "vw": 1920,
+        "vh": 1080,
+        "doc": {
+          "sw": 1920,
+          "cw": 1920,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1864,
+          "cw": 1864,
+          "sh": 1032,
+          "ch": 1032,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner",
+          "maxWidth": "1560px",
+          "leftGap": 208,
+          "rightGap": 152,
+          "w": 1560
+        },
+        "panelGrids": [],
+        "grid2s": [],
+        "moduleGrids": [],
+        "tableScrolls": [
+          {
+            "sw": 1526,
+            "cw": 1526,
+            "scrolls": false
+          },
+          {
+            "sw": 1526,
+            "cw": 1526,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": null,
+        "h3s": [
+          "敏感性压测",
+          "产量扫表结论"
+        ]
+      }
+    },
+    {
+      "res": "1920x1080",
+      "page": "optimize-congestion",
+      "ran": true,
+      "measure": {
+        "vw": 1920,
+        "vh": 1080,
+        "doc": {
+          "sw": 1920,
+          "cw": 1920,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1849,
+          "cw": 1849,
+          "sh": 1536,
+          "ch": 1032,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner",
+          "maxWidth": "1560px",
+          "leftGap": 201,
+          "rightGap": 160,
+          "w": 1560
+        },
+        "panelGrids": [
+          {
+            "cls": "panel-grid-2",
+            "cols": 2,
+            "tpl": "773px 773px",
+            "gap": "14px",
+            "box": {
+              "left": 201,
+              "top": 177,
+              "w": 1560,
+              "h": 166
+            },
+            "kids": [
+              {
+                "cls": "panel-card",
+                "title": "高峰拥堵与交叉冲突",
+                "box": {
+                  "left": 201,
+                  "top": 177,
+                  "w": 773,
+                  "h": 166
+                }
+              },
+              {
+                "cls": "rule-card warning",
+                "title": "",
+                "box": {
+                  "left": 988,
+                  "top": 177,
+                  "w": 773,
+                  "h": 121
+                }
+              }
+            ]
+          }
+        ],
+        "grid2s": [],
+        "moduleGrids": [],
+        "tableScrolls": [
+          {
+            "sw": 1526,
+            "cw": 1526,
+            "scrolls": false
+          },
+          {
+            "sw": 1526,
+            "cw": 1526,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": null,
+        "h3s": [
+          "高峰拥堵与交叉冲突",
+          "高峰假设与容量口径",
+          "各段通道高峰饱和度",
+          "混行交叉与逆流冲突",
+          "推演提示"
+        ]
+      }
+    },
+    {
+      "res": "1920x1080",
+      "page": "optimize",
+      "clicked": true,
+      "ok": true,
+      "shots": [
+        "1920x1080-optimize-top.png",
+        "1920x1080-optimize-sensitivity.png",
+        "1920x1080-optimize-congestion.png",
+        "1920x1080-optimize-bottom.png"
+      ],
+      "measure": {
+        "vw": 1920,
+        "vh": 1080,
+        "doc": {
+          "sw": 1920,
+          "cw": 1920,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1849,
+          "cw": 1849,
+          "sh": 1379,
+          "ch": 1032,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner",
+          "maxWidth": "1560px",
+          "leftGap": 201,
+          "rightGap": 160,
+          "w": 1560
+        },
+        "panelGrids": [
+          {
+            "cls": "panel-grid-2",
+            "cols": 2,
+            "tpl": "773px 773px",
+            "gap": "14px",
+            "box": {
+              "left": 201,
+              "top": 650,
+              "w": 1560,
+              "h": 226
+            },
+            "kids": [
+              {
+                "cls": "panel-card",
+                "title": "目标权重",
+                "box": {
+                  "left": 201,
+                  "top": 650,
+                  "w": 773,
+                  "h": 226
+                }
+              },
+              {
+                "cls": "panel-card",
+                "title": "可移动工位",
+                "box": {
+                  "left": 988,
+                  "top": 650,
+                  "w": 773,
+                  "h": 221
+                }
+              }
+            ]
+          }
+        ],
+        "grid2s": [],
+        "moduleGrids": [],
+        "tableScrolls": [
+          {
+            "sw": 1526,
+            "cw": 1526,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": null,
+        "h3s": [
+          "当前情景没有求解视图",
+          "求解设置",
+          "当前情景只读，求解设置不可编辑",
+          "目标权重",
+          "可移动工位",
+          "候选槽位",
+          "自动排布执行"
+        ]
+      }
+    },
+    {
+      "res": "1100x900",
+      "page": "flows-matrix",
+      "measure": {
+        "vw": 1100,
+        "vh": 900,
+        "doc": {
+          "sw": 1100,
+          "cw": 1100,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1029,
+          "cw": 1029,
+          "sh": 1319,
+          "ch": 852,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner wide",
+          "maxWidth": "1760px",
+          "leftGap": 72,
+          "rightGap": 31,
+          "w": 997
+        },
+        "panelGrids": [],
+        "grid2s": [],
+        "moduleGrids": [],
+        "tableScrolls": [
+          {
+            "sw": 997,
+            "cw": 997,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": {
+          "tpl": "997px",
+          "splitterDisplay": "none"
+        },
+        "h3s": [
+          "From-To 矩阵",
+          "只读基准情景",
+          "联动预览（只读）"
+        ]
+      }
+    },
+    {
+      "res": "1100x900",
+      "page": "flows",
+      "clicked": true,
+      "ok": true,
+      "shots": [
+        "1100x900-flows-top.png",
+        "1100x900-flows-matrix.png",
+        "1100x900-flows-bottom.png"
+      ],
+      "measure": {
+        "vw": 1100,
+        "vh": 900,
+        "doc": {
+          "sw": 1100,
+          "cw": 1100,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1029,
+          "cw": 1029,
+          "sh": 2316,
+          "ch": 852,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner wide",
+          "maxWidth": "1760px",
+          "leftGap": 72,
+          "rightGap": 31,
+          "w": 997
+        },
+        "panelGrids": [],
+        "grid2s": [],
+        "moduleGrids": [],
+        "tableScrolls": [
+          {
+            "sw": 963,
+            "cw": 963,
+            "scrolls": false
+          },
+          {
+            "sw": 963,
+            "cw": 963,
+            "scrolls": false
+          },
+          {
+            "sw": 963,
+            "cw": 963,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": {
+          "tpl": "997px",
+          "splitterDisplay": "none"
+        },
+        "h3s": [
+          "通道段负荷排行",
+          "工位搬运强度热力表",
+          "全量流线明细",
+          "联动预览（只读）"
+        ]
+      }
+    },
+    {
+      "res": "1100x900",
+      "page": "ledger",
+      "clicked": true,
+      "ok": true,
+      "shots": [
+        "1100x900-ledger-top.png",
+        "1100x900-ledger-bottom.png"
+      ],
+      "measure": {
+        "vw": 1100,
+        "vh": 900,
+        "doc": {
+          "sw": 1100,
+          "cw": 1100,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1044,
+          "cw": 1044,
+          "sh": 852,
+          "ch": 852,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner",
+          "maxWidth": "1560px",
+          "leftGap": 72,
+          "rightGap": 16,
+          "w": 1012
+        },
+        "panelGrids": [],
+        "grid2s": [
+          {
+            "cols": 2,
+            "tpl": "499px 499px",
+            "box": {
+              "left": 72,
+              "top": 171,
+              "w": 1012,
+              "h": 620
+            },
+            "kids": 8
+          }
+        ],
+        "moduleGrids": [],
+        "tableScrolls": [],
+        "overflowing": [],
+        "flowsSplit": null,
+        "h3s": []
+      }
+    },
+    {
+      "res": "1100x900",
+      "page": "compare",
+      "clicked": true,
+      "ok": true,
+      "shots": [
+        "1100x900-compare-top.png",
+        "1100x900-compare-bottom.png"
+      ],
+      "measure": {
+        "vw": 1100,
+        "vh": 900,
+        "doc": {
+          "sw": 1100,
+          "cw": 1100,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1029,
+          "cw": 1029,
+          "sh": 1214,
+          "ch": 852,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner wide",
+          "maxWidth": "1760px",
+          "leftGap": 72,
+          "rightGap": 31,
+          "w": 997
+        },
+        "panelGrids": [
+          {
+            "cls": "panel-grid-2 asym",
+            "cols": 1,
+            "tpl": "997px",
+            "gap": "14px",
+            "box": {
+              "left": 72,
+              "top": 147,
+              "w": 997,
+              "h": 214
+            },
+            "kids": [
+              {
+                "cls": "panel-card",
+                "title": "对比结论导读",
+                "box": {
+                  "left": 72,
+                  "top": 147,
+                  "w": 997,
+                  "h": 124
+                }
+              },
+              {
+                "cls": "panel-card",
+                "title": "工位搬运强度较现状变化",
+                "box": {
+                  "left": 72,
+                  "top": 284,
+                  "w": 997,
+                  "h": 76
+                }
+              }
+            ]
+          }
+        ],
+        "grid2s": [],
+        "moduleGrids": [],
+        "tableScrolls": [
+          {
+            "sw": 1083,
+            "cw": 963,
+            "scrolls": true
+          }
+        ],
+        "overflowing": [
+          {
+            "cls": "data-table",
+            "right": 1172
+          },
+          {
+            "cls": "",
+            "right": 1172
+          },
+          {
+            "cls": "",
+            "right": 1172
+          },
+          {
+            "cls": "r",
+            "right": 1172
+          },
+          {
+            "cls": "",
+            "right": 1172
+          }
+        ],
+        "flowsSplit": null,
+        "h3s": [
+          "对比结论导读",
+          "工位搬运强度较现状变化",
+          "横向对比表"
+        ]
+      }
+    },
+    {
+      "res": "1100x900",
+      "page": "governance-review",
+      "measure": {
+        "vw": 1100,
+        "vh": 900,
+        "doc": {
+          "sw": 1100,
+          "cw": 1100,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1029,
+          "cw": 1029,
+          "sh": 5319,
+          "ch": 852,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner",
+          "maxWidth": "1560px",
+          "leftGap": 72,
+          "rightGap": 31,
+          "w": 997
+        },
+        "panelGrids": [
+          {
+            "cls": "panel-grid-2",
+            "cols": 1,
+            "tpl": "997px",
+            "gap": "14px",
+            "box": {
+              "left": 72,
+              "top": 4532,
+              "w": 997,
+              "h": 351
+            },
+            "kids": [
+              {
+                "cls": "panel-card",
+                "title": "硬约束阻断（1 条）",
+                "box": {
+                  "left": 72,
+                  "top": 4532,
+                  "w": 997,
+                  "h": 261
+                }
+              },
+              {
+                "cls": "panel-card",
+                "title": "不可达断路（0 条）",
+                "box": {
+                  "left": 72,
+                  "top": 4807,
+                  "w": 997,
+                  "h": 76
+                }
+              }
+            ]
+          }
+        ],
+        "grid2s": [],
+        "moduleGrids": [
+          {
+            "cols": 2,
+            "tpl": "475.5px 475.5px",
+            "box": {
+              "left": 89,
+              "top": 408,
+              "w": 963,
+              "h": 3898
+            }
+          }
+        ],
+        "tableScrolls": [
+          {
+            "sw": 963,
+            "cw": 963,
+            "scrolls": false
+          },
+          {
+            "sw": 963,
+            "cw": 963,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": null,
+        "h3s": [
+          "四模块独立审查（离线确定性）",
+          "规则合规",
+          "对抗式前提证伪",
+          "异常诊断",
+          "知识拓展",
+          "审查历史",
+          "硬约束阻断（1 条）",
+          "安全净距不足",
+          "不可达断路（0 条）",
+          "预警提示（1 条）",
+          "安全净距不足",
+          "回执审计流水"
+        ]
+      }
+    },
+    {
+      "res": "1100x900",
+      "page": "governance",
+      "clicked": true,
+      "ok": true,
+      "shots": [
+        "1100x900-governance-top.png",
+        "1100x900-governance-review.png",
+        "1100x900-governance-bottom.png"
+      ],
+      "measure": {
+        "vw": 1100,
+        "vh": 900,
+        "doc": {
+          "sw": 1100,
+          "cw": 1100,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1029,
+          "cw": 1029,
+          "sh": 5319,
+          "ch": 852,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner",
+          "maxWidth": "1560px",
+          "leftGap": 72,
+          "rightGap": 31,
+          "w": 997
+        },
+        "panelGrids": [
+          {
+            "cls": "panel-grid-2",
+            "cols": 1,
+            "tpl": "997px",
+            "gap": "14px",
+            "box": {
+              "left": 72,
+              "top": 4532,
+              "w": 997,
+              "h": 351
+            },
+            "kids": [
+              {
+                "cls": "panel-card",
+                "title": "硬约束阻断（1 条）",
+                "box": {
+                  "left": 72,
+                  "top": 4532,
+                  "w": 997,
+                  "h": 261
+                }
+              },
+              {
+                "cls": "panel-card",
+                "title": "不可达断路（0 条）",
+                "box": {
+                  "left": 72,
+                  "top": 4807,
+                  "w": 997,
+                  "h": 76
+                }
+              }
+            ]
+          }
+        ],
+        "grid2s": [],
+        "moduleGrids": [
+          {
+            "cols": 2,
+            "tpl": "475.5px 475.5px",
+            "box": {
+              "left": 89,
+              "top": 408,
+              "w": 963,
+              "h": 3898
+            }
+          }
+        ],
+        "tableScrolls": [
+          {
+            "sw": 963,
+            "cw": 963,
+            "scrolls": false
+          },
+          {
+            "sw": 963,
+            "cw": 963,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": null,
+        "h3s": [
+          "四模块独立审查（离线确定性）",
+          "规则合规",
+          "对抗式前提证伪",
+          "异常诊断",
+          "知识拓展",
+          "审查历史",
+          "硬约束阻断（1 条）",
+          "安全净距不足",
+          "不可达断路（0 条）",
+          "预警提示（1 条）",
+          "安全净距不足",
+          "回执审计流水"
+        ]
+      }
+    },
+    {
+      "res": "1100x900",
+      "page": "optimize-sensitivity",
+      "ran": true,
+      "measure": {
+        "vw": 1100,
+        "vh": 900,
+        "doc": {
+          "sw": 1100,
+          "cw": 1100,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1044,
+          "cw": 1044,
+          "sh": 852,
+          "ch": 852,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner",
+          "maxWidth": "1560px",
+          "leftGap": 72,
+          "rightGap": 16,
+          "w": 1012
+        },
+        "panelGrids": [],
+        "grid2s": [],
+        "moduleGrids": [],
+        "tableScrolls": [
+          {
+            "sw": 978,
+            "cw": 978,
+            "scrolls": false
+          },
+          {
+            "sw": 978,
+            "cw": 978,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": null,
+        "h3s": [
+          "敏感性压测",
+          "产量扫表结论"
+        ]
+      }
+    },
+    {
+      "res": "1100x900",
+      "page": "optimize-congestion",
+      "ran": true,
+      "measure": {
+        "vw": 1100,
+        "vh": 900,
+        "doc": {
+          "sw": 1100,
+          "cw": 1100,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1029,
+          "cw": 1029,
+          "sh": 1640,
+          "ch": 852,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner",
+          "maxWidth": "1560px",
+          "leftGap": 72,
+          "rightGap": 31,
+          "w": 997
+        },
+        "panelGrids": [
+          {
+            "cls": "panel-grid-2",
+            "cols": 1,
+            "tpl": "997px",
+            "gap": "14px",
+            "box": {
+              "left": 72,
+              "top": 173,
+              "w": 997,
+              "h": 282
+            },
+            "kids": [
+              {
+                "cls": "panel-card",
+                "title": "高峰拥堵与交叉冲突",
+                "box": {
+                  "left": 72,
+                  "top": 173,
+                  "w": 997,
+                  "h": 147
+                }
+              },
+              {
+                "cls": "rule-card warning",
+                "title": "",
+                "box": {
+                  "left": 72,
+                  "top": 334,
+                  "w": 997,
+                  "h": 121
+                }
+              }
+            ]
+          }
+        ],
+        "grid2s": [],
+        "moduleGrids": [],
+        "tableScrolls": [
+          {
+            "sw": 963,
+            "cw": 963,
+            "scrolls": false
+          },
+          {
+            "sw": 963,
+            "cw": 963,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": null,
+        "h3s": [
+          "高峰拥堵与交叉冲突",
+          "高峰假设与容量口径",
+          "各段通道高峰饱和度",
+          "混行交叉与逆流冲突",
+          "推演提示"
+        ]
+      }
+    },
+    {
+      "res": "1100x900",
+      "page": "optimize",
+      "clicked": true,
+      "ok": true,
+      "shots": [
+        "1100x900-optimize-top.png",
+        "1100x900-optimize-sensitivity.png",
+        "1100x900-optimize-congestion.png",
+        "1100x900-optimize-bottom.png"
+      ],
+      "measure": {
+        "vw": 1100,
+        "vh": 900,
+        "doc": {
+          "sw": 1100,
+          "cw": 1100,
+          "overflowX": false
+        },
+        "pageScroll": {
+          "sw": 1029,
+          "cw": 1029,
+          "sh": 1620,
+          "ch": 852,
+          "overflowX": false
+        },
+        "inner": {
+          "cls": "page-inner",
+          "maxWidth": "1560px",
+          "leftGap": 72,
+          "rightGap": 31,
+          "w": 997
+        },
+        "panelGrids": [
+          {
+            "cls": "panel-grid-2",
+            "cols": 1,
+            "tpl": "997px",
+            "gap": "14px",
+            "box": {
+              "left": 72,
+              "top": 664,
+              "w": 997,
+              "h": 462
+            },
+            "kids": [
+              {
+                "cls": "panel-card",
+                "title": "目标权重",
+                "box": {
+                  "left": 72,
+                  "top": 664,
+                  "w": 997,
+                  "h": 226
+                }
+              },
+              {
+                "cls": "panel-card",
+                "title": "可移动工位",
+                "box": {
+                  "left": 72,
+                  "top": 904,
+                  "w": 997,
+                  "h": 221
+                }
+              }
+            ]
+          }
+        ],
+        "grid2s": [],
+        "moduleGrids": [],
+        "tableScrolls": [
+          {
+            "sw": 963,
+            "cw": 963,
+            "scrolls": false
+          }
+        ],
+        "overflowing": [],
+        "flowsSplit": null,
+        "h3s": [
+          "当前情景没有求解视图",
+          "求解设置",
+          "当前情景只读，求解设置不可编辑",
+          "目标权重",
+          "可移动工位",
+          "候选槽位",
+          "自动排布执行"
+        ]
+      }
+    },
+    {
+      "page": "flows-splitter-drag",
+      "before": {
+        "ls": "48",
+        "style": "--flows-left: 48%;"
+      },
+      "afterDrag": {
+        "ls": "57.7",
+        "style": "--flows-left: 57.7%;"
+      },
+      "shot": "1440x900-flows-splitter-dragged.png"
+    }
+  ],
+  "notes": [
+    {
+      "step": "bootstrap",
+      "ready": true,
+      "caseTitle": "精益壳体机加与仓储配送车间基准算例"
+    }
+  ],
+  "events": {
+    "exceptions": [],
+    "consoleErrors": [],
+    "badHttp": []
+  }
+}

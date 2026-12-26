@@ -240,6 +240,7 @@ export function GovernancePage() {
   return (
     <PageShell
       title="治理审查与签认"
+      width="standard"
       lead="四模块独立审查、必答门控与逐条人工签认；确定性规则门禁与回执审计流水保留在本页下方"
     >
       {/* ============================ 门控状态横幅 ============================ */}
@@ -376,6 +377,7 @@ export function GovernancePage() {
         <div className="panel-card">
           <h3>审查历史</h3>
           <p className="page-note">点击行可查看该轮审查的四模块条目；过期审查仅供追溯，不能继续签认。</p>
+          <div className="table-scroll">
           <table className="data-table">
             <thead>
               <tr>
@@ -424,10 +426,13 @@ export function GovernancePage() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       ) : null}
 
       {/* ============================ 确定性规则门禁（阶段 2 既有） ============================ */}
+      {/* 硬约束阻断与不可达断路两块窄面板并排，窄屏（< 1200px）折回单列 */}
+      <div className="panel-grid-2">
       <div className="panel-card">
         <h3>{`硬约束阻断（${hardViolations.length} 条）`}</h3>
         {hardViolations.length === 0 ? (
@@ -463,6 +468,7 @@ export function GovernancePage() {
           ))
         )}
       </div>
+      </div>
 
       <div className="panel-card">
         <h3>{`预警提示（${warnViolations.length} 条）`}</h3>
@@ -493,6 +499,7 @@ export function GovernancePage() {
         </p>
         {loadError ? <p className="page-note">{loadError}</p> : null}
         {expandError ? <p className="page-note">{expandError}</p> : null}
+        <div className="table-scroll">
         <table className="data-table">
           <thead>
             <tr>
@@ -548,6 +555,7 @@ export function GovernancePage() {
             })}
           </tbody>
         </table>
+        </div>
         {receipt ? (
           <details className="tech-fold" open={isEngineering}>
             <summary>工程视角：当前回执 7 项分视图 SHA-256</summary>
