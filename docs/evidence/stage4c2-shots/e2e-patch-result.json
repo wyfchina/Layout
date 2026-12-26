@@ -1,0 +1,78 @@
+{
+  "steps": [
+    {
+      "name": "enter-flows",
+      "previewToolsVisible": true
+    },
+    {
+      "name": "zoom-buttons",
+      "floorWidthPx": {
+        "fit0": 572.8125,
+        "afterZoomIn": 658.734375,
+        "afterZoomOut": 572.8125,
+        "afterZoomInTwice": 757.5445312499999,
+        "afterFit": 572.8125
+      },
+      "zoomInRatio": 1.15,
+      "zoomOutRatio": 0.8696,
+      "fitRestored": true,
+      "panStartedOnButton": false
+    },
+    {
+      "name": "splitter",
+      "before": {
+        "leftPct": 48,
+        "leftWidth": 595.1875,
+        "rightWidth": 630.8125,
+        "barWidth": 14
+      },
+      "afterDragLeft": {
+        "leftPct": 34,
+        "leftWidth": 421.59375,
+        "rightWidth": 804.40625
+      },
+      "afterDragRight": {
+        "leftPct": 60.4,
+        "leftWidth": 748.953125,
+        "rightWidth": 477.046875
+      },
+      "afterDoubleClickReset": {
+        "leftPct": 48,
+        "leftWidth": 595.1875,
+        "rightWidth": 630.8125
+      },
+      "leftShrank": true,
+      "rightGrew": true,
+      "resetToDefault": true
+    },
+    {
+      "name": "splitter-keyboard",
+      "leftPctAfterArrowRight": 50,
+      "movedByStep": 2
+    },
+    {
+      "name": "canvas-pan",
+      "floorXBefore": 28,
+      "floorXAfter": 88,
+      "panned": true
+    },
+    {
+      "name": "persist",
+      "storedBeforeReload": "50",
+      "leftPctBeforeReload": 50,
+      "leftPctAfterReload": 50,
+      "storedAfterReload": "50",
+      "restored": true,
+      "storedAfterDoubleClickReset": "48",
+      "dirtyValueClampedTo": 76
+    }
+  ],
+  "consoleErrors": 0,
+  "exceptions": 0,
+  "badResponses": 0,
+  "viewport": {
+    "w": 1440,
+    "h": 900
+  },
+  "ok": true
+}

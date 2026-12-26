@@ -1,0 +1,153 @@
+{
+  "url": "http://localhost:5199/",
+  "viewport": "1440x900@1x",
+  "steps": [
+    {
+      "step": "进入 FlowsPage",
+      "probe": {
+        "flowsNavActive": true,
+        "canvasNavActive": false,
+        "onFlowsPage": true,
+        "hasPreview": true,
+        "pulseCount": 0,
+        "animatedFlowCount": 0,
+        "dimmedGroupCount": 0,
+        "badgeTexts": [],
+        "tripsTexts": [],
+        "endpointTags": [],
+        "rowFocusCount": 0,
+        "mainCanvas": false,
+        "mainPulseCount": 0,
+        "mainAnimatedFlowCount": 0,
+        "mainEndpointTags": [],
+        "mainDimmedGroupCount": 0,
+        "subtitle": "点击左侧任意行，在此聚光灯高亮对应对象"
+      }
+    },
+    {
+      "step": "点击热力表第 1 名工位",
+      "probe": {
+        "flowsNavActive": true,
+        "canvasNavActive": false,
+        "onFlowsPage": true,
+        "hasPreview": true,
+        "pulseCount": 1,
+        "animatedFlowCount": 6,
+        "dimmedGroupCount": 7,
+        "badgeTexts": [
+          "合计 104.00 · 出 69.00 / 入 35.00"
+        ],
+        "tripsTexts": [],
+        "endpointTags": [],
+        "rowFocusCount": 1,
+        "mainCanvas": false,
+        "mainPulseCount": 0,
+        "mainAnimatedFlowCount": 0,
+        "mainEndpointTags": [],
+        "mainDimmedGroupCount": 0,
+        "subtitle": "当前焦点：工位「CNC 精加工区」 · 合计 104.00 · 出 69.00 / 入 35.00"
+      }
+    },
+    {
+      "step": "点击热力表第 2 名工位",
+      "probe": {
+        "flowsNavActive": true,
+        "canvasNavActive": false,
+        "onFlowsPage": true,
+        "hasPreview": true,
+        "pulseCount": 1,
+        "animatedFlowCount": 4,
+        "dimmedGroupCount": 7,
+        "badgeTexts": [
+          "合计 95.00 · 出 35.00 / 入 60.00"
+        ],
+        "tripsTexts": [],
+        "endpointTags": [],
+        "rowFocusCount": 1,
+        "mainCanvas": false,
+        "mainPulseCount": 0,
+        "mainAnimatedFlowCount": 0,
+        "mainEndpointTags": [],
+        "mainDimmedGroupCount": 0,
+        "subtitle": "当前焦点：工位「总装线边区」 · 合计 95.00 · 出 35.00 / 入 60.00"
+      }
+    },
+    {
+      "step": "点击通道段负荷第 1 行",
+      "probe": {
+        "flowsNavActive": true,
+        "canvasNavActive": false,
+        "onFlowsPage": true,
+        "hasPreview": true,
+        "pulseCount": 1,
+        "animatedFlowCount": 5,
+        "dimmedGroupCount": 0,
+        "badgeTexts": [],
+        "tripsTexts": [
+          "车次 115"
+        ],
+        "endpointTags": [],
+        "rowFocusCount": 1,
+        "mainCanvas": false,
+        "mainPulseCount": 0,
+        "mainAnimatedFlowCount": 0,
+        "mainEndpointTags": [],
+        "mainDimmedGroupCount": 0,
+        "subtitle": "当前焦点：通道段「未命名走廊」· 车次 115"
+      }
+    },
+    {
+      "step": "点击全量流线明细第 1 行",
+      "probe": {
+        "flowsNavActive": true,
+        "canvasNavActive": false,
+        "onFlowsPage": true,
+        "hasPreview": true,
+        "pulseCount": 0,
+        "animatedFlowCount": 1,
+        "dimmedGroupCount": 6,
+        "badgeTexts": [],
+        "tripsTexts": [],
+        "endpointTags": [
+          "起",
+          "终"
+        ],
+        "rowFocusCount": 1,
+        "mainCanvas": false,
+        "mainPulseCount": 0,
+        "mainAnimatedFlowCount": 0,
+        "mainEndpointTags": [],
+        "mainDimmedGroupCount": 0,
+        "subtitle": "当前焦点：流线「A壳体毛坯入库」（收货月台 → 原料货架区）"
+      }
+    },
+    {
+      "step": "点击去主画布编辑",
+      "probe": {
+        "flowsNavActive": false,
+        "canvasNavActive": true,
+        "onFlowsPage": false,
+        "hasPreview": false,
+        "pulseCount": 0,
+        "animatedFlowCount": 0,
+        "dimmedGroupCount": 0,
+        "badgeTexts": [],
+        "tripsTexts": [],
+        "endpointTags": [],
+        "rowFocusCount": 0,
+        "mainCanvas": true,
+        "mainPulseCount": 0,
+        "mainAnimatedFlowCount": 1,
+        "mainEndpointTags": [
+          "起",
+          "终"
+        ],
+        "mainDimmedGroupCount": 6,
+        "subtitle": ""
+      }
+    }
+  ],
+  "consoleErrors": [],
+  "exceptions": [],
+  "badResponses": []
+}

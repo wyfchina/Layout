@@ -361,10 +361,15 @@ export function flowStrokeColor(flow: FlowEvaluation, isFocus: boolean): string 
   return flow.transportMode === 'forklift' ? 'var(--flow-forklift)' : 'var(--flow-cart)';
 }
 
-export function flowMarkerId(flow: FlowEvaluation, isFocus: boolean): string {
-  if (isFocus) return 'url(#arrowActive)';
-  if (isSubjectiveFlow(flow)) return 'url(#arrowSubj)';
-  return flow.transportMode === 'forklift' ? 'url(#arrowForklift)' : 'url(#arrowCart)';
+/**
+ * 流线箭头标记；`idPrefix` 供同页第二套画布（只读联动预览）使用，避免 SVG defs id 冲突。
+ */
+export function flowMarkerId(flow: FlowEvaluation, isFocus: boolean, idPrefix = ''): string {
+  if (isFocus) return `url(#${idPrefix}arrowActive)`;
+  if (isSubjectiveFlow(flow)) return `url(#${idPrefix}arrowSubj)`;
+  return flow.transportMode === 'forklift'
+    ? `url(#${idPrefix}arrowForklift)`
+    : `url(#${idPrefix}arrowCart)`;
 }
 
 /** 通道段净宽快捷切换档位（画布右键菜单与属性栏共用） */

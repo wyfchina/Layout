@@ -922,3 +922,75 @@
   .evidence-list { margin: 6px 0 0; padding-left: 16px; font-size: 12px; color: var(--color-text-secondary); }
   .evidence-list li { margin-bottom: 2px; }
 
+
+/* ---------------------------------------------------------------------------
+   聚光灯强高亮 + 流线与热力分析同屏联动（前端体验补丁）
+   只引用 tokens.css 语义令牌，组件与 SVG 内不写死色值
+   --------------------------------------------------------------------------- */
+@keyframes focusPulse {
+  0%, 100% { opacity: 0.85; }
+  50% { opacity: 0.25; }
+}
+.focus-pulse { animation: focusPulse 2.4s ease-in-out infinite; }
+
+/* FlowsPage 左表右图同屏联动：桌面左右分栏（宽度可拖拽调节），窄屏上下堆叠 */
+.flows-split {
+  display: grid;
+  grid-template-columns: minmax(0, var(--flows-left, 48%)) 14px minmax(0, 1fr);
+  gap: 0;
+  align-items: start;
+}
+.flows-split.dragging { user-select: none; }
+.flows-tables { min-width: 0; }
+.flows-preview { position: sticky; top: 12px; min-width: 0; }
+
+.flows-splitter {
+  position: relative;
+  align-self: stretch;
+  min-height: 320px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+.flows-splitter::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 6px;
+  bottom: 6px;
+  width: 4px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: var(--color-border-strong);
+  transition: background 120ms ease;
+}
+.flows-splitter:hover::before,
+.flows-splitter:focus-visible::before,
+.flows-split.dragging .flows-splitter::before { background: var(--focus-ring-outer); }
+
+table.data-table tbody tr.row-focus { background: var(--focus-row-bg); box-shadow: inset 3px 0 0 var(--focus-row-border); }
+table.data-table tbody tr.row-focus td { font-weight: 600; }
+
+.linked-preview { display: flex; flex-direction: column; padding: 0; overflow: hidden; height: calc(100vh - 190px); min-height: 460px; }
+.linked-preview-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 12px; border-bottom: 1px solid var(--color-border);
+}
+.linked-preview-head h3 { margin: 0; font-size: 13.5px; font-weight: 600; }
+.linked-preview-sub { margin: 2px 0 0; font-size: 11.5px; color: var(--color-text-muted); }
+.linked-preview-body { position: relative; flex: 1; min-height: 0; background: var(--color-canvas); }
+.linked-preview-body svg.linked-svg { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+.linked-preview-body.panning svg.linked-svg { cursor: grabbing; }
+.linked-preview-tools { position: absolute; right: 10px; top: 10px; display: flex; gap: 6px; z-index: 2; }
+.linked-preview-hint { position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: var(--color-text-muted); }
+.linked-preview-empty {
+  display: flex; align-items: center; justify-content: center;
+  height: 100%; font-size: 12.5px; color: var(--color-text-muted);
+}
+
+@media (max-width: 1180px) {
+  .flows-split { grid-template-columns: 1fr; }
+  .flows-splitter { display: none; }
+  .flows-preview { position: static; }
+  .linked-preview { height: 520px; }
+}

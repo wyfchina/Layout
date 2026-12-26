@@ -163,6 +163,8 @@ export interface WorkbenchState {
   setRouteMode: (mode: RouteMode) => void;
   setModeFilter: (filter: string) => void;
   toggleLayer: (key: keyof Layers) => void;
+  /** 显式设置图层开关（联动预览按选中对象自动开启图层时使用，避免 toggle 的取反语义） */
+  setLayer: <K extends keyof Layers>(key: K, value: Layers[K]) => void;
   setHeatmapMode: (mode: 'abs' | 'delta') => void;
   select: (selection: Selection | null) => void;
   setHoverFlowId: (flowId: string | null) => void;
@@ -546,6 +548,8 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
   setModeFilter: (modeFilter) => set({ modeFilter }),
   toggleLayer: (key) =>
     set((state) => ({ layers: { ...state.layers, [key]: !state.layers[key] } })),
+  setLayer: (key, value) =>
+    set((state) => ({ layers: { ...state.layers, [key]: value } as Layers })),
   setHeatmapMode: (mode) => set((state) => ({ layers: { ...state.layers, heatmapMode: mode } })),
   select: (selection) => set({ selection, inspTab: 'basic' }),
   setHoverFlowId: (hoverFlowId) => set({ hoverFlowId }),

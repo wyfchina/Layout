@@ -140,3 +140,31 @@
   --canvas-hit: transparent;
 }
 
+/* ---------------------------------------------------------------------------
+   聚光灯强高亮语义令牌（前端体验补丁：流线与热力分析同屏联动）
+   组件与 SVG 一律通过 var(--...) 引用，禁止在 TS/TSX 内写死色值。
+   --------------------------------------------------------------------------- */
+:root {
+  /* 选中对象描边：白底衬边 + 醒目橙红外框 + 柔和外晕 */
+  --focus-ring-outer: #EA580C;
+  --focus-ring-inner: #FFFFFF;
+  --focus-glow: rgba(234, 88, 12, 0.28);
+
+  /* 浮出数据牌（高对比度） */
+  --focus-badge-bg: #0F172A;
+  --focus-badge-text: #FFFFFF;
+  --focus-badge-accent: #FDBA74;
+
+  /* 压暗：非目标对象与无关流线 */
+  --focus-dim-opacity: 0.30;
+  --focus-flow-dim-opacity: 0.10;
+
+  /* 表格当前选中行 */
+  --focus-row-bg: #FFF7ED;
+  --focus-row-border: #EA580C;
+
+  /* 起 / 终角标 */
+  --focus-tag-bg: #EA580C;
+  --focus-tag-text: #FFFFFF;
+}
+
