@@ -369,6 +369,37 @@ class AcknowledgeRequest(BaseModel):
     signerName: str = Field(min_length=1, max_length=120)
 
 
+class RealisticLogisticsRequest(BaseModel):
+    """``#47`` 真实物流双口径核算请求（纯内存零写盘）。
+
+    取值区间由 ``engine.solvers.realistic_logistics`` 统一校验（越界转 422），此处不做二次收窄，
+    避免接口层与引擎层出现两套口径。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    loadFactor: float = 1.0
+    loadFactorByEquipment: dict[str, float] | None = None
+    ceilTrips: bool = True
+    applyLoadFactorToFromTo: bool = False
+    emptyReturnRatio: float = 0.0
+    emptyReturnRatioByEquipment: dict[str, float] | None = None
+    emptySpeedMultiplier: float = 1.0
+    subjectiveMode: str | None = None
+
+
+class SimioExportRequest(BaseModel):
+    """``#50`` 导出 Simio 标准包请求（零写盘）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    format: Literal["json", "xlsx"] = "json"
+    includeRealistic: bool = False
+    loadFactor: float = 1.0
+    emptyReturnRatio: float = 0.0
+    subjectiveMode: str | None = None
+
+
 class CreateCaseRequest(BaseModel):
     """新建工作区空白案例（阶段 4A-1 #28）。"""
 

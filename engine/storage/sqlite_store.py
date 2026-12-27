@@ -97,6 +97,21 @@ class LayoutStore:
             );
             CREATE INDEX IF NOT EXISTS idx_governance_reviews_case_scenario
                 ON governance_reviews (case_id, scenario_id, created_at);
+
+            CREATE TABLE IF NOT EXISTS simio_runs (
+                run_id           TEXT PRIMARY KEY,
+                case_id          TEXT NOT NULL,
+                scenario_id      TEXT NOT NULL,
+                source_run_id    TEXT,
+                model_version    TEXT,
+                source_timestamp TEXT,
+                anchor_sha256    TEXT NOT NULL,
+                layout_sha256    TEXT NOT NULL,
+                payload          TEXT NOT NULL,
+                stored_at        TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_simio_runs_case_scenario
+                ON simio_runs (case_id, scenario_id, stored_at);
             """
         )
         self._conn.commit()
@@ -380,16 +395,85 @@ class LayoutStore:
         reviews = self.list_governance_reviews(case_id, scenario_id, limit=1)
         return reviews[0] if reviews else None
 
+    # -- Simio 仿真回传台账（阶段 6A-1） ----------------------------------
+
+    @staticmethod
+    def _simio_row(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "runId": row["run_id"],
+            "caseId": row["case_id"],
+            "scenarioId": row["scenario_id"],
+            "sourceRunId": row["source_run_id"],
+            "modelVersion": row["model_version"],
+            "sourceTimestamp": row["source_timestamp"],
+            "anchorSha256": row["anchor_sha256"],
+            "layoutSha256": row["layout_sha256"],
+            "payload": json.loads(row["payload"]),
+            "storedAt": row["stored_at"],
+        }
+
+    def save_simio_run(self, row: dict[str, Any]) -> str:
+        """保存（或覆盖同 runId 的）Simio 回传记录，返回 runId。
+
+        记录必须绑定当时的 ``anchorSha256`` 与 ``layout2dViewSha256``，供 ``#10`` 对比
+        实时判定 ``isStale``（任一变化即失效）。
+        """
+        bound = row.get("boundHashes") or {}
+        self._conn.execute(
+            """
+            INSERT OR REPLACE INTO simio_runs
+                (run_id, case_id, scenario_id, source_run_id, model_version,
+                 source_timestamp, anchor_sha256, layout_sha256, payload, stored_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(row["runId"]),
+                str(row["caseId"]),
+                str(row["scenarioId"]),
+                row.get("sourceRunId"),
+                row.get("modelVersion"),
+                row.get("sourceTimestamp"),
+                str(row.get("anchorSha256") or bound.get("anchorSha256") or ""),
+                str(row.get("layoutSha256") or bound.get("layout2dViewSha256") or ""),
+                json.dumps(row.get("payload") or {}, ensure_ascii=False),
+                str(row["storedAt"]),
+            ),
+        )
+        self._conn.commit()
+        return str(row["runId"])
+
+    def latest_simio_run(self, case_id: str, scenario_id: str) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            """
+            SELECT * FROM simio_runs
+            WHERE case_id = ? AND scenario_id = ?
+            ORDER BY stored_at DESC, rowid DESC LIMIT 1
+            """,
+            (case_id, scenario_id),
+        ).fetchone()
+        return self._simio_row(row) if row else None
+
+    def list_simio_runs(self, case_id: str, scenario_id: str | None = None) -> list[dict[str, Any]]:
+        """按入库时间倒序列出 Simio 回传记录（``scenario_id`` 为空时列出整个案例）。"""
+        sql = "SELECT * FROM simio_runs WHERE case_id = ?"
+        params: list[Any] = [case_id]
+        if scenario_id is not None:
+            sql += " AND scenario_id = ?"
+            params.append(scenario_id)
+        sql += " ORDER BY stored_at DESC, rowid DESC"
+        return [self._simio_row(row) for row in self._conn.execute(sql, params).fetchall()]
+
     # -- 情景级联清理 -----------------------------------------------------
 
     def delete_scenario_records(self, case_id: str, scenario_id: str) -> dict[str, int]:
-        """按 ``(case_id, scenario_id)`` 清理该情景的回执 / 寻优任务 / 治理审查记录。
+        """按 ``(case_id, scenario_id)`` 清理该情景的回执 / 寻优任务 / 治理审查 / Simio 台账记录。
 
-        删除工作区情景时调用：避免同 ID 情景重建后读到已删除情景的历史记录。
+        删除工作区情景时调用：避免同 ID 情景重建后读到已删除情景的历史记录
+        （含 ``simio_runs`` 中的 Simio 回传台账，否则同名重建会读到幽灵仿真记录）。
         ``comparisons`` 为案例级快照，不在此清理。返回各表删除行数。
         """
         removed: dict[str, int] = {}
-        for table in ("receipts", "solver_jobs", "governance_reviews"):
+        for table in ("receipts", "solver_jobs", "governance_reviews", "simio_runs"):
             cursor = self._conn.execute(
                 f"DELETE FROM {table} WHERE case_id = ? AND scenario_id = ?",
                 (case_id, scenario_id),

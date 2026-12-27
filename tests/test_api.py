@@ -5,7 +5,9 @@ SHA-256 不变、契约写前 422 拦截、clone → 拖动 evaluate（无副作
 heatmap 分视图哈希隔离、新增工位/流线双校验与草稿身份强制标记、草稿删除工位/流线闭环；
 阶段 3A 追加：寻优任务生命周期与候选采纳、敏感性/拥堵无副作用推演、治理审查签认与过期、
 导出报告的治理门控提示与签认附录；阶段 4C-1 追加：#38 DXF 矢量直读导入（全状态码分支）、
-#39 导入资产读取（白名单 + 越界校验）、#40 映射配置列表与 #35 的 ``dxfImport`` 能力字段。
+#39 导入资产读取（白名单 + 越界校验）、#40 映射配置列表与 #35 的 ``dxfImport`` 能力字段；
+阶段 6A-1 追加：#47 真实物流双口径核算、#48 计划实际偏差诊断、#49 中文台账模板下载、
+#50 Simio 标准包导出、#51 两阶段写回与 #10 ``simioByScenario`` / ``isStale`` 兼容扩展。
 """
 
 from __future__ import annotations
@@ -1145,15 +1147,15 @@ def _workspace_entries(settings: Settings) -> list[str]:
     return sorted(item.name for item in directory.iterdir()) if directory.is_dir() else []
 
 
-def test_business_route_count_is_46() -> None:
-    """阶段 5B-1 后业务接口为 46 条，含健康检查共 47 条。"""
+def test_business_route_count_is_51() -> None:
+    """阶段 6A-1 后业务接口为 51 条，含健康检查共 52 条。"""
     business = [
         route.path
         for route in app.routes
         if getattr(route, "path", "").startswith("/api") and route.path != "/api/health"
     ]
-    assert len(business) == 46
-    assert app.description.endswith("46 个 REST 接口，全部计算复用阶段 1 确定性引擎。")
+    assert len(business) == 51
+    assert app.description.endswith("51 个 REST 接口，全部计算复用阶段 1 确定性引擎。")
     assert "/api/solvers/capabilities" in business
     assert "/api/cases/{case_id}/scenarios/{scenario_id}/export/hexaly-excel" in business
     assert "/api/cases/{case_id}/scenarios/{scenario_id}/import/hexaly-excel" in business
@@ -1164,6 +1166,12 @@ def test_business_route_count_is_46() -> None:
     assert "/api/cases/{case_id}/scenarios/{scenario_id}/solver/generate-slots" in business
     assert "/api/cases/{case_id}/scenarios/{scenario_id}/feasibility-map" in business
     assert "/api/cases/{case_id}/scenarios/{scenario_id}/optimize/pareto" in business
+    # #47–#51：阶段 6A-1 新增五条路由
+    assert "/api/cases/{case_id}/scenarios/{scenario_id}/logistics/realistic" in business
+    assert "/api/cases/{case_id}/scenarios/{scenario_id}/logistics/actual-compare" in business
+    assert "/api/cases/{case_id}/logistics/actual-template" in business
+    assert "/api/cases/{case_id}/scenarios/{scenario_id}/export/simio" in business
+    assert "/api/cases/{case_id}/scenarios/{scenario_id}/import/simio" in business
     # #41：情景级 DELETE 与既有 GET 同路径不同方法，需按 methods 断言
     delete_scenario = [
         route
@@ -1172,7 +1180,7 @@ def test_business_route_count_is_46() -> None:
         and "DELETE" in (getattr(route, "methods", None) or set())
     ]
     assert len(delete_scenario) == 1
-    assert len([route for route in app.routes if getattr(route, "path", "").startswith("/api")]) == 47
+    assert len([route for route in app.routes if getattr(route, "path", "").startswith("/api")]) == 52
 
 
 def test_stage5a1_dxf_export_and_from_to_routes(client: TestClient, settings: Settings) -> None:
@@ -2602,5 +2610,349 @@ def test_pareto_accepts_custom_label_on_new_coordinate_endpoint(
 
     edge_ids = {str(edge["edgeId"]) for edge in layout["aisleGraph"]["edges"]}
     assert {"corr-bypass-west", "corr-bypass-east"} <= edge_ids
+
+    assert _benchmark_hashes() == before
+
+
+# ---------------------------------------------------------------------------
+# 阶段 6A-1：#47–#51 真实物流核算、计划实际偏差诊断与 Simio 双向桥
+# ---------------------------------------------------------------------------
+
+DRAFT_6A1_ID = "draft-6a1"
+
+
+def _simio_payload(input_hashes: dict[str, Any]) -> dict[str, Any]:
+    """构造一份合法的 Simio 回传负载（指纹取自 ``#50`` 导出包）。"""
+    return {
+        "meta": {
+            "sourceRunId": "simio-run-6a1",
+            "modelVersion": "Simio 15.2",
+            "sourceTimestamp": "2026-12-27T10:00:00+08:00",
+        },
+        "inputHashes": input_hashes,
+        "desSim": {
+            "shiftCalendar": {"shiftsPerDay": 2, "hoursPerShift": 4.0},
+            "peakFactor": 1.35,
+            "aisleCapacities": [{"edgeId": "e-ws-wm", "capacityTripsPerHr": 24.0}],
+            "equipmentReliability": [
+                {"equipmentId": "eqp-forklift-2t", "mtbfSec": 7200.0, "mttrSec": 600.0}
+            ],
+            "replicationCount": 30,
+        },
+        "dynamicMetrics": {
+            "dailyThroughput": 320.0,
+            "avgWip": 18.5,
+            "avgLeadTimeHr": 2.4,
+            "vehicleWaitPctByEquipment": {"eqp-forklift-2t": 12.5},
+            "avgQueueLengthByEdge": {"e-ws-wm": 0.8},
+        },
+    }
+
+
+def _simio_bytes(input_hashes: dict[str, Any]) -> bytes:
+    return json.dumps(_simio_payload(input_hashes), ensure_ascii=False).encode("utf-8")
+
+
+def test_stage6a1_realistic_logistics_endpoint(client: TestClient, settings: Settings) -> None:
+    """``#47`` 真实物流双口径核算：200 纯内存零写盘，越界与未知字段一律 422。"""
+    before = _benchmark_hashes()
+    url = f"/api/cases/{CASE_ID}/scenarios/s01_baseline/logistics/realistic"
+
+    response = client.post(
+        url,
+        json={
+            "loadFactor": 0.75,
+            "ceilTrips": True,
+            "emptyReturnRatio": 0.5,
+            "emptySpeedMultiplier": 1.1,
+        },
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["caseId"] == CASE_ID
+    assert payload["scenarioId"] == "s01_baseline"
+    assert payload["isHypothetical"] is True
+    assert payload["baseline"]["tvdTotalM"] == pytest.approx(6189.0)
+    assert payload["realistic"]["tvdLoadedM"] == pytest.approx(8246.0)
+    assert payload["realistic"]["tvdEmptyM"] == pytest.approx(4073.5)
+    assert payload["realistic"]["tvdTotalM"] == pytest.approx(12319.5)
+    assert payload["delta"]["tvdDeltaM"] == pytest.approx(6130.5)
+    assert payload["delta"]["annualOpexDelta"] == pytest.approx(47457.007576, abs=1e-3)
+    assert payload["delta"]["opexComparable"] is True
+    forklift = next(
+        item for item in payload["equipmentSummary"] if item["equipmentId"] == "eqp-forklift-2t"
+    )
+    assert forklift["utilizationPct"] == pytest.approx(29.486111, abs=1e-6)
+    assert forklift["grade"] == "normal"
+    flow = next(item for item in payload["flows"] if item["flowId"] == "flow-pr-01")
+    assert flow["baseTrips"] == pytest.approx(20.0)
+    assert flow["effectiveTrips"] == pytest.approx(27.0)
+    assert flow["emptyTrips"] == pytest.approx(13.5)
+
+    # 默认参数（空请求体）等价于理论满载口径，退化为阶段 1 恒等式
+    degenerate = client.post(url)
+    assert degenerate.status_code == 200, degenerate.text
+    assert degenerate.json()["delta"]["tvdDeltaM"] == pytest.approx(0.0)
+
+    assert client.post(url, json={"loadFactor": 0.0}).status_code == 422
+    assert client.post(url, json={"emptyReturnRatio": 1.5}).status_code == 422
+    assert client.post(url, json={"loadFactorByEquipment": {"eqp-unknown": 0.8}}).status_code == 422
+    assert client.post(url, json={"unexpectedField": 1}).status_code == 422
+    assert client.post(f"/api/cases/{CASE_ID}/scenarios/no-such/logistics/realistic").status_code == 404
+
+    assert not settings.db_path.exists()
+    assert _benchmark_hashes() == before
+
+
+def test_stage6a1_actual_template_and_compare(client: TestClient, settings: Settings) -> None:
+    """``#49`` 下载模板 → ``#48`` 回传诊断 200；超 5 MB 转 413、非法扩展名转 400。"""
+    before = _benchmark_hashes()
+    template = client.get(f"/api/cases/{CASE_ID}/logistics/actual-template")
+    assert template.status_code == 200, template.text
+    assert template.headers["content-type"].startswith(XLSX_MIME)
+    assert "attachment" in template.headers["content-disposition"]
+    assert len(template.content) > 1000
+
+    url = f"/api/cases/{CASE_ID}/scenarios/s01_baseline/logistics/actual-compare"
+    response = client.post(url, files={"file": ("actual.xlsx", template.content, XLSX_MIME)})
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["fileName"] == "actual.xlsx"
+    assert payload["rowCount"] == 5
+    assert payload["matchedRowCount"] == 5
+    assert payload["unmatchedRows"] == []
+    assert len(payload["trustSummary"]) == 5
+    assert sum(item["tripSharePct"] for item in payload["trustSummary"]) == pytest.approx(100.0)
+    assert payload["summary"]["plannedTripsTotal"] == pytest.approx(260.0)
+    assert payload["distance"]["plannedTotalDistanceM"] == pytest.approx(1510.0)
+    assert payload["distance"]["actualTotalDistanceM"] == pytest.approx(1736.5)
+    assert payload["distance"]["distanceDeltaPct"] == pytest.approx(15.0)
+    assert payload["deviationThresholdPct"] == pytest.approx(25.0)
+
+    too_large = client.post(
+        url, files={"file": ("big.xlsx", b"x" * (5 * 1024 * 1024 + 1), XLSX_MIME)}
+    )
+    assert too_large.status_code == 413
+    assert too_large.json()["errorCode"] == "FILE_TOO_LARGE"
+
+    unsupported = client.post(url, files={"file": ("note.txt", b"hello", "text/plain")})
+    assert unsupported.status_code == 400
+    assert unsupported.json()["errorCode"] == "UNSUPPORTED_EXTENSION"
+
+    bad_threshold = client.post(
+        url,
+        files={"file": ("actual.xlsx", template.content, XLSX_MIME)},
+        data={"deviationThresholdPct": "0.5"},
+    )
+    assert bad_threshold.status_code == 422
+
+    assert not settings.db_path.exists()
+    assert _benchmark_hashes() == before
+
+
+def test_stage6a1_simio_export_zero_write(client: TestClient, settings: Settings) -> None:
+    """``#50`` 导出 Simio 标准包：JSON 与 6 页签 ``.xlsx`` 均 200 且零写盘。"""
+    before = _benchmark_hashes()
+    url = f"/api/cases/{CASE_ID}/scenarios/s01_baseline/export/simio"
+
+    as_json = client.post(url, json={"format": "json"})
+    assert as_json.status_code == 200, as_json.text
+    package = as_json.json()
+    assert package["meta"]["caseId"] == CASE_ID
+    assert package["meta"]["scenarioId"] == "s01_baseline"
+    assert len(package["stations"]) == 8
+    assert len(package["distanceMatrix"]) == 56
+    assert len(package["demands"]) == 12
+    assert len(package["equipment"]) == 2
+    assert package["desSimConfig"] is None
+    assert set(package["inputHashes"]) == {
+        "anchorSha256",
+        "assumptionsSha256",
+        "layout2dViewSha256",
+        "heatmapViewSha256",
+        "solverViewSha256",
+        "desViewSha256",
+        "blender3dViewSha256",
+    }
+
+    as_xlsx = client.post(url, json={"format": "xlsx", "includeRealistic": True, "loadFactor": 0.75})
+    assert as_xlsx.status_code == 200, as_xlsx.text
+    assert as_xlsx.headers["content-type"].startswith(XLSX_MIME)
+    workbook = load_workbook(io.BytesIO(as_xlsx.content))
+    assert len(workbook.sheetnames) == 6
+
+    assert client.post(url, json={"format": "pdf"}).status_code == 422
+    assert not settings.db_path.exists()
+    assert _benchmark_hashes() == before
+
+
+def test_stage6a1_simio_import_two_phase_and_compare_stale(
+    client: TestClient, settings: Settings
+) -> None:
+    """``#51`` 两阶段写回 + ``#10`` ``simioByScenario``：只读 403 → 预检零写盘 → 落盘 → 校准生效 → 改布局后 ``isStale``。"""
+    before = _benchmark_hashes()
+    exported = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/export/simio", json={"format": "json"}
+    )
+    assert exported.status_code == 200, exported.text
+    raw = _simio_bytes(exported.json()["inputHashes"])
+
+    readonly = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/import/simio",
+        files={"file": ("simio.json", raw, "application/json")},
+        data={"dryRun": "false"},
+    )
+    assert readonly.status_code == 403
+    assert readonly.json()["errorCode"] == "FORBIDDEN_READONLY_BENCHMARK"
+
+    # 未导入前 #10 不含任何 Simio 记录
+    empty_compare = client.post(
+        f"/api/cases/{CASE_ID}/compare", json={"scenarioIds": ["s01_baseline"]}
+    )
+    assert empty_compare.status_code == 200, empty_compare.text
+    assert empty_compare.json()["simioByScenario"] == {}
+
+    cloned = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/clone",
+        json={
+            "newScenarioId": DRAFT_6A1_ID,
+            "scenarioName": "6A-1 仿真校准草稿",
+            "description": "pytest",
+        },
+    )
+    assert cloned.status_code == 201, cloned.text
+
+    url = f"/api/cases/{CASE_ID}/scenarios/{DRAFT_6A1_ID}/import/simio"
+    des_sim_path = (
+        settings.workspaces_dir / CASE_ID / "scenarios" / DRAFT_6A1_ID / "views" / "des_sim.json"
+    )
+
+    preview = client.post(
+        url, files={"file": ("simio.json", raw, "application/json")}, data={"dryRun": "true"}
+    )
+    assert preview.status_code == 200, preview.text
+    preview_payload = preview.json()
+    assert preview_payload["valid"] is True
+    assert preview_payload["issues"] == []
+    assert preview_payload["persisted"] is False
+    assert preview_payload["runId"] is None
+    assert preview_payload["congestionPreview"]["before"]["hasDesSim"] is False
+    assert preview_payload["congestionPreview"]["after"]["hasDesSim"] is True
+    assert not des_sim_path.exists()
+    store = LayoutStore(settings.db_path)
+    try:
+        assert store.list_simio_runs(CASE_ID) == []
+    finally:
+        store.close()
+
+    committed = client.post(
+        url, files={"file": ("simio.json", raw, "application/json")}, data={"dryRun": "false"}
+    )
+    assert committed.status_code == 200, committed.text
+    committed_payload = committed.json()
+    assert committed_payload["persisted"] is True
+    assert committed_payload["runId"].startswith("simio-")
+    assert des_sim_path.exists()
+
+    congestion = client.post(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_6A1_ID}/congestion", json={})
+    assert congestion.status_code == 200, congestion.text
+    assert congestion.json()["hasDesSim"] is True
+    assert congestion.json()["assumptions"]["isUnapprovedAssumption"] is False
+
+    compare_response = client.post(
+        f"/api/cases/{CASE_ID}/compare",
+        json={"scenarioIds": [DRAFT_6A1_ID, "s01_baseline"]},
+    )
+    assert compare_response.status_code == 200, compare_response.text
+    comparison = compare_response.json()
+    assert set(comparison["simioByScenario"]) == {DRAFT_6A1_ID}
+    record = comparison["simioByScenario"][DRAFT_6A1_ID]
+    assert record["sourceRunId"] == "simio-run-6a1"
+    assert record["modelVersion"] == "Simio 15.2"
+    assert record["dynamicMetrics"]["avgWip"] == pytest.approx(18.5)
+    assert set(record["boundHashes"]) == {"anchorSha256", "layout2dViewSha256"}
+    assert record["isStale"] is False
+    # 既有返回字段逐位不变：仍含阶段 1 对比口径的 9 个顶层键 + 新增扩展键
+    assert {
+        "caseId",
+        "caseName",
+        "evaluationPeriod",
+        "periodWorkHours",
+        "periodsPerYear",
+        "baselineScenarioId",
+        "capexAssumption",
+        "rankingRule",
+        "scenarios",
+    } <= set(comparison)
+
+    scenario = client.get(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_6A1_ID}").json()
+    moved = _moved_layout(scenario["views"]["layout_2d"], role_id="role-asm-01", dx=0.5)
+    saved = client.put(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_6A1_ID}/views/layout_2d", json=moved)
+    assert saved.status_code == 200, saved.text
+
+    stale = client.post(
+        f"/api/cases/{CASE_ID}/compare", json={"scenarioIds": [DRAFT_6A1_ID]}
+    )
+    assert stale.status_code == 200, stale.text
+    assert stale.json()["simioByScenario"][DRAFT_6A1_ID]["isStale"] is True
+
+    assert _benchmark_hashes() == before
+
+
+def test_stage6a1_delete_scenario_clears_simio_runs(
+    client: TestClient, settings: Settings
+) -> None:
+    """``#41`` 删除草稿同步清理 ``simio_runs``：同名重建后 ``#10`` 不残留幽灵仿真记录。"""
+    before = _benchmark_hashes()
+    exported = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/export/simio", json={"format": "json"}
+    )
+    assert exported.status_code == 200, exported.text
+    raw = _simio_bytes(exported.json()["inputHashes"])
+
+    clone_body = {
+        "newScenarioId": DRAFT_6A1_ID,
+        "scenarioName": "6A-1 待删除草稿",
+        "description": "pytest",
+    }
+    cloned = client.post(f"/api/cases/{CASE_ID}/scenarios/s01_baseline/clone", json=clone_body)
+    assert cloned.status_code == 201, cloned.text
+
+    committed = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/{DRAFT_6A1_ID}/import/simio",
+        files={"file": ("simio.json", raw, "application/json")},
+        data={"dryRun": "false"},
+    )
+    assert committed.status_code == 200, committed.text
+    assert committed.json()["persisted"] is True
+
+    store = LayoutStore(settings.db_path)
+    try:
+        assert len(store.list_simio_runs(CASE_ID, DRAFT_6A1_ID)) == 1
+    finally:
+        store.close()
+
+    deleted = client.delete(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_6A1_ID}")
+    assert deleted.status_code == 200, deleted.text
+    body = deleted.json()
+    assert body["deleted"] is True
+    assert body["removedRecords"]["simio_runs"] == 1
+    # 既有返回键保持可读：回执 / 寻优任务 / 治理审查仍在同一字典中
+    assert {"receipts", "solver_jobs", "governance_reviews"} <= set(body["removedRecords"])
+
+    store = LayoutStore(settings.db_path)
+    try:
+        assert store.list_simio_runs(CASE_ID, DRAFT_6A1_ID) == []
+        assert store.latest_simio_run(CASE_ID, DRAFT_6A1_ID) is None
+    finally:
+        store.close()
+
+    recloned = client.post(f"/api/cases/{CASE_ID}/scenarios/s01_baseline/clone", json=clone_body)
+    assert recloned.status_code == 201, recloned.text
+    comparison = client.post(
+        f"/api/cases/{CASE_ID}/compare", json={"scenarioIds": [DRAFT_6A1_ID]}
+    )
+    assert comparison.status_code == 200, comparison.text
+    assert comparison.json()["simioByScenario"] == {}
 
     assert _benchmark_hashes() == before
