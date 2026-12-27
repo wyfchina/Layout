@@ -258,6 +258,8 @@ def evaluate_realistic_logistics(
                     "emptyTrips": 0.0,
                     "loadedDistanceM": 0.0,
                     "emptyDistanceM": 0.0,
+                    "loadedLegDistanceM": None,
+                    "emptyLegDistanceM": None,
                     "emptyReturnUnreachable": False,
                     "emptyReturnReason": None,
                     "emptyReturnDetail": "",
@@ -290,6 +292,7 @@ def evaluate_realistic_logistics(
                 gamma = gamma_global
 
         empty_trips = 0.0
+        empty_leg_distance: float | None = None
         empty_distance = 0.0
         empty_hours = 0.0
         empty_unreachable = False
@@ -311,11 +314,13 @@ def evaluate_realistic_logistics(
             reverse = rt.route(graph, dst_point, src_point, spec, obstacles=blocking)
             if reverse.reachable:
                 empty_trips = effective_trips * gamma
-                empty_distance = float(reverse.distance_m)
+                empty_leg_distance = float(reverse.distance_m)
+                # 周期累计空驶距离 = 空驶车次 × 单趟回程距离（与 tvdEmptyM 同口径）
+                empty_distance = empty_trips * empty_leg_distance
                 speed = float(eqp["ratedSpeedMps"]) * float(eqp["effectivenessFactor"]) * speed_multiplier
                 if speed > 0:
-                    empty_hours = empty_trips * (empty_distance / speed) / 3600.0
-                tvd_empty += empty_trips * empty_distance
+                    empty_hours = empty_trips * (empty_leg_distance / speed) / 3600.0
+                tvd_empty += empty_distance
                 for eid in reverse.edge_path:
                     if eid in empty_trips_by_edge:
                         empty_trips_by_edge[eid] += empty_trips
@@ -349,6 +354,8 @@ def evaluate_realistic_logistics(
                 "emptyTrips": _r(empty_trips),
                 "loadedDistanceM": _r(loaded_distance),
                 "emptyDistanceM": _r(empty_distance),
+                "loadedLegDistanceM": _r(float(fe.actual_distance_m)),
+                "emptyLegDistanceM": _r(empty_leg_distance),
                 "emptyReturnUnreachable": empty_unreachable,
                 "emptyReturnReason": empty_reason,
                 "emptyReturnDetail": empty_detail,

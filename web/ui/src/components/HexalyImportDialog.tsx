@@ -1,6 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 
+import { FilePickerField } from './FilePickerField';
 import { api, ApiError } from '../api/client';
 import type { HexalyImportResponse, SolverOptView } from '../api/types';
 import { findRole, useWorkbench } from '../store/useWorkbench';
@@ -175,12 +176,12 @@ export function HexalyImportDialog({
 
               {/* ---------------- 第一步：预检复核（不落盘） ---------------- */}
               <div className="field" style={{ marginBottom: 10 }}>
-                <label htmlFor="hexaly-import-file">第一步：选择工作簿并预检复核（不落盘）</label>
-                <input
+                <FilePickerField
+                  label="第一步：选择工作簿并预检复核（不落盘）"
                   id="hexaly-import-file"
-                  ref={fileInputRef}
-                  type="file"
+                  inputRef={fileInputRef}
                   accept=".xlsx"
+                  fileName={file?.name ?? null}
                   onChange={handleFileChange}
                 />
                 <p className="page-note">仅支持 .xlsx，且不超过 10 MB。</p>

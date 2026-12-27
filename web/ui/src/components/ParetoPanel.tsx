@@ -405,13 +405,16 @@ export function ParetoPanel({
                   <div className="v num">
                     {(paretoJob.budgetLevels ?? []).length > 0
                       ? (paretoJob.budgetLevels ?? []).map((level) => fmt(level, 0)).join(' / ')
-                      : '自动 5 档'}
+                      : '—'}
                   </div>
                 </div>
                 <div className="stat-mini">
                   <div className="l">最多同时开启走廊</div>
                   <div className="v">
-                    {maxOpenCorridorsText(paretoJob.maxOpenCorridors ?? 0)}
+                    {paretoJob.maxOpenCorridors === undefined ||
+                    paretoJob.maxOpenCorridors === null
+                      ? '—'
+                      : maxOpenCorridorsText(paretoJob.maxOpenCorridors)}
                   </div>
                 </div>
                 <div className="stat-mini">
@@ -718,8 +721,9 @@ export function ParetoPanel({
                 </div>
               )}
 
-              <details className="tech-fold" open={isEngineering}>
-                <summary>工程视角：全部预算档位点与原始求解统计</summary>
+              {isEngineering ? (
+                <details className="tech-fold" open>
+                  <summary>工程视角：全部预算档位点与原始求解统计</summary>
                 {allPoints.length === 0 ? (
                   <p className="page-note">后端未返回全部预算档位点。</p>
                 ) : (
@@ -754,8 +758,9 @@ export function ParetoPanel({
                     </table>
                   </div>
                 )}
-                <div className="code-block">{JSON.stringify(paretoJob.solverStats ?? {})}</div>
-              </details>
+                  <div className="code-block">{JSON.stringify(paretoJob.solverStats ?? {})}</div>
+                </details>
+              ) : null}
             </div>
           </>
         )

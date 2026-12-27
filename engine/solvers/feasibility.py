@@ -138,6 +138,30 @@ def _bbox_overlap(
     )
 
 
+def _clearance_needs_exact(
+    bbox: tuple[float, float, float, float],
+    other_bbox: tuple[float, float, float, float],
+    min_distance: Any,
+    max_distance: Any,
+) -> bool:
+    """外包盒间距是否可能触发净距规则；返回 ``False`` 时可跳过精确净距计算。
+
+    外包盒间距是真实边到边净距的**下界**（用于排除「净距不足」），
+    外包盒最远角距是真实净距的**上界**（用于排除「超过最大允许距离」），
+    两侧都排除不掉时才需要精算，判定结果与全量精算完全一致。
+    """
+    dx = max(other_bbox[0] - bbox[2], bbox[0] - other_bbox[2], 0.0)
+    dy = max(other_bbox[1] - bbox[3], bbox[1] - other_bbox[3], 0.0)
+    if min_distance is not None and math.hypot(dx, dy) <= float(min_distance) + DIST_EPS:
+        return True
+    if max_distance is not None:
+        ux = max(abs(other_bbox[0] - bbox[2]), abs(other_bbox[2] - bbox[0]))
+        uy = max(abs(other_bbox[1] - bbox[3]), abs(other_bbox[3] - bbox[1]))
+        if math.hypot(ux, uy) >= float(max_distance) - DIST_EPS:
+            return True
+    return False
+
+
 def ceil_3(value: float) -> float:
     """向上取整到 3 位小数（保证槽位尺寸校验永不误拒合法放置）。"""
     return math.ceil(float(value) * 1000.0 - 1e-9) / 1000.0
@@ -151,6 +175,34 @@ class StaticPolygon:
     display_name: str
     polygon: list[geo.Point]
     bbox: tuple[float, float, float, float]
+
+
+@dataclass(frozen=True)
+class _RotationShape:
+    """某个（工位, 朝向）下的**已旋转局部形状**：栅格热循环只需平移。"""
+
+    polygon_local: list[geo.Point]
+    bbox_local: tuple[float, float, float, float]
+    ports_local: list[geo.Point]
+
+
+def _is_axis_aligned_rect(
+    points: Sequence[geo.Point], bbox: tuple[float, float, float, float]
+) -> bool:
+    """厂房边界是否为轴对齐矩形（4 个顶点恰为外包盒四角）。"""
+    if len(points) != 4:
+        return False
+    x0, y0, x1, y1 = bbox
+    corners = ((x0, y0), (x0, y1), (x1, y0), (x1, y1))
+    matched: set[tuple[float, float]] = set()
+    for px, py in points:
+        for corner in corners:
+            if abs(px - corner[0]) <= geo.EPS and abs(py - corner[1]) <= geo.EPS:
+                matched.add(corner)
+                break
+        else:
+            return False
+    return len(matched) == 4
 
 
 @dataclass(frozen=True)
@@ -190,6 +242,9 @@ class SpatialContext:
         self.aisle_clearance_m = float(aisle_clearance_m)
         self.floor = geo.to_points(layout["floorBoundary"])
         self.floor_is_convex = geo.is_convex(self.floor)
+        # 阶段 5A–6A 审计 P2-02：矩形厂房边界走纯 AABB 极速判定
+        self.floor_bbox = geo.bounding_box(self.floor)
+        self.floor_is_rect = _is_axis_aligned_rect(self.floor, self.floor_bbox)
         self.roles: dict[str, dict[str, Any]] = {
             str(role["id"]): role for role in case.anchors.get("manufacturingRoles", [])
         }
@@ -218,6 +273,19 @@ class SpatialContext:
         self.rules: list[dict[str, Any]] = list(case.anchors.get("spatialConstraintRules", []))
         self.graph = rt.RoadGraph(layout)
         self.blocking = rt.blocking_obstacles(layout)
+        # 阶段 5A–6A 审计 P2-02：阻断障碍预存外包盒，接入段先做 AABB 剔除
+        self._blocking_boxes: list[tuple[list[geo.Point], tuple[float, float, float, float]]] = [
+            (polygon, geo.bounding_box(polygon)) for _obstacle_id, polygon in self.blocking
+        ]
+        # 阶段 5A–6A 审计 P2-02：热循环预计算（规则缓存 / 通道节点元组 / 旋转形状缓存）
+        self._rules_cache: dict[str, list[tuple[dict[str, Any], str]]] = {}
+        self._node_points: list[tuple[str, float, float]] = [
+            (node_id, float(point[0]), float(point[1]))
+            for node_id, point in self.graph.nodes.items()
+        ]
+        self._shape_cache: dict[tuple[str, float], _RotationShape] = {}
+        self._others_cache: dict[tuple[str, tuple[str, ...]], list[str]] = {}
+        self._severity_cache: dict[tuple[str, ...], set[str]] = {}
 
     # -- 名称与规则 -------------------------------------------------------
 
@@ -228,7 +296,10 @@ class SpatialContext:
         return str(role.get("displayName") or role_id)
 
     def rules_for(self, role_id: str) -> list[tuple[dict[str, Any], str]]:
-        """返回与 ``role_id`` 相关的规则及其对手工位 ID。"""
+        """返回与 ``role_id`` 相关的规则及其对手工位 ID（按工位缓存）。"""
+        cached = self._rules_cache.get(role_id)
+        if cached is not None:
+            return cached
         found: list[tuple[dict[str, Any], str]] = []
         for rule in self.rules:
             pair = {str(rule["roleARef"]["id"]), str(rule["roleBRef"]["id"])}
@@ -236,14 +307,67 @@ class SpatialContext:
                 continue
             other = next(item for item in pair if item != role_id)
             found.append((rule, other))
+        self._rules_cache[role_id] = found
         return found
+
+    def _shape_for(self, role_id: str, rotation_deg: float) -> _RotationShape:
+        """按（工位, 朝向）取已旋转局部形状；同一栅格内只算一次旋转。"""
+        rotation = float(rotation_deg)
+        key = (role_id, round(rotation, 9))
+        cached = self._shape_cache.get(key)
+        if cached is not None:
+            return cached
+        base = self.placements[role_id]
+        polygon_local = [
+            geo.rotate_point(local_x, local_y, rotation)
+            for local_x, local_y in geo.to_points(base["footprintPolygon"])
+        ]
+        ports_local = [
+            geo.rotate_point(float(port["localX"]), float(port["localY"]), rotation)
+            for port in (base.get("ioPorts") or [])
+        ]
+        shape = _RotationShape(
+            polygon_local=polygon_local,
+            bbox_local=geo.bounding_box(polygon_local),
+            ports_local=ports_local,
+        )
+        self._shape_cache[key] = shape
+        return shape
+
+    def _nearest_node_point(self, point: geo.Point) -> geo.Point | None:
+        """最近通道节点坐标（与 ``RoadGraph.nearest_node`` 同口径：严格小于才替换）。"""
+        best_dist = math.inf
+        best: geo.Point | None = None
+        px, py = point
+        for _node_id, node_x, node_y in self._node_points:
+            distance = math.hypot(px - node_x, py - node_y)
+            if distance < best_dist - 1e-12:
+                best_dist = distance
+                best = (node_x, node_y)
+        return best
 
     # -- 判定 -------------------------------------------------------------
 
-    def inside_floor(self, polygon: Sequence[geo.Point]) -> bool:
-        """多边形是否完全位于厂房边界内（含凹多边形穿角判定）。"""
+    def inside_floor(
+        self,
+        polygon: Sequence[geo.Point],
+        bbox: tuple[float, float, float, float] | None = None,
+    ) -> bool:
+        """多边形是否完全位于厂房边界内（含凹多边形穿角判定）。
+
+        轴对齐矩形厂房直接走外包盒判定（与逐顶点射线法等价，容差 ``geo.EPS``）。
+        """
         if not polygon:
             return False
+        if self.floor_is_rect:
+            box = bbox if bbox is not None else geo.bounding_box(list(polygon))
+            fx0, fy0, fx1, fy1 = self.floor_bbox
+            return (
+                box[0] >= fx0 - geo.EPS
+                and box[1] >= fy0 - geo.EPS
+                and box[2] <= fx1 + geo.EPS
+                and box[3] <= fy1 + geo.EPS
+            )
         if self.floor_is_convex:
             return all(
                 geo.point_in_polygon(point, self.floor, include_boundary=True) for point in polygon
@@ -256,11 +380,16 @@ class SpatialContext:
         """至少一个端口（无端口取质心）可无穿墙接入最近通道节点。"""
         ports = placement.get("ioPorts", []) or []
         points = [geo.placement_port_world(placement, port) for port in ports]
-        if not points:
-            points = [geo.polygon_centroid(list(polygon))]
-        for point in points:
-            node_id, _distance, projection = self.graph.nearest_node(point)
-            if node_id is None:
+        return self._points_accessible(points, polygon)
+
+    def _points_accessible(
+        self, points: Sequence[geo.Point], polygon: Sequence[geo.Point]
+    ) -> bool:
+        """给定候选接入点（无端口取质心），是否至少一个可无穿墙接入最近通道节点。"""
+        candidates = list(points) or [geo.polygon_centroid(list(polygon))]
+        for point in candidates:
+            projection = self._nearest_node_point(point)
+            if projection is None:
                 continue
             if not self._access_blocked(point, projection):
                 return True
@@ -270,10 +399,19 @@ class SpatialContext:
         """接入段是否穿越阻断障碍（与 ``routing._access_hits_obstacle`` 同口径）。"""
         if math.dist(point, node_point) <= geo.EPS:
             return False
-        return any(
-            geo.segment_intersects_polygon(point, node_point, polygon)
-            for _obstacle_id, polygon in self.blocking
-        )
+        sx0, sx1 = (point[0], node_point[0]) if point[0] <= node_point[0] else (node_point[0], point[0])
+        sy0, sy1 = (point[1], node_point[1]) if point[1] <= node_point[1] else (node_point[1], point[1])
+        for polygon, bbox in self._blocking_boxes:
+            if (
+                sx1 < bbox[0] - geo.EPS
+                or sx0 > bbox[2] + geo.EPS
+                or sy1 < bbox[1] - geo.EPS
+                or sy0 > bbox[3] + geo.EPS
+            ):
+                continue
+            if geo.segment_intersects_polygon(point, node_point, polygon):
+                return True
+        return False
 
     def candidate_placement(
         self, role_id: str, x: float, y: float, rotation_deg: float
@@ -297,11 +435,25 @@ class SpatialContext:
         require_aisle_access: bool = True,
         rule_severities: Sequence[str] = ("hard_gate", "warning"),
     ) -> ScreenResult:
-        """对单个候选放置执行六类空间判定，返回三态、中文原因与工程码。"""
-        placement = self.candidate_placement(role_id, x, y, rotation_deg)
-        polygon = geo.placement_world_polygon(placement)
-        bbox = geo.bounding_box(polygon)
-        others = [item for item in dict.fromkeys(other_role_ids) if item != role_id]
+        """对单个候选放置执行六类空间判定，返回三态、中文原因与工程码。
+
+        阶段 5A–6A 审计 P2-02：轮廓与端口按（工位, 朝向）预计算旋转后的局部形状，
+        每格只做平移；规则、对手工位与严重度集合均走缓存。
+        """
+        shape = self._shape_for(role_id, rotation_deg)
+        polygon = [(local_x + x, local_y + y) for local_x, local_y in shape.polygon_local]
+        bbox = (
+            shape.bbox_local[0] + x,
+            shape.bbox_local[1] + y,
+            shape.bbox_local[2] + x,
+            shape.bbox_local[3] + y,
+        )
+
+        others_key = (role_id, tuple(other_role_ids))
+        others = self._others_cache.get(others_key)
+        if others is None:
+            others = [item for item in dict.fromkeys(other_role_ids) if item != role_id]
+            self._others_cache[others_key] = others
 
         reasons: list[str] = []
         codes: list[str] = []
@@ -313,7 +465,7 @@ class SpatialContext:
             keys.append(reason_key)
 
         # 1) 越界（含凹多边形穿角）
-        if not self.inside_floor(polygon):
+        if not self.inside_floor(polygon, bbox):
             _add(REASON_OUT_OF_BOUNDS, "超出厂房边界")
 
         # 2) 障碍碰撞（全部障碍，不论 blocksRouting）
@@ -341,7 +493,11 @@ class SpatialContext:
                 _add(REASON_AISLE, f"占用{envelope.display_name}")
 
         # 5) 净距规则（hard_gate → 不可行；其余等级 → 预警）
-        allowed_severities = {str(item) for item in rule_severities}
+        severities_key = tuple(str(item) for item in rule_severities)
+        allowed_severities = self._severity_cache.get(severities_key)
+        if allowed_severities is None:
+            allowed_severities = set(severities_key)
+            self._severity_cache[severities_key] = allowed_severities
         for rule, other_id in self.rules_for(role_id):
             if other_id not in others or str(rule.get("severity")) not in allowed_severities:
                 continue
@@ -349,14 +505,16 @@ class SpatialContext:
             if station is None:
                 continue
             basis = str(rule.get("distanceBasis", "edge_to_edge"))
-            distance = (
-                geo.polygon_edge_distance(polygon, station.polygon)
-                if basis == "edge_to_edge"
-                else geo.polygon_center_distance(polygon, station.polygon)
-            )
             min_distance = rule.get("minDistanceM")
             max_distance = rule.get("maxDistanceM")
             severity = str(rule.get("severity"))
+            if basis == "edge_to_edge":
+                # P2-02：先用外包盒间距剔除不可能触发规则的组合（判定结果不变）
+                if not _clearance_needs_exact(bbox, station.bbox, min_distance, max_distance):
+                    continue
+                distance = geo.polygon_edge_distance(polygon, station.polygon)
+            else:
+                distance = geo.polygon_center_distance(polygon, station.polygon)
             if min_distance is not None and distance + DIST_EPS < float(min_distance):
                 text = (
                     f"与{station.display_name}净距 {distance:.2f} m，"
@@ -374,8 +532,10 @@ class SpatialContext:
                 _add(REASON_HARD_GATE if severity == "hard_gate" else REASON_WARNING, text)
 
         # 6) 走廊端口接入
-        if require_aisle_access and not self.aisle_accessible(placement, polygon):
-            _add(REASON_NO_ACCESS, "端口无法无遮挡接入走廊")
+        if require_aisle_access:
+            port_points = [(local_x + x, local_y + y) for local_x, local_y in shape.ports_local]
+            if not self._points_accessible(port_points, polygon):
+                _add(REASON_NO_ACCESS, "端口无法无遮挡接入走廊")
 
         # 同一原因可能命中多个对象（如多条走廊包络），按 (原因, 工程码) 去重保持业务可读性
         deduped: list[tuple[str, str]] = []
@@ -492,6 +652,17 @@ def _screen_grid(
 ) -> list[tuple[float, float, ScreenResult]]:
     """栅格化筛查：仅返回中心点落在厂房边界内的格。"""
     cells: list[tuple[float, float, ScreenResult]] = []
+    if context.floor_is_rect:
+        fx0, fy0, fx1, fy1 = context.floor_bbox
+        inside_xs = [x for x in xs if fx0 - geo.EPS <= x <= fx1 + geo.EPS]
+        inside_ys = [y for y in ys if fy0 - geo.EPS <= y <= fy1 + geo.EPS]
+        for x in inside_xs:
+            for y in inside_ys:
+                result = context.screen_placement(
+                    role_id, x, y, rotation_deg, other_role_ids=other_role_ids
+                )
+                cells.append((round(x, 4), round(y, 4), result))
+        return cells
     for x in xs:
         for y in ys:
             if not geo.point_in_polygon((x, y), context.floor, include_boundary=True):

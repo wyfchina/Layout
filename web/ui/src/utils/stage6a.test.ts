@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type {
+  ActualCompareDistance,
   ActualDeviationRow,
   Layout2D,
   SimioCongestionBrief,
@@ -13,10 +14,16 @@ import type {
 } from '../api/types';
 import {
   ACTUAL_FILE_LIMITS,
+  CONGESTION_CALIBRATED_TEXT,
+  CONGESTION_STALE_HINT,
+  CONGESTION_STALE_TEXT,
+  CONGESTION_UNAPPROVED_TEXT,
+  COVERED_DISTANCE_LABEL,
   DEVIATION_THRESHOLD_LIMITS,
   EMPTY_RETURN_PRESETS,
   LOAD_FACTOR_PRESETS,
   OPEX_NOT_COMPARABLE_TEXT,
+  PARTIAL_SAMPLE_BADGE_TEXT,
   READONLY_COMMIT_HINT,
   SIMIO_FRESH_TEXT,
   SIMIO_STALE_TEXT,
@@ -28,13 +35,17 @@ import {
   calibrationSourceText,
   canCommitSimio,
   congestionCompareRows,
+  congestionSimioBadge,
+  coveredCompareText,
   defaultRealisticParams,
   deviationCategoryLabel,
   deviationTone,
+  distanceDualView,
   distanceText,
   filterDeviations,
   fleetDeltaText,
   fleetDeltaTone,
+  fullPlanDistanceText,
   hoursText,
   leadTimeText,
   maxQueueLength,
@@ -649,5 +660,147 @@ describe('五、业务视角脱敏（默认视角零内部编号 / 英文枚举�
     expect(stage6aBusinessText(null)).toBe('');
     expect(stage6aBusinessText('')).toBe('');
     expect(simioWarningBusinessText(undefined)).toBe('');
+  });
+});
+
+/* ===========================================================================
+ * 阶段 5A–6A 审计整改：P1-01 距离双口径 / P1-02 拥堵页仿真过期徽标
+ * ========================================================================= */
+
+/** 单条台账（收货月台→原料货架区 40 趟）实测回执：全计划 6090 m、实际 480 m */
+const PARTIAL_DISTANCE: ActualCompareDistance = {
+  plannedTotalDistanceM: 6090,
+  actualTotalDistanceM: 480,
+  distanceDeltaPct: -92.118227,
+  fullPlannedTotalDistanceM: 6090,
+  coveredPlannedTotalDistanceM: 240,
+  fullDistanceDeltaPct: -92.118227,
+  coveredDistanceDeltaPct: 100,
+  plannedPairCount: 11,
+  coveredPlannedPairCount: 1,
+  plannedRouteCoveragePct: 9.090909,
+  plannedTripsCoveragePct: 7.692308,
+  isPartialSample: true,
+};
+
+describe('阶段 5A–6A 审计 P1-01：距离双口径视图', () => {
+  it('新字段优先：全计划总距与同范围计划总距分别列示', () => {
+    const view = distanceDualView(PARTIAL_DISTANCE);
+    expect(view).not.toBeNull();
+    expect(view?.fullPlannedM).toBe(6090);
+    expect(view?.actualM).toBe(480);
+    expect(view?.fullDeltaPct).toBe(-92.118227);
+    expect(view?.coveredPlannedM).toBe(240);
+    expect(view?.coveredDeltaPct).toBe(100);
+    expect(view?.routeCoveragePct).toBe(9.090909);
+    expect(view?.tripsCoveragePct).toBe(7.692308);
+    expect(view?.isPartialSample).toBe(true);
+  });
+
+  it('全计划文案绝不把抽样计划距离当作全厂总计划距离', () => {
+    const view = distanceDualView(PARTIAL_DISTANCE)!;
+    const full = fullPlanDistanceText(view);
+    expect(full).toBe('全计划 6,090.0 m vs 实际 480.0 m');
+    expect(full).not.toContain('240.0');
+    const covered = coveredCompareText(view);
+    expect(covered).toContain(COVERED_DISTANCE_LABEL);
+    expect(covered).toContain('计划 240.0 m vs 实际 480.0 m');
+    expect(covered).toContain('覆盖率 9.09%');
+    expect(PARTIAL_SAMPLE_BADGE_TEXT).toBe('部分抽样台账');
+  });
+
+  it('全覆盖台账不渲染同范围对比卡', () => {
+    const view = distanceDualView({ ...PARTIAL_DISTANCE, isPartialSample: false });
+    expect(view?.isPartialSample).toBe(false);
+    expect(coveredCompareText(view!)).toBeNull();
+  });
+
+  it('旧后端仅给兼容键时回退，且不伪造同范围口径', () => {
+    const legacy: Partial<ActualCompareDistance> = {
+      plannedTotalDistanceM: 6090,
+      actualTotalDistanceM: 480,
+      distanceDeltaPct: -92.118227,
+    };
+    const view = distanceDualView(legacy);
+    expect(view?.fullPlannedM).toBe(6090);
+    expect(view?.fullDeltaPct).toBe(-92.118227);
+    expect(view?.coveredPlannedM).toBeNull();
+    expect(view?.isPartialSample).toBe(false);
+    expect(coveredCompareText(view!)).toBeNull();
+  });
+
+  it('部分抽样但同范围字段缺失时不渲染同范围卡（不做前端估算）', () => {
+    const view = distanceDualView({
+      plannedTotalDistanceM: 6090,
+      actualTotalDistanceM: 480,
+      distanceDeltaPct: -92.118227,
+      isPartialSample: true,
+    });
+    expect(coveredCompareText(view!)).toBeNull();
+  });
+
+  it('缺关键字段返回 null', () => {
+    expect(distanceDualView(null)).toBeNull();
+    expect(distanceDualView(undefined)).toBeNull();
+    expect(distanceDualView({ plannedTotalDistanceM: 6090 })).toBeNull();
+    expect(distanceDualView({ actualTotalDistanceM: 480 })).toBeNull();
+  });
+});
+
+describe('阶段 5A–6A 审计 P1-02：拥堵页仿真校准徽标', () => {
+  it('绑定指纹与当前布局不符一律黄色待重跑，绝不洗白为已校准', () => {
+    const badge = congestionSimioBadge({
+      hasDesSim: true,
+      isUnapprovedAssumption: false,
+      simioStale: true,
+      simioCalibrationStatus: 'stale',
+    });
+    expect(badge.tone).toBe('warn');
+    expect(badge.text).toBe(CONGESTION_STALE_TEXT);
+    expect(badge.hint).toBe(CONGESTION_STALE_HINT);
+  });
+
+  it('simioStale 或 simioCalibrationStatus 任一为过期即判定过期', () => {
+    expect(
+      congestionSimioBadge({
+        hasDesSim: true,
+        isUnapprovedAssumption: false,
+        simioStale: true,
+      }).text,
+    ).toBe(CONGESTION_STALE_TEXT);
+    expect(
+      congestionSimioBadge({
+        hasDesSim: true,
+        isUnapprovedAssumption: false,
+        simioCalibrationStatus: 'stale',
+      }).text,
+    ).toBe(CONGESTION_STALE_TEXT);
+  });
+
+  it('仅在有仿真参数、非未批准假设且未过期时显示绿色已校准', () => {
+    const badge = congestionSimioBadge({
+      hasDesSim: true,
+      isUnapprovedAssumption: false,
+      simioStale: false,
+      simioCalibrationStatus: 'calibrated',
+    });
+    expect(badge.tone).toBe('ok');
+    expect(badge.text).toBe(CONGESTION_CALIBRATED_TEXT);
+    expect(badge.hint).toBeNull();
+  });
+
+  it('无仿真参数或仍为未批准假设一律黄色基于未批准假设', () => {
+    expect(congestionSimioBadge({ hasDesSim: false, isUnapprovedAssumption: false }).text).toBe(
+      CONGESTION_UNAPPROVED_TEXT,
+    );
+    const unapproved = congestionSimioBadge({
+      hasDesSim: true,
+      isUnapprovedAssumption: true,
+      simioStale: false,
+      simioCalibrationStatus: 'none',
+    });
+    expect(unapproved.tone).toBe('warn');
+    expect(unapproved.text).toBe(CONGESTION_UNAPPROVED_TEXT);
+    expect(unapproved.hint).toBeNull();
   });
 });

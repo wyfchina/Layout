@@ -17,6 +17,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { FilePickerField } from './FilePickerField';
 import { api, ApiError } from '../api/client';
 import type { SimioExportFormat, SimioImportResponse } from '../api/types';
 import { useWorkbench } from '../store/useWorkbench';
@@ -50,12 +51,14 @@ const EXPORT_FORMATS: ReadonlyArray<{ key: SimioExportFormat; label: string; hin
   {
     key: 'xlsx',
     label: '6 页签中文 Excel 工作簿（推荐）',
-    hint: '含工位、通道图、距离矩阵、搬运需求、设备与仿真配置 6 个中文页签，可直接交付仿真建模。',
+    hint:
+      '6 页签中文 Excel 工作簿包含工位清单、真实避障站间距离矩阵、搬运需求与设备参数，适合快速建模与人工复核；' +
+      '如需完整通道节点/边拓扑与通道编号（用于精细重建路网及结果回传），请配套导出标准 JSON 数据包。',
   },
   {
     key: 'json',
     label: '标准 JSON 数据包',
-    hint: '结构化数据包，适合脚本化导入仿真工具。',
+    hint: '结构化数据包，含完整通道节点/边拓扑与通道编号，适合脚本化导入仿真工具与结果回传。',
   },
 ];
 
@@ -159,7 +162,11 @@ export function SimioBridgeDialog({ open, onOpenChange, mode, onCommitted }: Sim
     setError(null);
     try {
       const { filename } = await api.exportSimioPackage(caseId, scenarioId, body);
-      pushToast(`Simio 仿真包已开始下载：${filename}`, 'ok');
+      // 阶段 5A–6A 审计 P2-04：业务视角不直出英文技术文件名
+      pushToast(
+        isEngineering ? `已开始下载 Simio 仿真数据包：${filename}` : '已开始下载 Simio 仿真数据包',
+        'ok',
+      );
       onOpenChange(false);
     } catch (caught) {
       setError(
@@ -189,7 +196,11 @@ export function SimioBridgeDialog({ open, onOpenChange, mode, onCommitted }: Sim
         setPreview(response);
         return;
       }
-      pushToast('仿真校准已写回草稿，拥堵口径与对比表已刷新', 'ok');
+      if (response.hasSourceHashMismatch) {
+        pushToast('仿真校准已写回草稿；来源指纹与当前布局不一致，已标记为待重跑仿真', 'warn');
+      } else {
+        pushToast('仿真校准已写回草稿，拥堵口径与对比表已刷新', 'ok');
+      }
       await onCommitted?.();
       onOpenChange(false);
     } catch (caught) {
@@ -235,7 +246,7 @@ export function SimioBridgeDialog({ open, onOpenChange, mode, onCommitted }: Sim
             {mode === 'export' ? (
               <>
                 <p className="panel-lead">
-                  导出当前情景的工位、通道图、距离矩阵、搬运需求与设备清单，供 Simio 建模；导出零写盘。
+                  导出当前情景的工位清单、真实避障站间距离矩阵、搬运需求与设备参数，供 Simio 建模；导出零写盘。
                 </p>
 
                 <div className="field" style={{ marginBottom: 10 }}>
@@ -300,6 +311,10 @@ export function SimioBridgeDialog({ open, onOpenChange, mode, onCommitted }: Sim
                 <p className="page-note">
                   附带真实搬运需求时，导出包中的每条需求会附带按装载率放大后的有效趟次与空驶距离，供仿真侧直接建模。
                 </p>
+                <p className="page-note">
+                  交付边界：Excel 工作簿不含完整通道节点/边拓扑与通道编号；需要精细重建路网或回传结果时，
+                  请配套导出标准 JSON 数据包（两份可同时下载）。
+                </p>
               </>
             ) : (
               <>
@@ -309,12 +324,12 @@ export function SimioBridgeDialog({ open, onOpenChange, mode, onCommitted }: Sim
                 </p>
 
                 <div className="field" style={{ marginBottom: 10 }}>
-                  <label htmlFor="simio-import-file">第一步：选择回传数据包并预检（不落盘）</label>
-                  <input
+                  <FilePickerField
+                    label="第一步：选择回传数据包并预检（不落盘）"
                     id="simio-import-file"
-                    ref={fileInputRef}
-                    type="file"
+                    inputRef={fileInputRef}
                     accept=".json"
+                    fileName={file?.name ?? null}
                     onChange={(event) => {
                       setFile(event.target.files?.[0] ?? null);
                       setPreview(null);
@@ -351,6 +366,20 @@ export function SimioBridgeDialog({ open, onOpenChange, mode, onCommitted }: Sim
                         {validation.detail}
                       </p>
                     </div>
+
+                    {/* 阶段 5A–6A 审计 P1-02：来源指纹不一致提示（写回后仍为待重跑，绝不洗白） */}
+                    {preview.hasSourceHashMismatch ? (
+                      <div className="rule-card warning" style={{ marginTop: 10 }}>
+                        <div className="rule-card-head">
+                          <span>来源指纹与当前布局不一致</span>
+                          <span className="mini-pill pill-warn">待重跑仿真</span>
+                        </div>
+                        <p className="page-note" style={{ margin: 0 }}>
+                          该回传包来自旧版布局。写回后仿真参数会被标记为「基于旧版布局（待重跑仿真）」，
+                          对比页与拥堵页会同步显示待重跑状态，不会被洗白为「已校准」。
+                        </p>
+                      </div>
+                    ) : null}
 
                     {/* 拥堵校准前后对比卡 */}
                     <div className="panel-card" style={{ marginTop: 10 }}>

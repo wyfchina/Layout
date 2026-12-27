@@ -3,6 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import * as Tabs from '@radix-ui/react-tabs';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 
+import { FilePickerField } from './FilePickerField';
 import { api, ApiError } from '../api/client';
 import type {
   AuthorityStatusDefault,
@@ -504,11 +505,11 @@ function ImportDialog() {
               <Tabs.Content value="excel" className="tab-body">
                 <div className="form-row">
                   <div className="field">
-                    <label htmlFor="import-excel-file">选择 .xlsx 台账文件</label>
-                    <input
+                    <FilePickerField
+                      label="选择 .xlsx 台账文件"
                       id="import-excel-file"
-                      type="file"
                       accept=".xlsx"
+                      fileName={excelFile?.name ?? null}
                       onChange={(event) => setExcelFile(event.target.files?.[0] ?? null)}
                     />
                   </div>
@@ -540,11 +541,11 @@ function ImportDialog() {
               <Tabs.Content value="cdm" className="tab-body">
                 <div className="form-row">
                   <div className="field">
-                    <label htmlFor="import-cdm-file">选择 .json 快照文件</label>
-                    <input
+                    <FilePickerField
+                      label="选择 .json 快照文件"
                       id="import-cdm-file"
-                      type="file"
                       accept=".json"
+                      fileName={cdmFile?.name ?? null}
                       onChange={(event) => setCdmFile(event.target.files?.[0] ?? null)}
                     />
                   </div>

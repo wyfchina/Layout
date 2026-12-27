@@ -1,0 +1,287 @@
+{
+  "generatedAt": "2026-12-27T09:33:22.016Z",
+  "results": [
+    {
+      "id": "SETUP",
+      "name": "隔离草稿与夹具准备（布局 A 导出包 → 布局 B 改版 → 旧包夹具）",
+      "pass": true,
+      "detail": {
+        "movedRole": {
+          "roleId": "role-wh-raw",
+          "posX": 12.5,
+          "posY": 6
+        },
+        "afterPosX": 12.5,
+        "hashA": "ec0651712dc4a84f11cf3b0cd7b1c3c8772528a8c85f78dd7014a2dc3f8034bb",
+        "hashB": "f9e1cb974331490b5819e0626d010cb3977a4a9fe6909f2fbbae2a666a51ab0a"
+      }
+    },
+    {
+      "id": "ENV",
+      "name": "隔离前端 1440×900 加载",
+      "pass": true,
+      "detail": {
+        "viewport": {
+          "w": 1440,
+          "h": 900
+        }
+      }
+    },
+    {
+      "id": "P1-04",
+      "name": "真实搬运明细「空驶总距」求和 == 顶部卡片「空驶」总额",
+      "pass": true,
+      "detail": {
+        "cardEmpty": 4073.5,
+        "sum": 4073.5,
+        "rows": 13,
+        "skipped": 0,
+        "headers": [
+          "流线",
+          "起点 → 终点",
+          "原趟次",
+          "有效重车趟次",
+          "空车趟次",
+          "重车总距 m",
+          "空驶总距 m",
+          "重车工时",
+          "空驶工时",
+          "空车回程"
+        ],
+        "tolerance": 0.7,
+        "diff": 0
+      }
+    },
+    {
+      "id": "P1-01",
+      "name": "单条台账：全计划 6,090.0 m vs 实际 480.0 m（-92.12%）+ 同范围对比 + 部分抽样徽标",
+      "pass": true,
+      "detail": {
+        "fullPlan": true,
+        "actual": true,
+        "fullDelta": true,
+        "coveredCard": true,
+        "coveredPlanned": true,
+        "partialBadge": true,
+        "coveragePct": true,
+        "notFake100": true
+      }
+    },
+    {
+      "id": "P1-02a",
+      "name": "导入预检提示来源指纹与当前布局不一致",
+      "pass": true,
+      "detail": {
+        "ready": true
+      }
+    },
+    {
+      "id": "P1-02b",
+      "name": "写回后 Toast 明确标记待重跑仿真",
+      "pass": true,
+      "detail": {
+        "toasts": [
+          "仿真校准已写回草稿；来源指纹与当前布局不一致，已标记为待重跑仿真"
+        ],
+        "buttonDisabled": false
+      }
+    },
+    {
+      "id": "P1-02c",
+      "name": "拥堵页签显示黄色「仿真参数基于旧版布局（待重跑仿真）」且不出现绿色已校准",
+      "pass": true,
+      "detail": {
+        "staleBadge": true,
+        "greenCalibrated": false
+      }
+    },
+    {
+      "id": "P1-02d",
+      "name": "对比页同一草稿同样显示仿真过期/待重跑",
+      "pass": true,
+      "detail": {
+        "stale": true,
+        "greenCalibrated": false
+      }
+    },
+    {
+      "id": "P2-03",
+      "name": "Pareto 扫描摘要显示「最多同时开启走廊 1 条」与真实最大可投入金额（非「—」）",
+      "pass": true,
+      "detail": {
+        "budgetLevels": "0 / 75 / 150 / 225 / 300",
+        "maxOpenCorridors": "1 条",
+        "maxInvestment": "300 元",
+        "text": "扫描口径\n预算档位（元）\n0 / 75 / 150 / 225 / 300\n最多同时开启走廊\n1 条\n最大可投入\n300 元\n投入口径\n基于未批准估算\nPareto 前沿\n3,159.0\n3,159.5\n3,160.0\n3,160.5\n3,161.0\n-1\n-1\n0\n1\n1\n总投入（元）\n主力工艺实际总距（m/日，越低越好）\n现状零投入\n预算筛选：1 元\n投入 0 元 · 主力工艺实际总距 3,160.0 m/日 · 较现状 0.00% · 开启走廊：未开启备选走廊",
+        "hasEngineeringFold": false,
+        "hasOrtools": false
+      }
+    },
+    {
+      "id": "P2-04a",
+      "name": "采纳弹窗业务视角隐藏技术编号输入框并提示自动生成",
+      "pass": true,
+      "detail": {
+        "hasDialog": true,
+        "techIdInput": 0,
+        "businessFields": 2,
+        "autoNote": true,
+        "techLabel": false,
+        "text": "采纳为草稿\n关闭\n\n采纳后只在可写工作区生成新草稿：权威状态强制为「候选未批准」、时间组为「推演建议」，并记录来源情景与寻优任务编号；当前情景与基准案例不会被修改。\n\n草稿编号由系统自动生成，无需填写（切到工程视角可查看或自定义）。\n\n草稿情景名称\n说明（可选）\n取消\n采纳为草稿"
+      }
+    },
+    {
+      "id": "P2-05a",
+      "name": "连续 3 次导出后 Toast 队列 ≤ 2 条且业务视角无英文技术文件名",
+      "pass": true,
+      "detail": {
+        "toasts": [
+          "已开始下载分层 DXF 图纸"
+        ],
+        "exportTimes": [
+          1817,
+          1823,
+          1818
+        ]
+      }
+    },
+    {
+      "id": "P2-04b",
+      "name": "DXF 导出弹窗业务视角不直出内部编号/英文技术串",
+      "pass": true,
+      "detail": {
+        "sample": "导出分层 DXF 工程图\n\n导出 AutoCAD R2010 ASCII DXF，按标准图层分层，可在 AutoCAD、浩辰 CAD 与中望 CAD 中按层开关并二次编辑。导出为只读动作，不写盘、不改动任何数据。\n\n图种\n当前平面定位图\n物流路径与强度分析图\n设备搬迁对比图\n\n车间平面汇报、设计院底图接续与后续二次导入\n\n导出单位\n毫米 (mm)\n米 (m)\n\n1 个图纸单位 = 1 毫米，适合设"
+      }
+    },
+    {
+      "id": "P2-05b",
+      "name": "连续 3 次导出后（弹窗仍打开）Toast 不遮挡弹窗标题与图种区",
+      "pass": true,
+      "detail": {
+        "toasts": [
+          {
+            "text": "已开始下载分层 DXF 图纸",
+            "x": 1224,
+            "y": 52,
+            "w": 200,
+            "h": 34.75
+          }
+        ],
+        "targets": [
+          {
+            "name": "弹窗标题",
+            "x": 517,
+            "y": 76,
+            "w": 139.40625,
+            "h": 21.75
+          },
+          {
+            "name": "图种区",
+            "x": 517,
+            "y": 192,
+            "w": 406,
+            "h": 140.75
+          }
+        ],
+        "overlaps": []
+      }
+    },
+    {
+      "id": "P2-05c",
+      "name": "关闭后重新打开弹窗再导出，Toast 仍不遮挡标题与图种区",
+      "pass": true,
+      "detail": {
+        "toasts": [
+          {
+            "text": "已开始下载分层 DXF 图纸",
+            "x": 1224,
+            "y": 52,
+            "w": 200,
+            "h": 34.75
+          }
+        ],
+        "targets": [
+          {
+            "name": "弹窗标题",
+            "x": 517,
+            "y": 76,
+            "w": 139.40625,
+            "h": 21.75
+          },
+          {
+            "name": "图种区",
+            "x": 517,
+            "y": 192,
+            "w": 406,
+            "h": 140.75
+          }
+        ],
+        "overlaps": []
+      }
+    },
+    {
+      "id": "P2-06",
+      "name": "Simio 导出说明诚实声明 Excel 不含完整通道拓扑并引导配套 JSON",
+      "pass": true,
+      "detail": {
+        "sample": "导出 Simio 仿真包\n关闭\n\n导出当前情景的工位清单、真实避障站间距离矩阵、搬运需求与设备参数，供 Simio 建模；导出零写盘。\n\n导出格式\n6 页签中文 Excel 工作簿（推荐）\n标准 JSON 数据包\n\n6 页签中文 Excel 工作簿包含工位清单、真实避障站间距离矩阵、搬运需求与设备参数，适合快速建模与人工复核；如需完整通道节点/边拓扑与通道编号（用于精细重建路网及结果回传），请配套导出标准 JSON 数据包。\n\n附带真实搬运需求（装载率与空驶）\n\n附带真实搬运需求时，导出包中的每条需求会附带按装载率放大后的有效趟次与空驶距离，供仿真侧直接建模。\n\n交付边界：Excel 工作簿不含完整通道节点/边拓扑与通道编号；需要精细重建路网或回传结果时， 请配套导出标准 JSON 数据包（两份可同时下载）。\n\n取消\n立即下载"
+      }
+    },
+    {
+      "id": "P2-04c",
+      "name": "Simio 导出成功 Toast 业务视角仅中文提示、无文件名",
+      "pass": true,
+      "detail": {
+        "toasts": [
+          "已开始下载 Simio 仿真数据包"
+        ]
+      }
+    },
+    {
+      "id": "P2-02a",
+      "name": "可行域后端计算 elapsedMs 中位数 < 200 ms（优化前基线 292.163 ms）",
+      "pass": true,
+      "detail": {
+        "elapsedMs": [
+          55.814,
+          88.54,
+          86.637,
+          72.801,
+          80.556,
+          100.084,
+          86.638
+        ],
+        "elapsedMedian": 86.637,
+        "baselineMedian": 292.163
+      }
+    },
+    {
+      "id": "P2-02b",
+      "name": "可行域完整 HTTP 中位数 < 200 ms（未达标，如实记录）",
+      "pass": false,
+      "detail": {
+        "httpMs": [
+          202.76,
+          281.34,
+          296.13,
+          257.11,
+          293.81,
+          341.89,
+          332.75
+        ],
+        "httpMedian": 293.81,
+        "controlGetScenarioHttpMs": [
+          234.71,
+          199.6,
+          238.4,
+          223.29,
+          226.68,
+          224.81,
+          233.6
+        ],
+        "controlMedian": 226.68,
+        "note": "对照端点 GET scenario（不含可行域计算）同样约 300 ms，说明固定开销来自案例包加载与评估序列化，与本次热循环优化无关。"
+      }
+    }
+  ]
+}

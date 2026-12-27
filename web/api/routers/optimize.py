@@ -472,13 +472,18 @@ def run_scenario_congestion(
     body: CongestionRequest,
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    """无副作用高峰拥堵推演（缺 ``des_sim.json`` 时回退未批准假设并显式标注）。"""
+    """无副作用高峰拥堵推演（缺 ``des_sim.json`` 时回退未批准假设并显式标注）。
+
+    阶段 5A–6A 审计 P1-02：顶层附带 ``simioStale`` 与 ``simioCalibrationStatus``
+    （``calibrated`` / ``stale`` / ``none``），与对比页 ``#10 simioByScenario.isStale`` 完全同源
+    （``simio_runs`` 绑定指纹 vs 当前情景实时指纹），跨页面过期状态统一。数据库不存在时保持零副作用。
+    """
     locator = resolve_case(settings, case_id)
     ref = resolve_scenario(locator, scenario_id)
     mode = subjective_mode_or_400(body.subjectiveMode)
 
     try:
-        return congestion(
+        report = congestion(
             ref.package,
             ref.scenario,
             peak_factor_override=body.peakFactorOverride,
@@ -487,3 +492,30 @@ def run_scenario_congestion(
         )
     except ValueError as exc:
         raise ApiError(400, "INVALID_PARAMETER", str(exc)) from exc
+
+    simio_row: dict[str, Any] | None = None
+    if settings.db_path.exists():
+        store = LayoutStore(settings.db_path)
+        try:
+            simio_row = store.latest_simio_run(case_id, scenario_id)
+        finally:
+            store.close()
+
+    if simio_row is None:
+        simio_stale = False
+        calibration_status = "none"
+    else:
+        current_hashes = compute_input_hashes(ref.package.case_dir, ref.scenario.scenario_dir)
+        bound = {
+            "anchorSha256": simio_row["anchorSha256"],
+            "layout2dViewSha256": simio_row["layoutSha256"],
+        }
+        simio_stale = any(
+            str(bound[key]) != str(current_hashes.get(key))
+            for key in ("anchorSha256", "layout2dViewSha256")
+        )
+        calibration_status = "stale" if simio_stale else "calibrated"
+
+    report["simioStale"] = simio_stale
+    report["simioCalibrationStatus"] = calibration_status
+    return report

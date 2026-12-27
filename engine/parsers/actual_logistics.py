@@ -587,7 +587,19 @@ def compare_actual_with_plan(
 
         {caseId, scenarioId, fileName, rowCount, matchedRowCount, unmatchedRows[],
          trustSummary[], deviationThresholdPct, deviations[], summary,
-         distance, unreachableActualPairs[], edgeDeviations[], warnings[]}
+         distance, unreachableActualPairs[], unreachablePlannedPairs[],
+         edgeDeviations[], warnings[]}
+
+    距离双口径（阶段 5A–6A 审计 P1-01）：
+
+    - ``distance.fullPlannedTotalDistanceM``（兼容键 ``plannedTotalDistanceM``）为**全计划客观总距**，
+      遍历全部可达计划路线（沿用计划设备与计划端口），``distanceDeltaPct`` / ``fullDistanceDeltaPct``
+      对应全量偏差；
+    - ``distance.coveredPlannedTotalDistanceM`` 为**已覆盖同范围计划总距**（仅实际台账中出现过的
+      已匹配可达工位对，计划与实际共用同一距离），``coveredDistanceDeltaPct`` 为同范围偏差；
+    - ``plannedPairCount`` / ``coveredPlannedPairCount`` / ``plannedRouteCoveragePct`` /
+      ``plannedTripsCoveragePct`` / ``isPartialSample`` 为计划覆盖率口径；部分抽样时在 ``warnings``
+      追加中文提示，绝不把抽样计划距离当作全厂总计划距离展示。
 
     阈值或参数非法时抛 :class:`ValueError`；文件级错误抛 :class:`ActualLogisticsError`。
     """
@@ -700,56 +712,97 @@ def compare_actual_with_plan(
     placement_by_role = {str(p["targetRef"]["id"]): p for p in placements}
     world_polys = {str(p["targetRef"]["id"]): geo.placement_world_polygon(p) for p in placements}
 
-    planned_distance_total = 0.0
+    def _route_pair(
+        from_id: str, to_id: str, equipment_id: str | None
+    ) -> tuple[Any, str | None, str]:
+        """按给定设备与计划端口对有向工位对寻路；不可达时返回 ``(None, 原因码, 中文说明)``。"""
+        eqp = equipment_profiles.get(str(equipment_id)) if equipment_id else None
+        src_pl = placement_by_role.get(from_id)
+        dst_pl = placement_by_role.get(to_id)
+        if eqp is None or src_pl is None or dst_pl is None:
+            return None, "NO_AISLE_ACCESS", "缺少可用搬运设备或起终点未在平面图中放置，无法计算通道距离。"
+
+        spec = rt.ClearanceSpec(
+            str(eqp["transportMode"]), float(eqp["clearanceWidthM"]), float(eqp["clearanceHeightM"])
+        )
+        from_port_id, to_port_id = planned_ports.get((from_id, to_id), (None, None))
+        src_point = _resolve_port_point(src_pl, world_polys[from_id], from_port_id, prefer="out")
+        dst_point = _resolve_port_point(dst_pl, world_polys[to_id], to_port_id, prefer="in")
+        route_result = rt.route(graph, src_point, dst_point, spec, obstacles=blocking)
+        if not route_result.reachable:
+            return None, route_result.reason_code or "UNREACHABLE", route_result.detail
+        return route_result, None, ""
+
+    # ① 全计划客观总距：遍历全部可达计划路线（沿用计划设备与计划端口），
+    #    并补齐所有计划路线涉及的通道段计划车次（不再遗漏未出现在实际台账里的计划路线）。
+    full_planned_distance = 0.0
+    full_planned_trips = 0.0
+    planned_pair_count = 0
+    reachable_planned_pairs: set[tuple[str, str]] = set()
+    unreachable_planned_pairs: list[dict[str, Any]] = []
+    edge_planned: dict[str, float] = {}
+
+    for key in sorted(planned_pairs):
+        from_id, to_id = key
+        planned_trips = float(planned_pairs.get(key, 0.0))
+        if planned_trips <= 0:
+            continue
+        plan_equipment_id = planned_equipment.get(key) or default_equipment_id
+        route_result, reason_code, detail = _route_pair(from_id, to_id, plan_equipment_id)
+        if route_result is None:
+            unreachable_planned_pairs.append(
+                {
+                    "fromRoleId": from_id,
+                    "toRoleId": to_id,
+                    "plannedTrips": _round(planned_trips),
+                    "reasonCode": reason_code or "UNREACHABLE",
+                    "detail": detail,
+                }
+            )
+            continue
+        planned_pair_count += 1
+        reachable_planned_pairs.add(key)
+        full_planned_trips += planned_trips
+        full_planned_distance += planned_trips * float(route_result.distance_m)
+        for edge_id in route_result.edge_path:
+            edge_planned[edge_id] = edge_planned.get(edge_id, 0.0) + planned_trips
+
+    # ② 已覆盖同范围口径：仅统计实际台账中出现过的已匹配可达工位对（计划与实际共用同一距离）。
+    covered_planned_distance = 0.0
+    covered_planned_trips = 0.0
+    covered_pair_keys: set[tuple[str, str]] = set()
     actual_distance_total = 0.0
     unreachable_pairs: list[dict[str, Any]] = []
-    edge_planned: dict[str, float] = {}
     edge_actual: dict[str, float] = {}
     pair_distances: dict[tuple[str, str], dict[str, Any]] = {}
 
     for key in sorted(actual_pairs):
         from_id, to_id = key
-        actual_trips = actual_pairs[key]
+        actual_trips = float(actual_pairs[key])
         if actual_trips <= 0:
             continue
         equipment_id = (
             actual_equipment.get(key) or planned_equipment.get(key) or default_equipment_id
         )
-        eqp = equipment_profiles.get(str(equipment_id)) if equipment_id else None
-        src_pl = placement_by_role.get(from_id)
-        dst_pl = placement_by_role.get(to_id)
-        if eqp is None or src_pl is None or dst_pl is None:
+        route_result, reason_code, detail = _route_pair(from_id, to_id, equipment_id)
+        if route_result is None:
             unreachable_pairs.append(
                 {
                     "fromRoleId": from_id,
                     "toRoleId": to_id,
-                    "reasonCode": "NO_AISLE_ACCESS",
-                    "detail": "缺少可用搬运设备或起终点未在平面图中放置，无法计算通道距离。",
-                }
-            )
-            continue
-
-        spec = rt.ClearanceSpec(
-            str(eqp["transportMode"]), float(eqp["clearanceWidthM"]), float(eqp["clearanceHeightM"])
-        )
-        from_port_id, to_port_id = planned_ports.get(key, (None, None))
-        src_point = _resolve_port_point(src_pl, world_polys[from_id], from_port_id, prefer="out")
-        dst_point = _resolve_port_point(dst_pl, world_polys[to_id], to_port_id, prefer="in")
-        route_result = rt.route(graph, src_point, dst_point, spec, obstacles=blocking)
-        if not route_result.reachable:
-            unreachable_pairs.append(
-                {
-                    "fromRoleId": from_id,
-                    "toRoleId": to_id,
-                    "reasonCode": route_result.reason_code or "UNREACHABLE",
-                    "detail": route_result.detail,
+                    "reasonCode": reason_code or "UNREACHABLE",
+                    "detail": detail,
                 }
             )
             continue
 
         distance = float(route_result.distance_m)
-        planned_trips = planned_pairs.get(key, 0.0)
-        planned_distance_total += planned_trips * distance
+        planned_trips = float(planned_pairs.get(key, 0.0))
+        if planned_trips > 0:
+            covered_planned_distance += planned_trips * distance
+            covered_planned_trips += planned_trips
+            if key in reachable_planned_pairs:
+                covered_pair_keys.add(key)
         actual_distance_total += actual_trips * distance
         pair_distances[key] = {
             "equipmentId": str(equipment_id),
@@ -757,12 +810,35 @@ def compare_actual_with_plan(
             "reachable": True,
         }
         for edge_id in route_result.edge_path:
-            edge_planned[edge_id] = edge_planned.get(edge_id, 0.0) + planned_trips
             edge_actual[edge_id] = edge_actual.get(edge_id, 0.0) + actual_trips
 
+    covered_planned_pair_count = len(covered_pair_keys)
+    planned_route_coverage_pct = (
+        (covered_planned_pair_count / planned_pair_count * 100.0) if planned_pair_count > 0 else None
+    )
+    planned_trips_coverage_pct = (
+        (covered_planned_trips / full_planned_trips * 100.0) if full_planned_trips > 0 else None
+    )
+    is_partial_sample = bool(
+        (planned_route_coverage_pct is not None and planned_route_coverage_pct < 100.0)
+        or (planned_trips_coverage_pct is not None and planned_trips_coverage_pct < 100.0)
+    )
+
+    if unreachable_planned_pairs:
+        warnings.append(
+            f"{len(unreachable_planned_pairs)} 条计划路线在当前通道图上不可达，其距离未计入全计划总距。"
+        )
     if unreachable_pairs:
         warnings.append(
             f"{len(unreachable_pairs)} 个已匹配工位对在当前通道图上不可达，其距离未计入距离对比。"
+        )
+    if is_partial_sample:
+        coverage_text = (
+            f"{planned_route_coverage_pct:.2f}%" if planned_route_coverage_pct is not None else "0%"
+        )
+        warnings.append(
+            f"当前台账仅覆盖部分计划路线（覆盖率 {coverage_text}），"
+            "全量总距与同范围对比口径已分别列示。"
         )
 
     edge_deviations = [
@@ -835,11 +911,24 @@ def compare_actual_with_plan(
             "matchedCount": category_counts["MATCHED"],
         },
         "distance": {
-            "plannedTotalDistanceM": _round(planned_distance_total),
+            # 兼容键：plannedTotalDistanceM 修正为全计划总距，distanceDeltaPct 对应全量偏差
+            "plannedTotalDistanceM": _round(full_planned_distance),
             "actualTotalDistanceM": _round(actual_distance_total),
-            "distanceDeltaPct": _round(_pct_delta(planned_distance_total, actual_distance_total)),
+            "distanceDeltaPct": _round(_pct_delta(full_planned_distance, actual_distance_total)),
+            "fullPlannedTotalDistanceM": _round(full_planned_distance),
+            "coveredPlannedTotalDistanceM": _round(covered_planned_distance),
+            "fullDistanceDeltaPct": _round(_pct_delta(full_planned_distance, actual_distance_total)),
+            "coveredDistanceDeltaPct": _round(
+                _pct_delta(covered_planned_distance, actual_distance_total)
+            ),
+            "plannedPairCount": planned_pair_count,
+            "coveredPlannedPairCount": covered_planned_pair_count,
+            "plannedRouteCoveragePct": _round(planned_route_coverage_pct),
+            "plannedTripsCoveragePct": _round(planned_trips_coverage_pct),
+            "isPartialSample": is_partial_sample,
         },
         "unreachableActualPairs": unreachable_pairs,
+        "unreachablePlannedPairs": unreachable_planned_pairs,
         "edgeDeviations": edge_deviations,
         "warnings": warnings,
     }

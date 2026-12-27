@@ -556,6 +556,10 @@ export function RealisticLogisticsPanel({ onFocus, isFocused }: RealisticLogisti
 
           {/* 流线明细表 */}
           <h3>流线明细（理论趟次 → 真实趟次）</h3>
+          <p className="page-note">
+            「重车总距 m」「空驶总距 m」均为<strong>周期累计口径</strong>（有效重车趟次 × 单趟重车距离、空车趟次 ×
+            单趟回程距离），与顶部汇总卡的「重车 / 空驶」总额同口径，可直接相加核对。
+          </p>
           {result.flows.length === 0 ? (
             <p className="page-note">当前情景没有流线核算结果。</p>
           ) : (
@@ -568,11 +572,13 @@ export function RealisticLogisticsPanel({ onFocus, isFocused }: RealisticLogisti
                     <th className="r">原趟次</th>
                     <th className="r">有效重车趟次</th>
                     <th className="r">空车趟次</th>
-                    <th className="r">重车距离 m</th>
-                    <th className="r">空驶距离 m</th>
+                    <th className="r">重车总距 m</th>
+                    <th className="r">空驶总距 m</th>
                     <th className="r">重车工时</th>
                     <th className="r">空驶工时</th>
                     <th>空车回程</th>
+                    {isEngineering ? <th className="r">单趟重车距离 m</th> : null}
+                    {isEngineering ? <th className="r">单趟回程距离 m</th> : null}
                     {isEngineering ? <th>流线编号</th> : null}
                   </tr>
                 </thead>
@@ -604,6 +610,12 @@ export function RealisticLogisticsPanel({ onFocus, isFocused }: RealisticLogisti
                           <span className="mini-pill pill-ok">可回程</span>
                         )}
                       </td>
+                      {isEngineering ? (
+                        <td className="r num">{fmt(row.loadedLegDistanceM, 1)}</td>
+                      ) : null}
+                      {isEngineering ? (
+                        <td className="r num">{fmt(row.emptyLegDistanceM, 1)}</td>
+                      ) : null}
                       {isEngineering ? <td className="mono">{row.flowId}</td> : null}
                     </tr>
                   ))}

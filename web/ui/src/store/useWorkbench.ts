@@ -755,7 +755,13 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
   pushToast: (message, kind = 'info') => {
     const id = toastSeq;
     toastSeq += 1;
-    set((state) => ({ toasts: [...state.toasts.slice(-2), { id, message, kind }] }));
+    set((state) => {
+      // 阶段 5A–6A 审计 P2-05：同文案同类去重替换，队列最多保留 2 条，避免 3+ 条纵向堆叠遮挡弹窗
+      const deduped = state.toasts.filter(
+        (item) => !(item.message === message && item.kind === kind),
+      );
+      return { toasts: [...deduped.slice(-1), { id, message, kind }] };
+    });
   },
   dismissToast: (id) => set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) })),
 

@@ -161,7 +161,10 @@ export function DxfExportDialog() {
         // 默认全选时交由后端按图种默认图层导出，避免前端与后端图层清单漂移
         includeLayers: isDefaultLayers ? null : [...selectedLayers],
       });
-      pushToast(`已导出分层 DXF 工程图：${result.filename}`, 'ok');
+      pushToast(
+        isEngineering ? `已开始下载分层 DXF 图纸：${result.filename}` : '已开始下载分层 DXF 图纸',
+        'ok',
+      );
     } catch (error) {
       const detail = exportErrorText(error);
       setLastError(detail);

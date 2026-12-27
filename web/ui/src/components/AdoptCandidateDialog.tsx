@@ -1,6 +1,8 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useState, type FormEvent } from 'react';
 
+import { useWorkbench } from '../store/useWorkbench';
+
 const ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
 
 export interface AdoptCandidateDialogProps {
@@ -36,6 +38,8 @@ export function AdoptCandidateDialog({
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
+
+  const isEngineering = useWorkbench((s) => s.viewMode) === 'engineering';
 
   useEffect(() => {
     if (!open) return;
@@ -91,16 +95,22 @@ export function AdoptCandidateDialog({
               <p className="panel-lead">
                 采纳后只在可写工作区生成新草稿：权威状态强制为「候选未批准」、时间组为「推演建议」，并记录来源情景与寻优任务编号；当前情景与基准案例不会被修改。
               </p>
-              <div className="field" style={{ marginBottom: 10 }}>
-                <label htmlFor="adopt-scenario-id">草稿情景 ID</label>
-                <input
-                  id="adopt-scenario-id"
-                  type="text"
-                  className="mono"
-                  value={newId}
-                  onChange={(event) => setNewId(event.target.value)}
-                />
-              </div>
+              {isEngineering ? (
+                <div className="field" style={{ marginBottom: 10 }}>
+                  <label htmlFor="adopt-scenario-id">草稿情景 ID（工程视角可自定义）</label>
+                  <input
+                    id="adopt-scenario-id"
+                    type="text"
+                    className="mono"
+                    value={newId}
+                    onChange={(event) => setNewId(event.target.value)}
+                  />
+                </div>
+              ) : (
+                <p className="page-note">
+                  草稿编号由系统自动生成，无需填写（切到工程视角可查看或自定义）。
+                </p>
+              )}
               <div className="field" style={{ marginBottom: 10 }}>
                 <label htmlFor="adopt-scenario-name">草稿情景名称</label>
                 <input

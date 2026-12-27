@@ -42,6 +42,10 @@ import {
 
 const MODES: MatrixMode[] = ['all', 'ft', 'pr'];
 
+// 阶段 5A–6A 审计 P2-01：起止频次属案例级共享搬运需求，改动影响同案例其他草稿情景
+const SHARED_DEMAND_IMPACT_HINT =
+  '更新起止频次将写入案例级搬运需求，同步影响同案例下的其他草稿情景，并使相关草稿的既有治理签认与仿真校准进入过期状态。';
+
 const ACTION_LABEL: Record<string, string> = {
   created: '新增',
   updated: '更新',
@@ -399,6 +403,7 @@ export function FromToMatrixPanel() {
       </div>
 
       <p className="page-note">{matrixModeHint(mode)}</p>
+      <p className="page-note">{SHARED_DEMAND_IMPACT_HINT}</p>
 
       {isReadOnly ? (
         <div className="rule-card" style={{ borderLeftColor: 'var(--color-warn)' }}>
@@ -605,6 +610,9 @@ export function FromToMatrixPanel() {
                 </span>
                 <span>{matrixSummaryText(editor.precheck.summary)}</span>
               </div>
+              <p className="page-note" style={{ color: 'var(--color-warn-text)' }}>
+                {SHARED_DEMAND_IMPACT_HINT}
+              </p>
               <IssueList
                 issues={normalizeIssues(editor.precheck.issues)}
                 ctx={idContext}
@@ -843,6 +851,9 @@ function FromToPasteDialog({
                   </span>
                   <span>{matrixSummaryText(precheck.summary)}</span>
                 </div>
+                <p className="page-note" style={{ color: 'var(--color-warn-text)' }}>
+                  {SHARED_DEMAND_IMPACT_HINT}
+                </p>
                 {precheckStale ? (
                   <p className="page-note" style={{ color: 'var(--color-warn-text)' }}>
                     输入或选项已变更，请重新预检后再落盘。

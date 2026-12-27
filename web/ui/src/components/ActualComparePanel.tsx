@@ -12,6 +12,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { FilePickerField } from './FilePickerField';
 import { api, ApiError } from '../api/client';
 import type { ActualComparePayload } from '../api/types';
 import type { Selection } from '../store/useWorkbench';
@@ -19,10 +20,16 @@ import { useWorkbench } from '../store/useWorkbench';
 import { edgeDisplayName, fmt, fmtSignedPct, reasonLabel } from '../utils/labels';
 import {
   ACTUAL_FILE_LIMITS,
+  COVERED_DISTANCE_LABEL,
   DEVIATION_THRESHOLD_LIMITS,
+  FULL_PLAN_DISTANCE_LABEL,
+  PARTIAL_SAMPLE_BADGE_TEXT,
+  coveredCompareText,
   deviationCategoryLabel,
   deviationTone,
+  distanceDualView,
   filterDeviations,
+  fullPlanDistanceText,
   parseDeviationThreshold,
   stage6aBusinessText,
   tripsText,
@@ -185,6 +192,8 @@ export function ActualComparePanel({ onFocus, isFocused }: ActualComparePanelPro
 
   const summary = result?.summary;
   const distance = result?.distance;
+  const distanceView = useMemo(() => distanceDualView(distance), [distance]);
+  const coveredText = distanceView ? coveredCompareText(distanceView) : null;
 
   return (
     <div className="panel-card">
@@ -218,12 +227,12 @@ export function ActualComparePanel({ onFocus, isFocused }: ActualComparePanelPro
 
       <div className="inline-form">
         <div className="field">
-          <label htmlFor="actual-file">实际搬运台账文件</label>
-          <input
+          <FilePickerField
+            label="实际搬运台账文件"
             id="actual-file"
-            ref={fileInputRef}
-            type="file"
+            inputRef={fileInputRef}
             accept=".xlsx,.csv,.json"
+            fileName={file?.name ?? null}
             onChange={(event) => {
               setFile(event.target.files?.[0] ?? null);
               setError(null);
@@ -253,7 +262,6 @@ export function ActualComparePanel({ onFocus, isFocused }: ActualComparePanelPro
         >
           {busy ? '诊断中…' : '开始对账诊断'}
         </button>
-        {file ? <span className="page-note" style={{ margin: 0 }}>{`已选：${file.name}`}</span> : null}
         {file ? (
           <button
             type="button"
@@ -310,12 +318,40 @@ export function ActualComparePanel({ onFocus, isFocused }: ActualComparePanelPro
                 <div className="l">计划外 / 超计划 / 低于计划 / 基本一致</div>
               </div>
               <div className="stat-mini">
-                <div className="l">计划 / 实际总搬运距离</div>
-                <div className="v">
-                  {`${fmt(distance.plannedTotalDistanceM, 1)} / ${fmt(distance.actualTotalDistanceM, 1)} m`}
+                <div className="l">
+                  {FULL_PLAN_DISTANCE_LABEL}
+                  {distanceView?.isPartialSample ? (
+                    <span className="mini-pill pill-warn" style={{ marginLeft: 6 }}>
+                      {PARTIAL_SAMPLE_BADGE_TEXT}
+                    </span>
+                  ) : null}
                 </div>
-                <div className="l">{`距离偏差 ${fmtSignedPct(distance.distanceDeltaPct, 2)}`}</div>
+                <div className="v">
+                  {distanceView
+                    ? fullPlanDistanceText(distanceView)
+                    : `${fmt(distance.plannedTotalDistanceM, 1)} / ${fmt(distance.actualTotalDistanceM, 1)} m`}
+                </div>
+                <div className="l">
+                  {`全量距离偏差 ${fmtSignedPct(distanceView?.fullDeltaPct ?? distance.distanceDeltaPct, 2)}`}
+                </div>
               </div>
+              {coveredText && distanceView ? (
+                <div className="stat-mini">
+                  <div className="l">
+                    {COVERED_DISTANCE_LABEL}
+                    <span className="mini-pill pill-warn" style={{ marginLeft: 6 }}>
+                      {PARTIAL_SAMPLE_BADGE_TEXT}
+                    </span>
+                  </div>
+                  <div className="v">{coveredText}</div>
+                  <div className="l">
+                    {`同范围距离偏差 ${fmtSignedPct(distanceView.coveredDeltaPct ?? 0, 2)} · 车次覆盖率 ${fmt(
+                      distanceView.tripsCoveragePct ?? 0,
+                      2,
+                    )}%`}
+                  </div>
+                </div>
+              ) : null}
               <div className="stat-mini">
                 <div className="l">未命中行 / 不可达工位对</div>
                 <div className="v">

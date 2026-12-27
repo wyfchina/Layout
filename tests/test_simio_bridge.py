@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import json
 import shutil
+import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -152,7 +153,9 @@ def test_package_with_realistic_appends_empty_trips(
     pr01 = next(row for row in package["demands"] if row["flowId"] == "flow-pr-01")
     assert pr01["effectiveTrips"] == pytest.approx(27.0)
     assert pr01["emptyTrips"] == pytest.approx(13.5)
-    assert pr01["emptyDistanceM"] == pytest.approx(12.0)
+    # 阶段 5A–6A 审计 P1-04：单趟回程距离与周期累计空驶距离并列，避免误用
+    assert pr01["emptyLegDistanceM"] == pytest.approx(12.0)
+    assert pr01["emptyDistanceM"] == pytest.approx(13.5 * 12.0)
     assert pr01["emptyReturnUnreachable"] is False
 
 
@@ -332,3 +335,127 @@ def test_bound_hashes_detect_layout_change(draft_case: CasePackage, tmp_path: Pa
         load_case(draft_case.case_dir)
     finally:
         store.close()
+
+
+# ---------------------------------------------------------------------------
+# 阶段 5A–6A 审计 P1-02：来源指纹保留（旧包重提不得洗白）
+# ---------------------------------------------------------------------------
+
+
+def test_p102_old_package_keeps_source_fingerprint_and_stays_stale(
+    draft_case: CasePackage, tmp_path: Path
+) -> None:
+    """布局 A 的仿真包重新提交给布局 B：绑定指纹仍为来源 A，必须持续判定过期。"""
+    scenario = draft_case.scenario(SCENARIO_ID)
+    scenario_dir = Path(scenario.scenario_dir)
+    hashes_a = compute_input_hashes(draft_case.case_dir, scenario_dir)
+    raw = _bytes(_valid_payload(hashes_a))
+
+    store = LayoutStore(tmp_path / "layout.db")
+    try:
+        first = import_simio_results(draft_case, scenario, raw, dry_run=False, store=store)
+        assert first["persisted"] is True
+        assert first["hasSourceHashMismatch"] is False
+        assert first["sourceInputHashes"]["layout2dViewSha256"] == hashes_a["layout2dViewSha256"]
+
+        # 布局改为 B
+        layout_path = scenario_dir / "views" / "layout_2d.json"
+        layout = json.loads(layout_path.read_text(encoding="utf-8"))
+        layout["placements"][0]["posX"] = float(layout["placements"][0]["posX"]) + 0.5
+        layout_path.write_text(json.dumps(layout, ensure_ascii=False, indent=2), encoding="utf-8")
+        reloaded = load_case(draft_case.case_dir)
+        hashes_b = compute_input_hashes(reloaded.case_dir, scenario_dir)
+        assert hashes_b["layout2dViewSha256"] != hashes_a["layout2dViewSha256"]
+
+        # 旧包（来源 A）重新提交给布局 B
+        second = import_simio_results(
+            reloaded, reloaded.scenario(SCENARIO_ID), raw, dry_run=False, store=store
+        )
+        assert second["persisted"] is True
+        assert second["hasSourceHashMismatch"] is True
+        assert second["sourceInputHashes"]["layout2dViewSha256"] == hashes_a["layout2dViewSha256"]
+        assert second["importedAtHashes"]["layout2dViewSha256"] == hashes_b["layout2dViewSha256"]
+
+        row = store.latest_simio_run(CASE_ID, SCENARIO_ID)
+        assert row is not None
+        assert row["anchorSha256"] == hashes_a["anchorSha256"]
+        assert row["layoutSha256"] == hashes_a["layout2dViewSha256"]
+        payload = row["payload"]
+        assert payload["sourceInputHashes"]["layout2dViewSha256"] == hashes_a["layout2dViewSha256"]
+        assert payload["importedAtHashes"]["layout2dViewSha256"] == hashes_b["layout2dViewSha256"]
+        assert payload["hasSourceHashMismatch"] is True
+
+        # 绑定指纹（A）≠ 当前指纹（B）→ 持续过期，绝不洗白
+        is_stale = (
+            row["anchorSha256"] != hashes_b["anchorSha256"]
+            or row["layoutSha256"] != hashes_b["layout2dViewSha256"]
+        )
+        assert is_stale is True
+    finally:
+        store.close()
+
+
+def test_p102_missing_source_fingerprints_fall_back_with_warning(
+    draft_case: CasePackage,
+) -> None:
+    """回传未携带 ``inputHashes`` 时回退当前布局绑定，并给出中文警告。"""
+    scenario = draft_case.scenario(SCENARIO_ID)
+    payload = _valid_payload(compute_input_hashes(draft_case.case_dir, scenario.scenario_dir))
+    payload.pop("inputHashes")
+
+    result = import_simio_results(draft_case, scenario, _bytes(payload), dry_run=True)
+    assert result["valid"] is True
+    assert result["sourceInputHashes"] is None
+    assert result["hasSourceHashMismatch"] is False
+    assert any("回传包未含来源指纹，按当前布局绑定" in warning for warning in result["warnings"])
+
+
+# ---------------------------------------------------------------------------
+# 阶段 5A–6A 审计 P1-03：写盘与 SQLite 落库跨存储失败自动回滚
+# ---------------------------------------------------------------------------
+
+
+class _FailingStore:
+    """故障注入：``save_simio_run`` 一律抛 ``sqlite3.OperationalError``。"""
+
+    def save_simio_run(self, payload: dict[str, Any]) -> None:  # noqa: D102 - 故障注入桩
+        raise sqlite3.OperationalError("injected failure")
+
+
+def test_p103_rollback_removes_new_file_when_store_fails(draft_case: CasePackage) -> None:
+    """原无 ``des_sim.json`` 时落库失败：异常抛出且磁盘不得残留新文件。"""
+    scenario = draft_case.scenario(SCENARIO_ID)
+    des_sim_path = Path(scenario.scenario_dir) / "views" / "des_sim.json"
+    assert not des_sim_path.exists()
+
+    payload = _valid_payload(compute_input_hashes(draft_case.case_dir, scenario.scenario_dir))
+    with pytest.raises(sqlite3.OperationalError):
+        import_simio_results(
+            draft_case, scenario, _bytes(payload), dry_run=False, store=_FailingStore()
+        )
+    assert not des_sim_path.exists()
+
+
+def test_p103_rollback_restores_previous_file_when_store_fails(draft_case: CasePackage) -> None:
+    """原有旧 ``des_sim.json``（``peakFactor=1.2``）时落库失败：磁盘内容必须完整回滚。"""
+    scenario = draft_case.scenario(SCENARIO_ID)
+    des_sim_path = Path(scenario.scenario_dir) / "views" / "des_sim.json"
+    previous = {
+        "viewDomain": "des_sim",
+        "schemaVersion": 1,
+        "peakFactor": 1.2,
+        "marker": "原始内容",
+    }
+    des_sim_path.write_text(json.dumps(previous, ensure_ascii=False, indent=2), encoding="utf-8")
+    previous_bytes = des_sim_path.read_bytes()
+
+    payload = _valid_payload(compute_input_hashes(draft_case.case_dir, scenario.scenario_dir))
+    with pytest.raises(sqlite3.OperationalError):
+        import_simio_results(
+            draft_case, scenario, _bytes(payload), dry_run=False, store=_FailingStore()
+        )
+
+    assert des_sim_path.read_bytes() == previous_bytes
+    restored = json.loads(des_sim_path.read_text(encoding="utf-8"))
+    assert restored["peakFactor"] == pytest.approx(1.2)
+    assert restored["marker"] == "原始内容"

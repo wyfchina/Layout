@@ -288,10 +288,11 @@ def test_empty_hours_exclude_pickup_dropoff_time(
         case, scenario, load_factor=0.75, ceil_trips=True, empty_return_ratio=1.0
     )
     row = _flow_row(payload, "flow-pr-01")
-    expected_empty_hours = row["emptyTrips"] * (row["emptyDistanceM"] / speed) / 3600.0
+    # 阶段 5A–6A 审计 P1-04：emptyDistanceM 已是周期累计口径，工时按单趟回程距离 emptyLegDistanceM 折算
+    expected_empty_hours = row["emptyTrips"] * (row["emptyLegDistanceM"] / speed) / 3600.0
     assert row["emptyHours"] == pytest.approx(expected_empty_hours, abs=1e-6)
     with_fixed_hours = (
-        row["emptyTrips"] * (fixed_sec + row["emptyDistanceM"] / speed) / 3600.0
+        row["emptyTrips"] * (fixed_sec + row["emptyLegDistanceM"] / speed) / 3600.0
     )
     assert row["emptyHours"] < with_fixed_hours
 
@@ -365,3 +366,47 @@ def test_invalid_parameters_raise_value_error(
     with pytest.raises(ValueError) as excinfo:
         evaluate_realistic_logistics(case, scenario, **kwargs)
     assert keyword in str(excinfo.value)
+
+
+# ---------------------------------------------------------------------------
+# 阶段 5A–6A 审计 P1-04：重车与空驶累计距离口径统一
+# ---------------------------------------------------------------------------
+
+
+def test_p104_loaded_and_empty_distance_are_period_cumulative(
+    case: CasePackage, scenario: ScenarioPackage
+) -> None:
+    """Q=1050、U=100、η=0.75、γ=1.0：重车与空驶均为周期累计（各 168.0 m，单趟 12.0 m）。"""
+    tuned = _load_factor_case(case)
+    payload = evaluate_realistic_logistics(
+        tuned, scenario, load_factor=0.75, ceil_trips=True, empty_return_ratio=1.0
+    )
+    row = _flow_row(payload, LOAD_FACTOR_FLOW_ID)
+    assert row["effectiveTrips"] == pytest.approx(14.0, abs=1e-9)
+    assert row["loadedLegDistanceM"] == pytest.approx(12.0, abs=1e-6)
+    assert row["emptyLegDistanceM"] == pytest.approx(12.0, abs=1e-6)
+    assert row["loadedDistanceM"] == pytest.approx(168.0, abs=1e-6)
+    assert row["emptyDistanceM"] == pytest.approx(168.0, abs=1e-6)
+    assert row["emptyDistanceM"] == pytest.approx(
+        row["emptyTrips"] * row["emptyLegDistanceM"], abs=1e-6
+    )
+
+
+def test_p104_empty_distance_sum_matches_tvd_empty(
+    case: CasePackage, scenario: ScenarioPackage
+) -> None:
+    """全部流线 emptyDistanceM 求和 == realistic.tvdEmptyM（误差 < 1e-4）；不可达行累计为 0。"""
+    payload = evaluate_realistic_logistics(
+        case, scenario, load_factor=0.75, ceil_trips=True, empty_return_ratio=1.0
+    )
+    total = sum(float(row["emptyDistanceM"]) for row in payload["flows"])
+    assert total == pytest.approx(payload["realistic"]["tvdEmptyM"], abs=1e-4)
+
+    for row in payload["flows"]:
+        if row["reachable"]:
+            assert row["loadedLegDistanceM"] is not None
+        else:
+            assert row["loadedDistanceM"] == 0.0
+            assert row["emptyDistanceM"] == 0.0
+            assert row["loadedLegDistanceM"] is None
+            assert row["emptyLegDistanceM"] is None

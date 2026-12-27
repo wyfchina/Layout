@@ -9,6 +9,7 @@
  */
 
 import type {
+  ActualCompareDistance,
   ActualDeviationRow,
   ActualTrustRow,
   Layout2D,
@@ -405,6 +406,88 @@ export function trustTripsText(row: Pick<ActualTrustRow, 'tripTotal'>): string {
 }
 
 /* ===========================================================================
+ * 二之二、距离双口径（阶段 5A–6A 审计 P1-01）
+ * ========================================================================= */
+
+/** 部分抽样台账徽标文案 */
+export const PARTIAL_SAMPLE_BADGE_TEXT = '部分抽样台账';
+
+/** 全计划口径摘要卡标题 */
+export const FULL_PLAN_DISTANCE_LABEL = '全计划 / 实际总搬运距离';
+
+/** 同范围口径摘要卡标题 */
+export const COVERED_DISTANCE_LABEL = '已覆盖路线同范围对比';
+
+/** 距离双口径视图：全计划口径与已覆盖同范围口径并排呈现所需字段 */
+export interface DistanceDualView {
+  /** 全计划客观总距（m） */
+  fullPlannedM: number;
+  /** 实际总距（m） */
+  actualM: number;
+  /** 全量距离偏差（%） */
+  fullDeltaPct: number;
+  /** 已覆盖同范围计划总距（m）；后端未提供时为 null */
+  coveredPlannedM: number | null;
+  /** 同范围距离偏差（%）；后端未提供时为 null */
+  coveredDeltaPct: number | null;
+  /** 计划路线覆盖率（%）；后端未提供时为 null */
+  routeCoveragePct: number | null;
+  /** 计划车次覆盖率（%）；后端未提供时为 null */
+  tripsCoveragePct: number | null;
+  /** 是否部分抽样（覆盖率 < 100%） */
+  isPartialSample: boolean;
+}
+
+function finiteOrNull(value: number | null | undefined): number | null {
+  if (value === null || value === undefined || Number.isNaN(value)) return null;
+  return value;
+}
+
+/**
+ * 距离双口径视图：兼容键缺失时回退到新字段，新字段缺失时回退到兼容键，
+ * 绝不把抽样计划距离当作全厂总计划距离展示。
+ */
+export function distanceDualView(
+  distance: Partial<ActualCompareDistance> | null | undefined,
+): DistanceDualView | null {
+  if (!distance) return null;
+  const fullPlannedM =
+    finiteOrNull(distance.fullPlannedTotalDistanceM) ?? finiteOrNull(distance.plannedTotalDistanceM);
+  const actualM = finiteOrNull(distance.actualTotalDistanceM);
+  if (fullPlannedM === null || actualM === null) return null;
+  const fullDeltaPct =
+    finiteOrNull(distance.fullDistanceDeltaPct) ?? finiteOrNull(distance.distanceDeltaPct) ?? 0;
+  return {
+    fullPlannedM,
+    actualM,
+    fullDeltaPct,
+    coveredPlannedM: finiteOrNull(distance.coveredPlannedTotalDistanceM),
+    coveredDeltaPct: finiteOrNull(distance.coveredDistanceDeltaPct),
+    routeCoveragePct: finiteOrNull(distance.plannedRouteCoveragePct),
+    tripsCoveragePct: finiteOrNull(distance.plannedTripsCoveragePct),
+    isPartialSample: distance.isPartialSample === true,
+  };
+}
+
+/** 全计划口径文案：「全计划 X m vs 实际 Y m」 */
+export function fullPlanDistanceText(view: DistanceDualView): string {
+  return `全计划 ${fmt(view.fullPlannedM, 1)} m vs 实际 ${fmt(view.actualM, 1)} m`;
+}
+
+/**
+ * 同范围口径文案：「已覆盖路线同范围对比（计划 X m vs 实际 Y m，覆盖率 Z%）」；
+ * 同范围数据缺失或非部分抽样时返回 null（不渲染该卡片）。
+ */
+export function coveredCompareText(view: DistanceDualView): string | null {
+  if (!view.isPartialSample) return null;
+  if (view.coveredPlannedM === null || view.routeCoveragePct === null) return null;
+  return `${COVERED_DISTANCE_LABEL}（计划 ${fmt(view.coveredPlannedM, 1)} m vs 实际 ${fmt(
+    view.actualM,
+    1,
+  )} m，覆盖率 ${fmt(view.routeCoveragePct, 2)}%）`;
+}
+
+/* ===========================================================================
  * 三、Simio 双向桥（#50 / #51）：校验状态、拥堵校准对比、动态绩效与写回门禁
  * ========================================================================= */
 
@@ -477,6 +560,45 @@ export function calibrationSourceText(brief: SimioCongestionBrief | null | undef
   if (!brief) return '—';
   if (!brief.hasDesSim) return '基于未批准假设';
   return brief.isUnapprovedAssumption ? '基于未批准假设' : '已由仿真校准';
+}
+
+/* ---------------- 拥堵页仿真校准徽标（阶段 5A–6A 审计 P1-02） ---------------- */
+
+/** 绿色徽标：仅当 hasDesSim && !isUnapprovedAssumption && !simioStale 时出现 */
+export const CONGESTION_CALIBRATED_TEXT = '已由仿真参数校准';
+/** 黄色徽标：仿真参数绑定指纹与当前布局不符（与对比页 #10 完全同源） */
+export const CONGESTION_STALE_TEXT = '仿真参数基于旧版布局（待重跑仿真）';
+/** 无仿真参数或仍为未批准假设 */
+export const CONGESTION_UNAPPROVED_TEXT = '基于未批准假设';
+/** 过期提示条文案 */
+export const CONGESTION_STALE_HINT =
+  '当前拥堵参数来自旧版布局的仿真结果；布局已变更，请重新回传仿真数据包后再使用本页结论。';
+
+export interface CongestionSimioBadge {
+  tone: Tone;
+  text: string;
+  /** 过期时附提示条文案；否则为 null */
+  hint: string | null;
+}
+
+/**
+ * 拥堵页顶部徽标：与对比页 #10 的 isStale 完全同源。
+ * 仿真参数基于旧版布局时一律黄色「待重跑」，绝不洗白为「已校准」。
+ */
+export function congestionSimioBadge(payload: {
+  hasDesSim: boolean;
+  isUnapprovedAssumption: boolean;
+  simioStale?: boolean | null;
+  simioCalibrationStatus?: string | null;
+}): CongestionSimioBadge {
+  const stale = payload.simioStale === true || payload.simioCalibrationStatus === 'stale';
+  if (stale) {
+    return { tone: 'warn', text: CONGESTION_STALE_TEXT, hint: CONGESTION_STALE_HINT };
+  }
+  if (!payload.hasDesSim || payload.isUnapprovedAssumption) {
+    return { tone: 'warn', text: CONGESTION_UNAPPROVED_TEXT, hint: null };
+  }
+  return { tone: 'ok', text: CONGESTION_CALIBRATED_TEXT, hint: null };
 }
 
 export interface CongestionCompareRow {

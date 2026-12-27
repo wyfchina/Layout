@@ -12,6 +12,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 
+import { FilePickerField } from './FilePickerField';
 import { api, ApiError } from '../api/client';
 import type {
   DxfIssue,
@@ -91,6 +92,7 @@ export function DxfImportDialog() {
   const [mappingsBusy, setMappingsBusy] = useState(false);
   const [selectedMapping, setSelectedMapping] = useState('');
   const [mappingWarnings, setMappingWarnings] = useState<string[]>([]);
+  const [mappingFileName, setMappingFileName] = useState<string | null>(null);
 
   const [form, setForm] = useState<DxfMappingForm>(() => emptyMappingForm());
   const [formErrors, setFormErrors] = useState<string[]>([]);
@@ -122,6 +124,7 @@ export function DxfImportDialog() {
     setLayersBusy(false);
     setSelectedMapping('');
     setMappingWarnings([]);
+    setMappingFileName(null);
     setForm(emptyMappingForm());
     setFormErrors([]);
     setPreview(null);
@@ -234,6 +237,7 @@ export function DxfImportDialog() {
 
   const handleLocalMappingFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const picked = event.target.files?.[0] ?? null;
+    setMappingFileName(picked ? picked.name : null);
     setPreview(null);
     setError(null);
     if (!picked) return;
@@ -451,13 +455,13 @@ export function DxfImportDialog() {
             {step === 1 ? (
               <div>
                 <div className="field">
-                  <label htmlFor="dxf-import-file">第 1 步：选择 .dxf 图纸并读取图层清单</label>
-                  <input
+                  <FilePickerField
+                    label="第 1 步：选择 .dxf 图纸并读取图层清单"
                     id="dxf-import-file"
-                    ref={fileInputRef}
-                    type="file"
+                    inputRef={fileInputRef}
                     accept=".dxf"
                     disabled={!engineAvailable}
+                    fileName={file?.name ?? null}
                     onChange={(event) => void handleFileChange(event)}
                   />
                   <p className="page-note">
@@ -494,19 +498,13 @@ export function DxfImportDialog() {
                       ))}
                     </select>
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    disabled={!layers}
-                    onClick={() => mappingInputRef.current?.click()}
-                  >
-                    导入本地映射 JSON
-                  </button>
-                  <input
-                    ref={mappingInputRef}
-                    type="file"
+                  <FilePickerField
+                    inputRef={mappingInputRef}
                     accept=".json,application/json"
-                    style={{ display: 'none' }}
+                    disabled={!layers}
+                    buttonLabel="导入本地映射 JSON"
+                    buttonClassName="btn btn-ghost"
+                    fileName={mappingFileName}
                     onChange={(event) => void handleLocalMappingFile(event)}
                   />
                 </div>

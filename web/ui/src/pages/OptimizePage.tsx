@@ -64,6 +64,7 @@ import {
   parseOptionalCount,
   relocatedRoleNames,
 } from '../utils/stage5b';
+import { congestionSimioBadge } from '../utils/stage6a';
 import { PageShell } from './PageShell';
 
 /** 当前情景没有求解视图时的回退情景（基准算例中仅该情景带 solver_opt.json） */
@@ -165,6 +166,21 @@ export function OptimizePage() {
   const [congBusy, setCongBusy] = useState(false);
   const [congError, setCongError] = useState<string | null>(null);
   const [peakOverrideText, setPeakOverrideText] = useState('');
+
+  /**
+   * 阶段 5A–6A 审计 P1-02：拥堵页仿真校准徽标与对比页 #10 完全同源。
+   * 仿真参数基于旧版布局时一律黄色「待重跑」，绝不洗白为「已校准」。
+   */
+  const congestionBadge = useMemo(
+    () =>
+      congestionSimioBadge({
+        hasDesSim: congResult?.hasDesSim ?? false,
+        isUnapprovedAssumption: congResult?.assumptions.isUnapprovedAssumption ?? false,
+        simioStale: congResult?.simioStale ?? false,
+        simioCalibrationStatus: congResult?.simioCalibrationStatus ?? 'none',
+      }),
+    [congResult],
+  );
 
   // ---- 阶段 6A-2：Simio 双向桥（导出仿真包 / 导入校准结果） ----
   const [simioExportOpen, setSimioExportOpen] = useState(false);
@@ -1263,10 +1279,15 @@ export function OptimizePage() {
             >
               导入 Simio 校准结果…
             </button>
-            {congResult?.hasDesSim && !congResult.assumptions.isUnapprovedAssumption ? (
-              <span className="mini-pill pill-ok">已由仿真参数校准</span>
+            {congResult ? (
+              <span className={`mini-pill pill-${congestionBadge.tone}`}>{congestionBadge.text}</span>
             ) : null}
           </div>
+          {congestionBadge.hint ? (
+            <p className="page-note" style={{ color: 'var(--color-warn)' }}>
+              {congestionBadge.hint}
+            </p>
+          ) : null}
           {congResult ? (
             <CongestionResult
               payload={congResult}
@@ -1850,16 +1871,21 @@ function CongestionResult({
   onLocateEdge: (edgeId: string) => void;
 }) {
   const { assumptions, summary } = payload;
+  /** 阶段 5A–6A 审计 P1-02：与页签顶部徽标同一套口径，仿真参数过期时不得显示为「仿真视图给定」 */
+  const simioBadge = congestionSimioBadge({
+    hasDesSim: payload.hasDesSim,
+    isUnapprovedAssumption: assumptions.isUnapprovedAssumption,
+    simioStale: payload.simioStale,
+    simioCalibrationStatus: payload.simioCalibrationStatus,
+  });
   return (
     <>
       <div className="panel-grid-2">
         {lead}
-      <div className={`rule-card${assumptions.isUnapprovedAssumption ? ' warning' : ' ok'}`}>
+      <div className={`rule-card${simioBadge.tone === 'ok' ? ' ok' : ' warning'}`}>
         <div className="rule-card-head">
           <span>高峰假设与容量口径</span>
-          <span className={`mini-pill ${assumptions.isUnapprovedAssumption ? 'pill-warn' : 'pill-ok'}`}>
-            {assumptions.isUnapprovedAssumption ? '基于未批准假设' : '仿真视图给定'}
-          </span>
+          <span className={`mini-pill pill-${simioBadge.tone}`}>{simioBadge.text}</span>
         </div>
         <div className="tri-part">
           <div className="k">尖峰系数</div>

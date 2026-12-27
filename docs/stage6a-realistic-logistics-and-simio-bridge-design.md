@@ -60,7 +60,8 @@
 
 输出结构体按三层并排呈现「理论满载基准 vs 真实含空驶口径」：
 - **全局汇总**：`baseline`（基准回执摘要）与 `realistic`（`tvdLoadedM`、`tvdEmptyM`、`tvdTotalM`、总重车/空驶/合计工时、`annualOpexLoaded`、`annualOpexEmpty`、`annualOpexTotal`、`unreachableLoadedCount`、`unreachableEmptyCount`）及 `delta`（距离增幅、工时增量、需求台数增量、`annualOpexDelta`、`opexComparable`）；
-- **逐流线明细**：`flowId`、`displayName`、`equipmentId`、`baseTrips`、`effectiveTrips`、`emptyTrips`、`loadedDistanceM`、`emptyDistanceM`、`emptyReturnUnreachable`、`emptyReturnReason`、`loadedHours`、`emptyHours`、`totalHours`；
+- **逐流线明细**：`flowId`、`displayName`、`equipmentId`、`baseTrips`、`effectiveTrips`、`emptyTrips`、`loadedDistanceM`、`emptyDistanceM`、`loadedLegDistanceM`、`emptyLegDistanceM`、`emptyReturnUnreachable`、`emptyReturnReason`、`loadedHours`、`emptyHours`、`totalHours`；
+  - **距离口径（P1-04 统一）**：`loadedDistanceM = effectiveTrips × loadedLegDistanceM`、`emptyDistanceM = emptyTrips × emptyLegDistanceM` 均为**周期累计**口径（与全局汇总 `realistic.tvdLoadedM` / `realistic.tvdEmptyM` 同口径，所有可达流线求和等于汇总值）；`loadedLegDistanceM` / `emptyLegDistanceM` 为**单趟**重车距离与单趟空车回程距离，不可达行为 `null`；
 - **逐设备汇总**：`equipmentId`、`displayName`、`loadedHours`、`emptyHours`、`totalHours`、`baseRequiredFleet`、`realisticRequiredFleet`、`requiredFleetDelta`、`utilizationPct`、`grade`；
 - **逐通道段汇总**：`edgeId`、`baseTrips`、`loadedTrips`、`emptyTrips`、`totalTrips`、`deltaTrips`、`deltaPct`；
 - **诚实成本门控**：当任一重车流线或空车回程不可达（`unreachableLoadedCount > 0 || unreachableEmptyCount > 0`）时，强制 `opexComparable = false` 且 `annualOpexDelta = null`，并附中文告警说明「存在不可达路线，成本差值不构成完整经济性对比」。
@@ -93,7 +94,12 @@
 | `MATCHED` | 基本一致 | 相对偏差绝对值 `< threshold`（或均接近 0） | 正常波动区间，无需重点排查 |
 
 - **数据可信度分级**（对齐 [Layout-Feature_Codex.md](file:///c:/AI/Layout/docs/Layout-Feature_Codex.md) §3.4）：支持 `wms_task`（实际业务记录）、`rtls_track`（实际观测）、`mes_completion`（生产推算）、`field_survey`（现场调查）、`manual_estimate`（待确认估算，默认）；输出 `trustSummary`（各等级条数、车次与占比），避免将估算值与系统实录混为一谈；
-- **通道距离与负荷影响**：将已匹配的实际车次代入当前 `aisleGraph` 执行确定性寻路，输出 `plannedTotalDistanceM`、`actualTotalDistanceM`、`distanceDeltaPct`、`unreachableActualPairs[]` 以及高偏差通道段排行 `edgeDeviations[]`（纯内存零写盘）。
+- **通道距离与负荷影响（P1-01 双口径）**：将已匹配的实际车次代入当前 `aisleGraph` 执行确定性寻路，输出 `distance` 双口径与覆盖率字段（纯内存零写盘）：
+  - **全计划口径**：`fullPlannedTotalDistanceM`（遍历全部可达计划工位对独立计算的全计划客观总距，含未出现在实际台账中的计划通道车次）、`actualTotalDistanceM`、`fullDistanceDeltaPct`；兼容键 `plannedTotalDistanceM` / `distanceDeltaPct` 分别等于全计划总距与全量偏差；
+  - 同时输出高偏差通道段排行 `edgeDeviations[]`；
+  - **已覆盖同范围口径**：`coveredPlannedTotalDistanceM`（仅统计实际台账中出现过的已匹配可达工位对）、`coveredDistanceDeltaPct`；
+  - **覆盖率与诚实提示**：`plannedPairCount`、`coveredPlannedPairCount`、`plannedRouteCoveragePct`、`plannedTripsCoveragePct`、`isPartialSample`（覆盖率 `< 100%` 时为 `true`，并在 `warnings` 追加「当前台账仅覆盖部分计划路线…」中文提示）；另附 `unreachablePlannedPairs[]` 与 `unreachableActualPairs[]`；
+  - **严禁**把单条抽样记录的计划距离当作全厂总计划距离展示（如 1 条台账 240 m 不得渲染为全计划总距）。
 
 ---
 
@@ -106,9 +112,10 @@
   1. `项目与班次`（案例/情景元信息、周期工时、年周期数、目标负荷率、当前是否含 `des_sim` 视图）
   2. `工位清单`（工位中文名、`roleId`、空间类别、中心坐标、朝向、外轮廓宽高、锁定状态）
   3. `通道距离矩阵`（基于阶段 1 [routing.py](file:///c:/AI/Layout/engine/solvers/routing.py) 真实避障寻路生成的站间距离、是否可达、路径段数与不可达原因）
-  4. `搬运需求清单`（起止工位、搬运设备、理论趟次；可选按 `includeRealistic=true` 附带 `loadFactor` / `emptyReturnRatio` 计算出的有效趟次与空车趟次）
+  4. `搬运需求清单`（起止工位、搬运设备、理论趟次；可选按 `includeRealistic=true` 附带 `loadFactor` / `emptyReturnRatio` 计算出的有效趟次与空车趟次；空驶距离同时列示**单趟回程距离** `emptyLegDistanceM` 与**周期空驶距离** `emptyDistanceM`，避免口径误用）
   5. `设备与可靠度`（设备中文名、运输方式、可用台数、额定速度、有效系数、装卸时间、成本单价，以及既有 `des_sim` 的 `mtbfSec` / `mttrSec`）
   6. `校验指纹`（`caseId`、`scenarioId`、`anchorSha256`、`layout2dViewSha256`、`engineVersion`、`exportedAt`）
+- **`xlsx` 交付边界（P2-06 诚实说明）**：6 页签工作簿覆盖工位清单、真实避障站间距离矩阵、搬运需求与设备参数，适合快速建模与人工复核；**不含完整通道节点/边拓扑与通道编号**，如需精细重建路网及结果回传，请配套导出标准 JSON 数据包。
 - **`json` 导出**：同源结构化 JSON（含 `nodes`、`edges`、`distanceMatrix`、`demands`、`equipment`、`desSimConfig`、`inputHashes`），供自动化 Simio 脚本或 `dfactory` 模型消费。
 
 ### 4.2 回传方向：Simio → Layout 两阶段校准写回（`#51`）
@@ -150,11 +157,13 @@
    - `aisleCapacities[].edgeId` 必须存在于当前情景 `aisleGraph.edges`（否则报 `EDGE_NOT_FOUND`）；
    - `equipmentReliability[].equipmentId`（或直接传入 `targetRef`）必须存在于 `anchors.handlingEquipmentProfiles`（自动构造规范 `IdentityRef` `{kind, id, revision}`，不存在报 `EQUIPMENT_NOT_FOUND`）；
    - 若回传文件含 `inputHashes`，与当前情景 `compute_input_hashes()` 比对；不一致时记 **`SOURCE_HASH_MISMATCH`** 告警（不阻塞预检，提醒结果可能基于旧版布局）。
+   - **来源指纹保留（P1-02）**：回传文件携带 `inputHashes` 时，`simio_runs` 的绑定指纹（`anchor_sha256` / `layout_sha256`）**记录回传来源指纹**，不得用当前新布局哈希覆写洗白；`payload` 分别记录 `sourceInputHashes` 与 `importedAtHashes` 及 `hasSourceHashMismatch: bool`。仅当回传包未携带 `inputHashes` 时才回退记录当前哈希，并在 `warnings` 明确提示「回传包未含来源指纹，按当前布局绑定」。
 2. **冻结契约校验**：组装后的 `des_sim` 对象必须 100% 通过 `validate_view(des_sim, "des_sim", anchors, root_path="views/des_sim.json")`，未通过时 `dryRun=false` 返回 `422 CONTRACT_VIOLATION` 且零写入。
 3. **预检（`dryRun = true`）**：纯内存零写盘、零入库；在内存中注入 `des_sim` 并调用 [sensitivity.py](file:///c:/AI/Layout/engine/solvers/sensitivity.py) `congestion()`，返回 `congestionPreview`（写入前 vs 写入后 `maxRhoPeak`、`redCount`、`amberCount`、`isUnapprovedAssumption` 变化），便于业务人员直观看到「用仿真数据替换默认假设后的拥堵变化」。
 4. **落盘（`dryRun = false`）**：
    - 只读基准情景一律拒绝 `403 FORBIDDEN_READONLY_BENCHMARK`；
-   - 可写草稿情景原子写入 `views/des_sim.json`，并在 SQLite 新表 `simio_runs` 落库动态绩效与当前 `anchorSha256` / `layout2dViewSha256`；
+   - 可写草稿情景原子写入 `views/des_sim.json`，并在 SQLite 新表 `simio_runs` 落库动态绩效与**绑定指纹**（回传包携带 `inputHashes` 时为回传来源指纹，否则为当前哈希）；
+   - **跨存储失败自动回滚（P1-03）**：写盘前先读取原文件字节 `previous_bytes`；原子写入后若 `save_simio_run(...)` 抛异常，原无文件则删除刚写入的 `views/des_sim.json`、原有文件则原子写回 `previous_bytes` 恢复原状，再重新抛出原异常；
    - 落盘后再次调用 `#23 POST .../congestion` 自动返回 `hasDesSim = true`、`isUnapprovedAssumption = false`（无 `peakFactorOverride` 时）。
 
 ### 4.3 SQLite 新表 `simio_runs` 与多方案对比融合（`#10` 兼容扩展）
@@ -166,7 +175,9 @@
 - 级联清理：`delete_scenario_records()` 同步清理 `simio_runs`，防止删除草稿后同名重建读到残留仿真记录；
 - **`#10 POST /api/cases/{case_id}/compare` 兼容扩展**：
   - 既有响应字段**逐位不变**；
-  - 若存在 `simio_runs` 记录，追加可选键 `simioByScenario: Record<scenarioId, SimioComparisonSummary>`，包含最新一条仿真记录的 `dynamicMetrics`、`sourceRunId`、`modelVersion`、`sourceTimestamp` 及按最新哈希实时计算的 **`isStale: boolean`**（布局或主锚点改动后自动标记为过期，提示重新仿真）；无记录时返回 `{}`。
+  - 若存在 `simio_runs` 记录，追加可选键 `simioByScenario: Record<scenarioId, SimioComparisonSummary>`，包含最新一条仿真记录的 `dynamicMetrics`、`sourceRunId`、`modelVersion`、`sourceTimestamp` 及按最新哈希实时计算的 **`isStale: boolean`**（布局或主锚点改动后自动标记为过期，提示重新仿真）；无记录时返回 `{}`；
+  - 因绑定指纹为**回传来源指纹**（P1-02），把旧布局 A 的仿真包重新提交给新布局 B 时，绑定哈希（A）≠ 当前哈希（B），`isStale` 持续为 `true`，**绝不洗白为「一致」**；
+- **`#23 POST /api/cases/{case_id}/scenarios/{scenario_id}/congestion` 兼容扩展（P1-02）**：读取 `latest_simio_run(case_id, scenario_id)` 并结合当前情景实时 `input_hashes` 判定，响应体**顶层**追加 `simioStale: bool` 与 `simioCalibrationStatus: "calibrated" | "stale" | "none"`（无 `simio_runs` 记录时为 `none`，不建库），既有 `hasDesSim` / `assumptions` 字段与阶段 3 全部既有测试不变。
 
 ---
 
@@ -190,13 +201,16 @@
 1. **业务视角去程序化**：
    - 默认业务视角禁止直出 `role-*`、`edge-*`、`eqp-*`、`UNPLANNED_ROUTE`、`SURGE_OVER_PLAN`、`UNDER_PLAN`、`SOURCE_HASH_MISMATCH`、`views/des_sim.json`、`isStale` 等技术标识；
    - 偏差分类统一显示「计划外路线」「超计划搬运」「低于计划」「基本一致」，可信度统一显示「实际业务记录」「实际观测」「生产推算」「现场调查」「待确认估算」；
-   - 工程视角或折叠「查看技术细节」区保留全部原始编码、哈希与来源记录 ID。
+   - 工程视角或折叠「查看技术细节」区保留全部原始编码、哈希与来源记录 ID；
+   - **残余技术标识清零（P2-04）**：下载成功提示在业务视角只给中文结论（「已开始下载分层 DXF 图纸」「已开始下载 Simio 仿真数据包」），工程视角才附文件名；采纳候选弹窗业务视角隐藏技术编号输入框（仍按既有规则自动生成合法 `newScenarioId` 提交后端），仅工程视角显示并允许自定义；Pareto 底部「工程视角：全部预算档位点与原始求解统计」折叠区仅工程视角渲染。
 2. **诚实假设与过期预警**：
    - 真实搬运核算的装载率/空驶假设统一带「基于假设推演」徽标；存在空车或重车不可达路线时禁用「节约金额」结论并说明原因；
-   - 布局或主锚点变更后，`simio_runs` 在对比页与拥堵页自动标为「基于旧版布局（待重跑仿真）」，不把过期吞吐量当作当前方案绩效。
+   - 布局或主锚点变更后，`simio_runs` 在对比页与拥堵页自动标为「基于旧版布局（待重跑仿真）」，不把过期吞吐量当作当前方案绩效；
+   - **共享影响提示（P2-01）**：起止频次属案例级共享搬运需求，From-To 矩阵顶部说明与两阶段预检确认卡须提示「更新起止频次将写入案例级搬运需求，同步影响同案例下的其他草稿情景，并使相关草稿的既有治理签认与仿真校准进入过期状态」。
 3. **安全与样式边界**：
    - 全部上传解析限制 `5 MB`、防路径穿越与畸形文件兜底，零静默写入；
-   - 前端 `.ts/.tsx` 严禁硬编码 `#hex`，严禁调用 `window.alert/confirm/prompt`，严禁前端自行估算业务 KPI。
+   - 前端 `.ts/.tsx` 严禁硬编码 `#hex`，严禁调用 `window.alert/confirm/prompt`，严禁前端自行估算业务 KPI；
+   - **Toast 防堆叠遮挡（P2-05）**：Toast 队列最多保留 **2 条**（同文案同类去重替换），浮层改为右上角紧凑条（外层 `pointer-events: none`，仅 Toast 自身可点），不得遮挡居中模态弹窗的标题与首行选项区。
 
 ---
 

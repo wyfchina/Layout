@@ -2495,6 +2495,11 @@ def test_pareto_optimize_lifecycle_and_adopt(client: TestClient, settings: Setti
     assert job["status"] == "completed", job["error"]
     assert job["jobKind"] == "pareto"
     assert job["investmentIsUnapproved"] is True
+    # 阶段 5A–6A 审计 P2-03：#19 必须透出 Pareto 扫描摘要字段（result 优先，request 回退）
+    assert job["budgetLevels"] == [0.0, 50000.0]
+    assert job["maxOpenCorridors"] == 1
+    assert job["maxInvestment"] is not None and job["maxInvestment"] > 0
+    assert job["paretoMetric"]
 
     frontier = job["paretoFrontier"]
     assert len(frontier) == 2
@@ -2724,9 +2729,22 @@ def test_stage6a1_actual_template_and_compare(client: TestClient, settings: Sett
     assert len(payload["trustSummary"]) == 5
     assert sum(item["tripSharePct"] for item in payload["trustSummary"]) == pytest.approx(100.0)
     assert payload["summary"]["plannedTripsTotal"] == pytest.approx(260.0)
-    assert payload["distance"]["plannedTotalDistanceM"] == pytest.approx(1510.0)
+    # 阶段 5A–6A 审计 P1-01：plannedTotalDistanceM 由「台账覆盖范围计划距离」修正为「全计划总距」，
+    # 原口径改为 coveredPlannedTotalDistanceM / coveredDistanceDeltaPct 单列（同范围对比不变）。
+    assert payload["distance"]["plannedTotalDistanceM"] == pytest.approx(6090.0)
+    assert payload["distance"]["fullPlannedTotalDistanceM"] == pytest.approx(6090.0)
     assert payload["distance"]["actualTotalDistanceM"] == pytest.approx(1736.5)
-    assert payload["distance"]["distanceDeltaPct"] == pytest.approx(15.0)
+    assert payload["distance"]["distanceDeltaPct"] == pytest.approx(
+        (1736.5 - 6090.0) / 6090.0 * 100.0, abs=1e-6
+    )
+    assert payload["distance"]["fullDistanceDeltaPct"] == pytest.approx(
+        (1736.5 - 6090.0) / 6090.0 * 100.0, abs=1e-6
+    )
+    assert payload["distance"]["coveredPlannedTotalDistanceM"] == pytest.approx(1510.0)
+    assert payload["distance"]["coveredDistanceDeltaPct"] == pytest.approx(15.0)
+    assert payload["distance"]["isPartialSample"] is True
+    assert payload["distance"]["plannedPairCount"] == 11
+    assert payload["distance"]["coveredPlannedPairCount"] == 4
     assert payload["deviationThresholdPct"] == pytest.approx(25.0)
 
     too_large = client.post(
@@ -2954,5 +2972,92 @@ def test_stage6a1_delete_scenario_clears_simio_runs(
     )
     assert comparison.status_code == 200, comparison.text
     assert comparison.json()["simioByScenario"] == {}
+
+    assert _benchmark_hashes() == before
+
+
+# ---------------------------------------------------------------------------
+# 阶段 5A–6A 审计 P1-02：Simio 来源指纹保留与跨页面过期状态统一
+# ---------------------------------------------------------------------------
+
+
+def test_p102_old_simio_package_never_whitewashed_across_pages(
+    client: TestClient, settings: Settings
+) -> None:
+    """布局 A 旧仿真包重提给布局 B：``#10`` 与 ``#23`` 必须持续判定过期（绝不洗白）。"""
+    before = _benchmark_hashes()
+    exported = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/export/simio", json={"format": "json"}
+    )
+    assert exported.status_code == 200, exported.text
+    raw = _simio_bytes(exported.json()["inputHashes"])
+
+    cloned = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/clone",
+        json={
+            "newScenarioId": DRAFT_6A1_ID,
+            "scenarioName": "P1-02 过期校验草稿",
+            "description": "pytest",
+        },
+    )
+    assert cloned.status_code == 201, cloned.text
+
+    import_url = f"/api/cases/{CASE_ID}/scenarios/{DRAFT_6A1_ID}/import/simio"
+    congestion_url = f"/api/cases/{CASE_ID}/scenarios/{DRAFT_6A1_ID}/congestion"
+
+    # 未导入前：#23 顶层为 none，零写盘
+    empty_congestion = client.post(congestion_url, json={})
+    assert empty_congestion.status_code == 200, empty_congestion.text
+    assert empty_congestion.json()["simioStale"] is False
+    assert empty_congestion.json()["simioCalibrationStatus"] == "none"
+
+    committed = client.post(
+        import_url, files={"file": ("simio.json", raw, "application/json")}, data={"dryRun": "false"}
+    )
+    assert committed.status_code == 200, committed.text
+    assert committed.json()["persisted"] is True
+    assert committed.json()["hasSourceHashMismatch"] is False
+
+    # 布局改为 B
+    scenario = client.get(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_6A1_ID}").json()
+    moved = _moved_layout(scenario["views"]["layout_2d"], role_id="role-asm-01", dx=0.5)
+    saved = client.put(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_6A1_ID}/views/layout_2d", json=moved)
+    assert saved.status_code == 200, saved.text
+
+    stale_compare = client.post(f"/api/cases/{CASE_ID}/compare", json={"scenarioIds": [DRAFT_6A1_ID]})
+    assert stale_compare.status_code == 200, stale_compare.text
+    assert stale_compare.json()["simioByScenario"][DRAFT_6A1_ID]["isStale"] is True
+    stale_congestion = client.post(congestion_url, json={})
+    assert stale_congestion.status_code == 200, stale_congestion.text
+    assert stale_congestion.json()["simioStale"] is True
+    assert stale_congestion.json()["simioCalibrationStatus"] == "stale"
+
+    # 把布局 A 的旧仿真包重新提交给布局 B：绑定指纹必须仍为来源 A
+    recommitted = client.post(
+        import_url, files={"file": ("simio.json", raw, "application/json")}, data={"dryRun": "false"}
+    )
+    assert recommitted.status_code == 200, recommitted.text
+    body = recommitted.json()
+    assert body["persisted"] is True
+    assert body["hasSourceHashMismatch"] is True
+    assert body["sourceInputHashes"]["layout2dViewSha256"] == exported.json()["inputHashes"][
+        "layout2dViewSha256"
+    ]
+    assert body["importedAtHashes"]["layout2dViewSha256"] != body["sourceInputHashes"][
+        "layout2dViewSha256"
+    ]
+
+    after_compare = client.post(f"/api/cases/{CASE_ID}/compare", json={"scenarioIds": [DRAFT_6A1_ID]})
+    assert after_compare.status_code == 200, after_compare.text
+    after_record = after_compare.json()["simioByScenario"][DRAFT_6A1_ID]
+    assert after_record["isStale"] is True
+    assert after_record["boundHashes"]["layout2dViewSha256"] == exported.json()["inputHashes"][
+        "layout2dViewSha256"
+    ]
+
+    after_congestion = client.post(congestion_url, json={})
+    assert after_congestion.status_code == 200, after_congestion.text
+    assert after_congestion.json()["simioStale"] is True
+    assert after_congestion.json()["simioCalibrationStatus"] == "stale"
 
     assert _benchmark_hashes() == before

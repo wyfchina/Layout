@@ -86,6 +86,14 @@ def _write_json_atomic(path: Path, payload: Any) -> None:
     os.replace(tmp, path)
 
 
+def _write_bytes_atomic(path: Path, data: bytes) -> None:
+    """原子写原始字节（先写同目录 ``.tmp`` 再 ``os.replace``），用于跨存储失败回滚。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
 # ---------------------------------------------------------------------------
 # 导出方向
 # ---------------------------------------------------------------------------
@@ -264,6 +272,8 @@ def _demand_rows(
             extra = realistic_by_flow.get(fe.flow_id, {})
             row["effectiveTrips"] = extra.get("effectiveTrips")
             row["emptyTrips"] = extra.get("emptyTrips")
+            # 空驶距离两套口径并列：emptyLegDistanceM 为单趟回程距离，emptyDistanceM 为周期累计空驶距离
+            row["emptyLegDistanceM"] = extra.get("emptyLegDistanceM")
             row["emptyDistanceM"] = extra.get("emptyDistanceM")
             row["emptyReturnUnreachable"] = extra.get("emptyReturnUnreachable")
         rows.append(row)
@@ -434,7 +444,8 @@ def export_simio_excel_bytes(package: dict[str, Any]) -> bytes:
             "是否可达",
             "有效车次",
             "空驶车次",
-            "空驶距离（米）",
+            "单趟回程距离（米）",
+            "周期空驶距离（米）",
         ]
     )
     for row in package.get("demands", []):
@@ -452,6 +463,7 @@ def export_simio_excel_bytes(package: dict[str, Any]) -> bytes:
                 "是" if row["reachable"] else "否",
                 row.get("effectiveTrips"),
                 row.get("emptyTrips"),
+                row.get("emptyLegDistanceM"),
                 row.get("emptyDistanceM"),
             ]
         )
@@ -694,6 +706,14 @@ def import_simio_results(
     - ``dry_run=True``：零写盘、零入库，返回预检回执（``valid`` 标记是否通过）；
     - ``dry_run=False`` 且校验通过：原子写回草稿 ``views/des_sim.json`` 并写入 ``simio_runs``；
     - ``dry_run=False`` 且校验不通过：抛 ``SIMIO_VALIDATION_FAILED``（零写盘、零入库）。
+
+    阶段 5A–6A 审计整改：
+
+    - P1-02：``simio_runs`` 绑定指纹记录**回传来源指纹**（``sourceInputHashes``），不再用当前布局
+      哈希覆写洗白；``payload`` 同时记录 ``sourceInputHashes`` / ``importedAtHashes`` /
+      ``hasSourceHashMismatch``；仅当回传未携带来源指纹时回退当前哈希并给出中文警告。
+    - P1-03：``save_simio_run`` 抛异常时自动回滚磁盘（原先无文件则删除，原先有文件则原子恢复
+      原始字节），保证跨存储一致后再抛出原异常。
     """
     raw = bytes(raw_bytes or b"")
     if len(raw) > MAX_SIMIO_FILE_BYTES:
@@ -726,14 +746,39 @@ def import_simio_results(
 
     current_hashes = compute_input_hashes(case.case_dir, scenario.scenario_dir)
     returned_hashes = payload.get("inputHashes")
+    source_hashes: dict[str, str] = {}
     if isinstance(returned_hashes, dict):
         for key, label in (("anchorSha256", "主锚点"), ("layout2dViewSha256", "平面布局视图")):
             value = returned_hashes.get(key)
-            if value is not None and str(value) != str(current_hashes.get(key)):
+            if value is None:
+                continue
+            source_hashes[key] = str(value)
+            if str(value) != str(current_hashes.get(key)):
                 warnings.append(
                     f"SOURCE_HASH_MISMATCH：回传绑定的{label}指纹与当前情景不一致，"
                     "仿真结果可能对应旧版本数据，建议重新导出 Simio 包后再回传。"
                 )
+
+    # 阶段 5A–6A 审计 P1-02：simio_runs 绑定指纹必须记录「回传来源指纹」，
+    # 绝不能用当前新布局哈希覆写洗白（旧布局 A 的仿真包提交给新布局 B 时必须持续判定过期）。
+    bound_hashes: dict[str, str] = {}
+    missing_source_labels: list[str] = []
+    for key, label in (("anchorSha256", "主锚点"), ("layout2dViewSha256", "平面布局视图")):
+        source_value = source_hashes.get(key)
+        if source_value is not None:
+            bound_hashes[key] = source_value
+        else:
+            bound_hashes[key] = str(current_hashes.get(key))
+            missing_source_labels.append(label)
+    has_source_hash_mismatch = any(
+        source_hashes.get(key) is not None
+        and source_hashes[key] != str(current_hashes.get(key))
+        for key in ("anchorSha256", "layout2dViewSha256")
+    )
+    if not source_hashes:
+        warnings.append("回传包未含来源指纹，按当前布局绑定。")
+    elif missing_source_labels:
+        warnings.append("回传包缺少" + "、".join(missing_source_labels) + "来源指纹，已按当前布局绑定。")
 
     before = sensitivity.congestion(case, scenario)
     after: dict[str, Any] | None = None
@@ -761,6 +806,9 @@ def import_simio_results(
         "sourceTimestamp": source_timestamp,
         "congestionPreview": {"before": _congestion_brief(before), "after": _congestion_brief(after)},
         "inputHashes": current_hashes,
+        "sourceInputHashes": source_hashes or None,
+        "importedAtHashes": current_hashes,
+        "hasSourceHashMismatch": has_source_hash_mismatch,
         "persisted": False,
         "runId": None,
     }
@@ -782,7 +830,10 @@ def import_simio_results(
         )
 
     views_dir = Path(scenario.scenario_dir) / "views"
-    _write_json_atomic(views_dir / "des_sim.json", des_sim)
+    des_sim_path = views_dir / "des_sim.json"
+    # 阶段 5A–6A 审计 P1-03：写盘前保留原文件字节，SQLite 落库失败时回滚磁盘
+    previous_bytes: bytes | None = des_sim_path.read_bytes() if des_sim_path.exists() else None
+    _write_json_atomic(des_sim_path, des_sim)
 
     stored_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     digest = sha256_bytes(
@@ -790,8 +841,8 @@ def import_simio_results(
             [
                 case.case_id,
                 scenario.scenario_id,
-                str(current_hashes.get("anchorSha256")),
-                str(current_hashes.get("layout2dViewSha256")),
+                str(bound_hashes.get("anchorSha256")),
+                str(bound_hashes.get("layout2dViewSha256")),
                 str(source_run_id or ""),
                 str(model_version or ""),
                 str(source_timestamp or ""),
@@ -801,27 +852,38 @@ def import_simio_results(
     run_id = f"simio-{stored_at[:10].replace('-', '')}-{digest}"
 
     if store is not None:
-        store.save_simio_run(
-            {
-                "runId": run_id,
-                "caseId": case.case_id,
-                "scenarioId": scenario.scenario_id,
-                "sourceRunId": source_run_id,
-                "modelVersion": model_version,
-                "sourceTimestamp": source_timestamp,
-                "anchorSha256": current_hashes.get("anchorSha256"),
-                "layoutSha256": current_hashes.get("layout2dViewSha256"),
-                "payload": {
-                    "desSim": des_sim,
-                    "dynamicMetrics": dynamic_metrics,
+        try:
+            store.save_simio_run(
+                {
+                    "runId": run_id,
+                    "caseId": case.case_id,
+                    "scenarioId": scenario.scenario_id,
                     "sourceRunId": source_run_id,
                     "modelVersion": model_version,
                     "sourceTimestamp": source_timestamp,
-                    "warnings": warnings,
-                },
-                "storedAt": stored_at,
-            }
-        )
+                    "anchorSha256": bound_hashes.get("anchorSha256"),
+                    "layoutSha256": bound_hashes.get("layout2dViewSha256"),
+                    "payload": {
+                        "desSim": des_sim,
+                        "dynamicMetrics": dynamic_metrics,
+                        "sourceRunId": source_run_id,
+                        "modelVersion": model_version,
+                        "sourceTimestamp": source_timestamp,
+                        "sourceInputHashes": source_hashes or None,
+                        "importedAtHashes": current_hashes,
+                        "hasSourceHashMismatch": has_source_hash_mismatch,
+                        "warnings": warnings,
+                    },
+                    "storedAt": stored_at,
+                }
+            )
+        except Exception:
+            # 跨存储失败回滚：磁盘与 SQLite 保持一致后再把原异常抛出
+            if previous_bytes is None:
+                des_sim_path.unlink(missing_ok=True)
+            else:
+                _write_bytes_atomic(des_sim_path, previous_bytes)
+            raise
 
     result["persisted"] = True
     result["runId"] = run_id

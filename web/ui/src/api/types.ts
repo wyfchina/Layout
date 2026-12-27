@@ -915,6 +915,13 @@ export interface CongestionPayload {
   crossingSummary: CrossingSummary;
   equipmentReliability: EquipmentReliabilityRow[];
   warnings: string[];
+  /**
+   * 阶段 5A–6A 审计 P1-02：与对比页 #10 完全同源的仿真校准状态。
+   * 存在 simio_runs 且绑定指纹与当前情景不符时为 true（绝不洗白）。
+   */
+  simioStale: boolean;
+  /** calibrated = 已由当前布局的仿真参数校准；stale = 仿真参数基于旧版布局；none = 无仿真记录 */
+  simioCalibrationStatus: 'calibrated' | 'stale' | 'none';
 }
 
 export interface GovernanceEvidenceItem {
@@ -1914,8 +1921,14 @@ export interface RealisticFlowRow {
   baseTrips: number;
   effectiveTrips: number;
   emptyTrips: number;
+  /** 周期累计重车距离（= 有效重车趟次 × 单趟重车距离） */
   loadedDistanceM: number;
+  /** 周期累计空驶距离（= 空车趟次 × 单趟回程距离；与顶部「空驶」汇总同口径） */
   emptyDistanceM: number;
+  /** 单趟重车距离（工程视角附加；不可达行为 null） */
+  loadedLegDistanceM: number | null;
+  /** 单趟空车回程距离（工程视角附加；不可达行为 null） */
+  emptyLegDistanceM: number | null;
   emptyReturnUnreachable: boolean;
   emptyReturnReason: string | null;
   emptyReturnDetail: string;
@@ -2020,6 +2033,38 @@ export interface ActualUnreachablePair {
   detail: string;
 }
 
+/** 计划侧不可达工位对（阶段 5A–6A 审计 P1-01：全计划口径遍历时检出） */
+export interface ActualPlannedUnreachablePair {
+  fromRoleId: string;
+  toRoleId: string;
+  plannedTrips: number;
+  reasonCode: string;
+  detail: string;
+}
+
+/**
+ * #48 距离双口径（阶段 5A–6A 审计 P1-01）：
+ * - 全计划口径：fullPlannedTotalDistanceM（兼容键 plannedTotalDistanceM）+ fullDistanceDeltaPct（兼容键 distanceDeltaPct）；
+ * - 同范围口径：coveredPlannedTotalDistanceM + coveredDistanceDeltaPct（仅台账已覆盖的已匹配可达工位对）；
+ * - 覆盖率：plannedPairCount / coveredPlannedPairCount / plannedRouteCoveragePct / plannedTripsCoveragePct / isPartialSample。
+ */
+export interface ActualCompareDistance {
+  /** 兼容键：全计划客观总距 */
+  plannedTotalDistanceM: number;
+  actualTotalDistanceM: number;
+  /** 兼容键：全量距离偏差 */
+  distanceDeltaPct: number;
+  fullPlannedTotalDistanceM: number;
+  coveredPlannedTotalDistanceM: number;
+  fullDistanceDeltaPct: number;
+  coveredDistanceDeltaPct: number;
+  plannedPairCount: number;
+  coveredPlannedPairCount: number;
+  plannedRouteCoveragePct: number;
+  plannedTripsCoveragePct: number;
+  isPartialSample: boolean;
+}
+
 export interface ActualEdgeDeviationRow {
   edgeId: string;
   plannedTrips: number;
@@ -2049,12 +2094,10 @@ export interface ActualComparePayload {
     underPlanCount: number;
     matchedCount: number;
   };
-  distance: {
-    plannedTotalDistanceM: number;
-    actualTotalDistanceM: number;
-    distanceDeltaPct: number;
-  };
+  distance: ActualCompareDistance;
   unreachableActualPairs: ActualUnreachablePair[];
+  /** 计划侧不可达工位对（全计划口径遍历时检出；不计入全计划总距） */
+  unreachablePlannedPairs: ActualPlannedUnreachablePair[];
   edgeDeviations: ActualEdgeDeviationRow[];
   warnings: string[];
 }
@@ -2121,6 +2164,14 @@ export interface SimioImportResponse {
     after: SimioCongestionBrief | null;
   };
   inputHashes: InputHashes;
+  /**
+   * 阶段 5A–6A 审计 P1-02：回传包自带的来源指纹（未携带时为 null）与导入时当前指纹。
+   * 落库绑定的是**来源指纹**，因此旧布局的仿真包重提给新布局后，对比页 #10 与拥堵页 #23
+   * 仍会诚实判定为「基于旧版布局（待重跑仿真）」，绝不洗白。
+   */
+  sourceInputHashes: Partial<InputHashes> | null;
+  importedAtHashes: InputHashes;
+  hasSourceHashMismatch: boolean;
   persisted: boolean;
   runId: string | null;
 }

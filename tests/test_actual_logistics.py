@@ -27,6 +27,7 @@ from engine.parsers.actual_logistics import (
     parse_actual_logistics_file,
 )
 from engine.parsers.case_loader import CasePackage, ScenarioPackage, load_case
+from engine.solvers import metrics as mx
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 CASE_ID = "bm_mfg_wh_01"
@@ -67,6 +68,28 @@ def scenario(case: CasePackage) -> ScenarioPackage:
 def _csv_bytes(*, encoding: str = "utf-8-sig") -> bytes:
     text = "\r\n".join([CSV_HEADER, *LEDGER_ROWS]) + "\r\n"
     return text.encode(encoding)
+
+
+def _csv_from_rows(rows: list[str], *, encoding: str = "utf-8-sig") -> bytes:
+    """按给定数据行构造台账 CSV（列头固定，缺列按空处理）。"""
+    text = "\r\n".join([CSV_HEADER, *rows]) + "\r\n"
+    return text.encode(encoding)
+
+
+def _full_coverage_rows(case: CasePackage) -> list[str]:
+    """按当前情景计划构造「全覆盖」台账（实际车次 = 计划车次，不指定设备）。"""
+    roles = {str(r["id"]): str(r.get("displayName", r["id"])) for r in case.anchors.get("manufacturingRoles", [])}
+    computed_flows, _aggregates, _warnings = mx.compute_flow_states(case.anchors, case.case_meta)
+    pairs: dict[tuple[str, str], float] = {}
+    for cf in computed_flows:
+        if cf.flow_type == "subjective_opinion":
+            continue
+        key = (cf.from_role_id, cf.to_role_id)
+        pairs[key] = pairs.get(key, 0.0) + float(cf.intensity)
+    return [
+        f"{roles[from_id]},{roles[to_id]},{trips},,,全覆盖"
+        for (from_id, to_id), trips in sorted(pairs.items())
+    ]
 
 
 def _deviation(payload: dict[str, Any], from_name: str, to_name: str) -> dict[str, Any]:
@@ -299,3 +322,111 @@ def test_invalid_threshold_raises_value_error(
             case, scenario, _csv_bytes(), filename="ledger.csv", deviation_threshold_pct=threshold
         )
     assert "偏差阈值" in str(excinfo.value)
+
+
+# ---------------------------------------------------------------------------
+# 阶段 5A–6A 审计 P1-01：全计划总距 vs 已覆盖同范围两套距离口径
+# ---------------------------------------------------------------------------
+
+
+def test_p101_single_row_ledger_reports_full_plan_and_covered_scope(
+    case: CasePackage, scenario: ScenarioPackage
+) -> None:
+    """单条抽样台账：全计划 6090.0 m、全量偏差 -92.12%、同范围计划 240.0 m / +100%、部分抽样。"""
+    payload = compare_actual_with_plan(
+        case,
+        scenario,
+        _csv_from_rows([f"{DOCK_IN},{WH_RAW},40,2 吨电动叉车,实际业务记录,超计划"]),
+        filename="ledger.csv",
+    )
+    distance = payload["distance"]
+
+    # 全计划客观总距（兼容键 plannedTotalDistanceM 已修正为全计划，不再是抽样 240 m）
+    assert distance["fullPlannedTotalDistanceM"] == pytest.approx(6090.0)
+    assert distance["plannedTotalDistanceM"] == pytest.approx(6090.0)
+    assert distance["actualTotalDistanceM"] == pytest.approx(480.0)
+    assert distance["fullDistanceDeltaPct"] == pytest.approx(-92.118227, abs=1e-4)
+    assert distance["distanceDeltaPct"] == pytest.approx(-92.118227, abs=1e-4)
+
+    # 已覆盖同范围口径
+    assert distance["coveredPlannedTotalDistanceM"] == pytest.approx(240.0)
+    assert distance["coveredDistanceDeltaPct"] == pytest.approx(100.0)
+
+    # 计划覆盖率与部分抽样标记
+    assert distance["plannedPairCount"] == 11
+    assert distance["coveredPlannedPairCount"] == 1
+    assert distance["plannedRouteCoveragePct"] == pytest.approx(9.090909, abs=1e-4)
+    assert distance["plannedTripsCoveragePct"] == pytest.approx(7.692308, abs=1e-4)
+    assert distance["isPartialSample"] is True
+    assert any("仅覆盖部分计划路线" in warning for warning in payload["warnings"])
+    assert any("全量总距与同范围对比口径已分别列示" in warning for warning in payload["warnings"])
+
+
+def test_p101_partial_ledger_fills_planned_edges_of_uncovered_routes(
+    case: CasePackage, scenario: ScenarioPackage
+) -> None:
+    """缺失多条计划路线时：未出现在台账里的计划路线通道段也必须带计划车次。"""
+    payload = compare_actual_with_plan(
+        case,
+        scenario,
+        _csv_from_rows([f"{DOCK_IN},{WH_RAW},40", f"{WH_RAW},{CNC_01},5"]),
+        filename="ledger.csv",
+    )
+    distance = payload["distance"]
+    assert distance["plannedPairCount"] == 11
+    assert distance["coveredPlannedPairCount"] == 2
+    assert distance["plannedRouteCoveragePct"] == pytest.approx(18.181818, abs=1e-4)
+    assert distance["isPartialSample"] is True
+    assert distance["coveredPlannedTotalDistanceM"] < distance["fullPlannedTotalDistanceM"]
+
+    # 台账未覆盖的计划路线通道段：计划车次 > 0、实际车次 = 0
+    uncovered_edges = [
+        row
+        for row in payload["edgeDeviations"]
+        if float(row["plannedTrips"]) > 0.0 and float(row["actualTrips"]) == 0.0
+    ]
+    assert uncovered_edges
+    assert any("仅覆盖部分计划路线" in warning for warning in payload["warnings"])
+
+
+def test_p101_ledger_equipment_override_keeps_full_plan_objective(
+    case: CasePackage, scenario: ScenarioPackage
+) -> None:
+    """台账指定不同搬运设备：同范围口径按台账设备，全计划总距仍按计划设备（不随台账漂移）。"""
+    payload = compare_actual_with_plan(
+        case,
+        scenario,
+        _csv_from_rows([f"{DOCK_IN},{WH_RAW},40,人工手推周转车,实际业务记录,设备变化"]),
+        filename="ledger.csv",
+    )
+    distance = payload["distance"]
+    deviation = _deviation(payload, DOCK_IN, WH_RAW)
+    assert deviation["equipmentId"] == "eqp-cart-manual"
+
+    # 全计划总距与设备无关，仍为计划设备口径
+    assert distance["fullPlannedTotalDistanceM"] == pytest.approx(6090.0)
+
+    # 同范围口径使用台账设备路线距离
+    ledger_distance_m = float(deviation["distanceM"])
+    assert distance["coveredPlannedTotalDistanceM"] == pytest.approx(20.0 * ledger_distance_m, abs=1e-4)
+    assert distance["actualTotalDistanceM"] == pytest.approx(40.0 * ledger_distance_m, abs=1e-4)
+
+
+def test_p101_full_coverage_ledger_has_no_partial_flag(
+    case: CasePackage, scenario: ScenarioPackage
+) -> None:
+    """全覆盖台账：覆盖率 100%、同范围计划总距 = 全计划总距、不标部分抽样、无抽样警告。"""
+    payload = compare_actual_with_plan(
+        case, scenario, _csv_from_rows(_full_coverage_rows(case)), filename="ledger.csv"
+    )
+    distance = payload["distance"]
+    assert distance["plannedPairCount"] == 11
+    assert distance["coveredPlannedPairCount"] == 11
+    assert distance["plannedRouteCoveragePct"] == pytest.approx(100.0)
+    assert distance["plannedTripsCoveragePct"] == pytest.approx(100.0)
+    assert distance["isPartialSample"] is False
+    assert distance["coveredPlannedTotalDistanceM"] == pytest.approx(
+        distance["fullPlannedTotalDistanceM"]
+    )
+    assert not any("仅覆盖部分计划路线" in warning for warning in payload["warnings"])
+    assert payload["unmatchedRows"] == []

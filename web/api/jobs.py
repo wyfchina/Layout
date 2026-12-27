@@ -81,6 +81,12 @@ def job_view(job: dict[str, Any]) -> dict[str, Any]:
     result = job.get("resultPayload") or {}
     request = job.get("requestPayload") or {}
     status = str(job["status"])
+
+    def _pick(key: str) -> Any:
+        """Pareto 摘要字段：result 优先，缺省回退 request（历史任务行兼容）。"""
+        value = result.get(key)
+        return value if value is not None else request.get(key)
+
     return {
         "jobId": job["jobId"],
         "caseId": job["caseId"],
@@ -102,6 +108,11 @@ def job_view(job: dict[str, Any]) -> dict[str, Any]:
         "allBudgetPoints": result.get("allBudgetPoints"),
         "corridorSummaries": result.get("corridorSummaries"),
         "investmentIsUnapproved": result.get("investmentIsUnapproved"),
+        # 阶段 5A–6A 审计 P2-03：Pareto 扫描摘要字段补全（result 优先，request 回退）
+        "budgetLevels": _pick("budgetLevels"),
+        "maxOpenCorridors": _pick("maxOpenCorridors"),
+        "maxInvestment": _pick("maxInvestment"),
+        "paretoMetric": _pick("paretoMetric"),
     }
 
 

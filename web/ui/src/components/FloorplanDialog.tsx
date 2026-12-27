@@ -1,6 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type MouseEvent } from 'react';
 
+import { FilePickerField } from './FilePickerField';
 import { api, ApiError } from '../api/client';
 import type { CalibrationPoint } from '../api/types';
 import { useWorkbench } from '../store/useWorkbench';
@@ -57,6 +58,7 @@ export function FloorplanDialog() {
   const [opacityPct, setOpacityPct] = useState<number>(DEFAULT_OPACITY_PCT);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pickedName, setPickedName] = useState<string | null>(null);
 
   // 打开弹窗时回填已有底图，便于重新校准
   useEffect(() => {
@@ -113,6 +115,7 @@ export function FloorplanDialog() {
   const handleUpload = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
+    setPickedName(file ? file.name : null);
     if (!file || !caseId) return;
     const ext = extensionOf(file.name);
     if (!ALLOWED_EXTENSIONS.includes(ext)) {
@@ -253,12 +256,12 @@ export function FloorplanDialog() {
 
             {!isReadOnly ? (
               <div className="field" style={{ marginBottom: 10 }}>
-                <label htmlFor="floorplan-file">上传底图（PNG / JPEG / WebP，≤ 10 MB）</label>
-                <input
+                <FilePickerField
+                  label="上传底图（PNG / JPEG / WebP，≤ 10 MB）"
                   id="floorplan-file"
-                  type="file"
                   accept=".png,.jpg,.jpeg,.webp"
                   disabled={busy}
+                  fileName={pickedName}
                   onChange={(event) => void handleUpload(event)}
                 />
               </div>
