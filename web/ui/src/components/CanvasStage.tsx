@@ -26,9 +26,11 @@ import {
   type Viewport,
 } from '../utils/coords';
 import { fmt, QUICK_EDGE_WIDTHS } from '../utils/labels';
+import { feasibilityTipText, matchHoveredCell } from '../utils/stage5b';
 import {
   AisleLayer,
   CanvasDefs,
+  FeasibilityLayer,
   FloorLayer,
   FlowLayer,
   HeatmapLayer,
@@ -207,6 +209,15 @@ export function CanvasStage() {
   const comparison = useWorkbench((s) => s.comparison);
   const isPreview = useWorkbench((s) => s.isPreview);
 
+  // ---- 阶段 5B-2：可行域内存态（纯内存，不入撤回栈、不落盘） ----
+  const feasibilityEnabled = useWorkbench((s) => s.feasibilityEnabled);
+  const feasibilityData = useWorkbench((s) => s.feasibilityData);
+  const hoveredFeasibilityCell = useWorkbench((s) => s.hoveredFeasibilityCell);
+  const setHoveredFeasibilityCell = useWorkbench((s) => s.setHoveredFeasibilityCell);
+  const refreshFeasibility = useWorkbench((s) => s.refreshFeasibility);
+  /** 悬停格去重键：仅在命中格变化时才写 store，避免每次 pointermove 触发重渲染 */
+  const hoveredKeyRef = useRef('');
+
   const setViewport = useWorkbench((s) => s.setViewport);
   const select = useWorkbench((s) => s.select);
   const pushHistory = useWorkbench((s) => s.pushHistory);
@@ -253,6 +264,8 @@ export function CanvasStage() {
       pendingCorridorFrom,
       interactive: true,
       idPrefix: '',
+      feasibilityData,
+      hoveredFeasibilityCell,
     }),
     [
       layout,
@@ -272,6 +285,8 @@ export function CanvasStage() {
       isReadOnly,
       pendingPlace,
       pendingCorridorFrom,
+      feasibilityData,
+      hoveredFeasibilityCell,
     ],
   );
 
@@ -301,6 +316,12 @@ export function CanvasStage() {
   useEffect(() => {
     fitRef.current();
   }, [fitTick]);
+
+  // 阶段 5B-2：选中工位 / 内存平面 / 情景变化时防抖刷新可行域（开关关闭时由 store 自行清空）
+  useEffect(() => {
+    if (!feasibilityEnabled) return;
+    refreshFeasibility();
+  }, [feasibilityEnabled, layout, selection?.type, selection?.id, scenarioId, refreshFeasibility]);
 
   useEffect(() => {
     const element = stageRef.current;
@@ -411,6 +432,19 @@ export function CanvasStage() {
     if (readoutRef.current) {
       readoutRef.current.textContent = `X: ${fmt(world.x, 1)} m · Y: ${fmt(world.y, 1)} m`;
     }
+    // 阶段 5B-2：光标命中可行域栅格（仅在命中格变化时写 store）
+    if (feasibilityData) {
+      const cell = matchHoveredCell(
+        feasibilityData.cells,
+        world,
+        feasibilityData.effectiveGridStepM,
+      );
+      const key = cell ? `${cell.x},${cell.y}` : '';
+      if (key !== hoveredKeyRef.current) {
+        hoveredKeyRef.current = key;
+        setHoveredFeasibilityCell(cell);
+      }
+    }
     const drag = dragRef.current;
     if (!drag) return;
     const dx = event.clientX - drag.startX;
@@ -444,6 +478,13 @@ export function CanvasStage() {
 
   const handlePointerUp = () => {
     dragRef.current = null;
+  };
+
+  /** 阶段 5B-2：光标移出画布即清空悬停格 */
+  const handlePointerLeave = () => {
+    if (!hoveredKeyRef.current) return;
+    hoveredKeyRef.current = '';
+    setHoveredFeasibilityCell(null);
   };
 
   const handleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
@@ -720,6 +761,11 @@ export function CanvasStage() {
     .filter(Boolean)
     .join(' ');
 
+  /** 阶段 5B-2：可行域悬停浮条定位（跟随命中格） */
+  const feasTipPos = hoveredFeasibilityCell
+    ? worldToScreen(vp, hoveredFeasibilityCell.x, hoveredFeasibilityCell.y)
+    : null;
+
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger asChild>
@@ -730,6 +776,7 @@ export function CanvasStage() {
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
+          onPointerLeave={handlePointerLeave}
           onClick={handleClick}
           onContextMenu={handleContextMenu}
         >
@@ -774,6 +821,10 @@ export function CanvasStage() {
               <g id="layer-floor">{layers.floor ? <FloorLayer /> : null}</g>
               <g id="layer-obstacles">{layers.obstacles ? <ObstacleLayer /> : null}</g>
               <g id="layer-aisles">{layers.aisles ? <AisleLayer /> : null}</g>
+              {/* 阶段 5B-2：可行域红黄绿栅格（插在通道与工位之间，不拦截指针） */}
+              <g id="layer-feasibility" style={{ pointerEvents: 'none' }}>
+                <FeasibilityLayer />
+              </g>
               <g id="layer-stations">{layers.stations ? <StationLayer /> : null}</g>
               <g id="layer-heatmap">{layers.heatmap ? <HeatmapLayer /> : null}</g>
               <g id="layer-flows">{layers.flows ? <FlowLayer /> : null}</g>
@@ -815,6 +866,21 @@ export function CanvasStage() {
           <span className="cursor-readout num" ref={readoutRef}>
             X: — m · Y: — m
           </span>
+
+          {/* 阶段 5B-2：可行域悬停浮条（纯中文状态与原因；工程视角附加工程码） */}
+          {hoveredFeasibilityCell && feasTipPos ? (
+            <div
+              className="feas-tip"
+              style={{ left: feasTipPos.x + 14, top: feasTipPos.y + 14 }}
+            >
+              <div>{feasibilityTipText(hoveredFeasibilityCell)}</div>
+              {viewMode === 'engineering' && hoveredFeasibilityCell.reasonCodes.length > 0 ? (
+                <div className="feas-tip-codes mono">
+                  {hoveredFeasibilityCell.reasonCodes.join(' / ')}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
 
           <LayerPopover />
           <PalettePanel />

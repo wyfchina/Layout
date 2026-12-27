@@ -1,0 +1,1181 @@
+{
+  "startedAt": "2026-12-27T03:32:00.836Z",
+  "app": "http://127.0.0.1:5187/",
+  "api": "http://127.0.0.1:8017",
+  "viewport": "1440x900",
+  "steps": [
+    {
+      "step": "00-open-app",
+      "at": "2026-12-27T03:32:04.068Z",
+      "ok": true,
+      "ms": 3066,
+      "caseName": "精益壳体机加与仓储配送车间基准算例",
+      "scenarioName": "现状基线方案（跨墙绕行 + 净距违约）",
+      "scenarioIdsBefore": [
+        "s01_baseline",
+        "s02_improved",
+        "s03_fault_injection"
+      ],
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0"
+    },
+    {
+      "step": "01-autoslot-readonly",
+      "at": "2026-12-27T03:32:10.508Z",
+      "ok": true,
+      "ms": 6440,
+      "entries": [
+        "自动生成候选槽位…",
+        "自动生成候选槽位…"
+      ],
+      "defaultChecked": [
+        "CNC 粗加工区",
+        "CNC 精加工区",
+        "清洗与热处理区",
+        "总装线边区",
+        "保留当前位置",
+        "走廊沿线",
+        "0°",
+        "90°",
+        "要求端口可接入走廊"
+      ],
+      "selectedRoles": [
+        "CNC 精加工区",
+        "清洗与热处理区",
+        "总装线边区",
+        "保留当前位置",
+        "走廊沿线",
+        "0°",
+        "90°",
+        "要求端口可接入走廊"
+      ],
+      "lead": "总槽位 12 个 = 原位 3 个 + 自动采样 9 个",
+      "stats": [
+        {
+          "l": "超出厂房边界",
+          "v": "78"
+        },
+        {
+          "l": "与墙体或障碍重叠",
+          "v": "35"
+        },
+        {
+          "l": "与固定工位重叠",
+          "v": "98"
+        },
+        {
+          "l": "占用通道安全包络",
+          "v": "36"
+        },
+        {
+          "l": "违反硬约束净距",
+          "v": "0"
+        },
+        {
+          "l": "端口无法接入走廊",
+          "v": "0"
+        },
+        {
+          "l": "间距过近已去重",
+          "v": "16"
+        },
+        {
+          "l": "排除点合计",
+          "v": "263"
+        }
+      ],
+      "rowCount": 12,
+      "toast": "已装配 12 个候选槽位用于本次寻优（仅内存，不写入情景）",
+      "scenarioIds": [
+        "s01_baseline",
+        "s02_improved",
+        "s03_fault_injection"
+      ]
+    },
+    {
+      "step": "02-feasibility-snap-undo",
+      "at": "2026-12-27T03:32:22.308Z",
+      "ok": true,
+      "ms": 11800,
+      "cloneForm": {
+        "id": "s01_baseline-draft",
+        "name": "现状基线方案（跨墙绕行 + 净距违约）（草稿）"
+      },
+      "kpiBefore": [
+        "实际搬运总距离（工艺路线）5,840.0m/日较基线 0.00%",
+        "通道利用效率61.20%直线参考 3,574 m/日",
+        "日总搬运工时4.67h/日叉车 3.31 · 手推车 1.37 · 年化成本 103,205 元",
+        "硬阻断与断路1条硬约束 1 条 · 预警 1 条 · 断路 0 条"
+      ],
+      "cells0": {
+        "rectCount": 1025,
+        "byFill": {
+          "feasible": 14,
+          "warning": 14,
+          "infeasible": 997,
+          "other": 0
+        },
+        "snapRing": 2
+      },
+      "section0": {
+        "kv": [
+          {
+            "k": "栅格统计",
+            "v": "可放置 14 格 · 有预警 14 格 · 不可放置 997 格"
+          },
+          {
+            "k": "当前位置",
+            "v": "不可放置"
+          },
+          {
+            "k": "原因",
+            "v": "占用通道安全包络；与精密三坐标检验区净距 5.10 m，小于建议净距 6.00 m"
+          }
+        ],
+        "warnings": [],
+        "enabled": true,
+        "snapText": "吸附至最近可行位",
+        "snapDisabled": false,
+        "text": "可行域与吸附显示可行域（红 / 黄 / 绿栅格）栅格步长0.5 m1.0 m1.5 m2.0 m无解时允许旋转搜索栅格统计可放置 14 格 · 有预警 14 格 · 不可放置 997 格当前位置不可放置原因占用通道安全包络；与精密三坐标检验区净距 5.10 m，小于建议净距 6.00 m吸附至最近可行位最近可行位：移动 17.69 m"
+      },
+      "illegalSection": {
+        "kv": [
+          {
+            "k": "栅格统计",
+            "v": "可放置 14 格 · 有预警 14 格 · 不可放置 997 格"
+          },
+          {
+            "k": "当前位置",
+            "v": "不可放置"
+          },
+          {
+            "k": "原因",
+            "v": "与精密三坐标检验区重叠；与精密三坐标检验区净距 0.00 m，小于建议净距 6.00 m"
+          }
+        ],
+        "warnings": [],
+        "enabled": true,
+        "snapText": "吸附至最近可行位",
+        "snapDisabled": false,
+        "text": "可行域与吸附显示可行域（红 / 黄 / 绿栅格）栅格步长0.5 m1.0 m1.5 m2.0 m无解时允许旋转搜索栅格统计可放置 14 格 · 有预警 14 格 · 不可放置 997 格当前位置不可放置原因与精密三坐标检验区重叠；与精密三坐标检验区净距 0.00 m，小于建议净距 6.00 m吸附至最近可行位最近可行位：移动 19.42 m"
+      },
+      "illegalCells": {
+        "rectCount": 1026,
+        "byFill": {
+          "feasible": 14,
+          "warning": 14,
+          "infeasible": 997,
+          "other": 0
+        },
+        "snapRing": 2
+      },
+      "tip": "不可放置：超出厂房边界",
+      "snappedSection": {
+        "kv": [
+          {
+            "k": "栅格统计",
+            "v": "可放置 14 格 · 有预警 14 格 · 不可放置 997 格"
+          },
+          {
+            "k": "当前位置",
+            "v": "可放置"
+          },
+          {
+            "k": "原因",
+            "v": "—"
+          }
+        ],
+        "warnings": [],
+        "enabled": true,
+        "snapText": "吸附至最近可行位",
+        "snapDisabled": false,
+        "text": "可行域与吸附显示可行域（红 / 黄 / 绿栅格）栅格步长0.5 m1.0 m1.5 m2.0 m无解时允许旋转搜索栅格统计可放置 14 格 · 有预警 14 格 · 不可放置 997 格当前位置可放置原因—吸附至最近可行位最近可行位：移动 0.00 m"
+      },
+      "kpiAfterSnap": [
+        "实际搬运总距离（工艺路线）6,979.6m/日草稿预览（未落盘）",
+        "通道利用效率52.99%直线参考 3,699 m/日",
+        "日总搬运工时4.85h/日叉车 3.47 · 手推车 1.38 · 年化成本 107,494 元",
+        "硬阻断与断路1条硬约束 1 条 · 预警 0 条 · 断路 0 条"
+      ],
+      "undoneSection": {
+        "kv": [
+          {
+            "k": "栅格统计",
+            "v": "可放置 14 格 · 有预警 14 格 · 不可放置 997 格"
+          },
+          {
+            "k": "当前位置",
+            "v": "不可放置"
+          },
+          {
+            "k": "原因",
+            "v": "与精密三坐标检验区重叠；与精密三坐标检验区净距 0.00 m，小于建议净距 6.00 m"
+          }
+        ],
+        "warnings": [],
+        "enabled": true,
+        "snapText": "吸附至最近可行位",
+        "snapDisabled": false,
+        "text": "可行域与吸附显示可行域（红 / 黄 / 绿栅格）栅格步长0.5 m1.0 m1.5 m2.0 m无解时允许旋转搜索栅格统计可放置 14 格 · 有预警 14 格 · 不可放置 997 格当前位置不可放置原因与精密三坐标检验区重叠；与精密三坐标检验区净距 0.00 m，小于建议净距 6.00 m吸附至最近可行位最近可行位：移动 19.42 m"
+      },
+      "kpiAfterUndo": [
+        "实际搬运总距离（工艺路线）6,657.4m/日草稿预览（未落盘）",
+        "通道利用效率61.62%直线参考 4,102 m/日",
+        "日总搬运工时4.80h/日叉车 3.41 · 手推车 1.39 · 年化成本 106,046 元",
+        "硬阻断与断路2条硬约束 2 条 · 预警 1 条 · 断路 0 条"
+      ]
+    },
+    {
+      "step": "03-pareto-422",
+      "at": "2026-12-27T03:32:34.711Z",
+      "ok": true,
+      "ms": 12403,
+      "s02Name": "精益重排改进方案（同区成组 + 净距达标）",
+      "corridorId": "corr-draft-01",
+      "error": "备选走廊未通过后端校验，请按各走廊下方的提示修正后再提交",
+      "issues": [
+        "走廊穿越了阻断通行的墙体或障碍：中央隔墙（北段）。"
+      ],
+      "globalIssues": [],
+      "badResponses": [
+        {
+          "url": "http://127.0.0.1:5187/api/cases/bm_mfg_wh_01/scenarios/s02_improved/optimize/pareto",
+          "status": 422
+        }
+      ]
+    },
+    {
+      "step": "04-pareto-complete-adopt",
+      "at": "2026-12-27T03:32:58.189Z",
+      "ok": true,
+      "ms": 23478,
+      "formState": {
+        "className": "corridor-card invalid",
+        "issues": [
+          "走廊穿越了阻断通行的墙体或障碍：中央隔墙（北段）。"
+        ],
+        "inputs": [
+          {
+            "id": "corridor-corr-draft-01-label",
+            "value": "中央窄门重载旁路"
+          },
+          {
+            "id": "corridor-corr-draft-01-cost",
+            "value": "50000"
+          },
+          {
+            "id": "corridor-corr-draft-01-from-node",
+            "value": "n-door-l"
+          },
+          {
+            "id": "corridor-corr-draft-01-to-node",
+            "value": "n-door-r"
+          },
+          {
+            "id": "corridor-corr-draft-01-width",
+            "value": "3.0"
+          },
+          {
+            "id": "corridor-corr-draft-01-height",
+            "value": "4.5"
+          },
+          {
+            "id": "",
+            "value": "on"
+          },
+          {
+            "id": "",
+            "value": "on"
+          },
+          {
+            "id": "",
+            "value": "on"
+          },
+          {
+            "id": "",
+            "value": "on"
+          },
+          {
+            "id": "",
+            "value": "on"
+          },
+          {
+            "id": "",
+            "value": "on"
+          },
+          {
+            "id": "",
+            "value": "on"
+          }
+        ],
+        "idText": null
+      },
+      "formPareto": {
+        "metric": "tvdActualPr",
+        "maxOpen": "1"
+      },
+      "result": {
+        "points": [
+          {
+            "rank": "1",
+            "label": "现状零投入",
+            "badge": false,
+            "circles": 1
+          },
+          {
+            "rank": "2",
+            "label": "低投入快回本（最优改造方案）",
+            "badge": true,
+            "circles": 2
+          }
+        ],
+        "rows": [
+          {
+            "rank": "1",
+            "selected": false,
+            "cells": [
+              "1",
+              "现状零投入",
+              "0 元基于未批准估算",
+              "不移动工位",
+              "未开启备选走廊",
+              "3,160.0 m/日",
+              "0 元/年",
+              "不适用 / 成本口径不完整",
+              "采纳为草稿"
+            ]
+          },
+          {
+            "rank": "2",
+            "selected": false,
+            "cells": [
+              "2",
+              "低投入快回本（最优改造方案）",
+              "50,000 元基于未批准估算",
+              "不移动工位",
+              "中央窄门重载旁路",
+              "2,520.0 m/日",
+              "3,472 元/年",
+              "14.40 年",
+              "采纳为草稿"
+            ]
+          }
+        ],
+        "summaryRows": [
+          [
+            "中央窄门重载旁路",
+            "50,000 元",
+            "1",
+            "50,000 元"
+          ]
+        ],
+        "stats": [
+          {
+            "l": "求解方法",
+            "v": "二次指派 + 约束规划（QAP / CP-SAT）"
+          },
+          {
+            "l": "求解限时",
+            "v": "30 秒"
+          },
+          {
+            "l": "输出方案数",
+            "v": "3 个"
+          },
+          {
+            "l": "允许旋转角",
+            "v": "0° / 180°"
+          },
+          {
+            "l": "预算档位（元）",
+            "v": "自动 5 档"
+          },
+          {
+            "l": "最多同时开启走廊",
+            "v": "0 条（不开启备选走廊）"
+          },
+          {
+            "l": "最大可投入",
+            "v": "—"
+          },
+          {
+            "l": "投入口径",
+            "v": "基于未批准估算"
+          }
+        ],
+        "slider": {
+          "min": "0",
+          "max": "50000",
+          "step": "250",
+          "value": "50000"
+        },
+        "sliderLabel": "预算筛选：50,000 元",
+        "sliderNote": "投入 50,000 元 · 主力工艺实际总距 2,520.0 m/日 · 较现状 -20.25% · 开启走廊：中央窄门重载旁路",
+        "error": null,
+        "foldCount": 1,
+        "foldOpen": false,
+        "foldSummary": "工程视角：全部预算档位点与原始求解统计",
+        "foldText": "",
+        "metric": "tvdActualPr",
+        "maxOpen": "1"
+      },
+      "afterClick": [
+        "2"
+      ],
+      "sliderZero": "投入 0 元 · 主力工艺实际总距 3,160.0 m/日 · 较现状 0.00% · 开启走廊：未开启备选走廊",
+      "sliderMax": "投入 50,000 元 · 主力工艺实际总距 2,520.0 m/日 · 较现状 -20.25% · 开启走廊：中央窄门重载旁路",
+      "engineering": {
+        "foldOpen": true,
+        "foldSummary": "工程视角：全部预算档位点与原始求解统计"
+      },
+      "businessHits": [],
+      "adoptForm": {
+        "id": "s02_improved-opt-2",
+        "name": "精益重排改进方案（同区成组 + 净距达标）（自动排布候选 2）"
+      },
+      "receipt": "已采纳为未批准草稿候选未批准 · 推演建议草稿「精益重排改进方案（同区成组 + 净距达标）（自动排布候选 2）」（来源情景 s02_improved，任务 job-6e04f96cf7b3）移动工位不移动工位已合并写入的备选走廊中央窄门重载旁路在画布查看",
+      "toastText": "已采纳候选 2 为未批准草稿「精益重排改进方案（同区成组 + 净距达标）（自动排布候选 2）」，已合并写入备选走廊：中央窄门重载旁路",
+      "canvasClick": {
+        "matched": 1,
+        "tag": "BUTTON",
+        "cls": "btn btn-sm",
+        "id": null,
+        "text": "在画布查看",
+        "x": 1360,
+        "y": 834,
+        "w": 78,
+        "h": 26,
+        "attempt": 4,
+        "probe": {
+          "ok": true,
+          "hit": "BUTTON.btn btn-sm"
+        }
+      },
+      "fullPageAfterAdopt": [
+        {
+          "name": "job-*",
+          "count": 1,
+          "samples": [
+            "job-6e04f96cf7b3"
+          ]
+        },
+        {
+          "name": "s01_/s02_",
+          "count": 1,
+          "samples": [
+            "s02_improved"
+          ]
+        }
+      ],
+      "canvas": {
+        "scenarioName": "精益重排改进方案（同区成组 + 净距达标）（自动排布候选 2）",
+        "statusPill": "草稿 · 已保存",
+        "edgeIds": [
+          "e-ws-wm",
+          "e-wm-dl",
+          "e-door",
+          "e-dr-wash",
+          "e-wash-em",
+          "e-em-asm",
+          "e-asm-qa",
+          "e-qa-ee",
+          "e-ws-wn",
+          "e-wm-mn1",
+          "e-em-mn2",
+          "e-ee-en",
+          "e-wn-mn1",
+          "e-mn1-mn2",
+          "e-mn2-en",
+          "corr-draft-01"
+        ],
+        "nodeIds": [
+          "n-w-s",
+          "n-w-m",
+          "n-door-l",
+          "n-door-r",
+          "n-wash-acc",
+          "n-e-m",
+          "n-asm-acc",
+          "n-qa-acc",
+          "n-e-e",
+          "n-w-n",
+          "n-m-n1",
+          "n-m-n2",
+          "n-e-n"
+        ],
+        "roleIds": [
+          "role-dock-in",
+          "role-wh-raw",
+          "role-cnc-01",
+          "role-cnc-02",
+          "role-wash-01",
+          "role-qa-01",
+          "role-asm-01",
+          "role-dock-out"
+        ],
+        "kpi": [
+          "实际搬运总距离（工艺路线）2,520.0m/日较基线 -56.85%",
+          "通道利用效率70.48%直线参考 1,776 m/日",
+          "日总搬运工时4.11h/日叉车 3.00 · 手推车 1.12 · 年化成本 91,642 元",
+          "硬阻断与断路0条硬约束 0 条 · 预警 0 条 · 断路 0 条"
+        ],
+        "feasCells": 0
+      },
+      "newEdges": [
+        "e-ws-wm",
+        "e-wm-dl",
+        "e-door",
+        "e-dr-wash",
+        "e-wash-em",
+        "e-em-asm",
+        "e-asm-qa",
+        "e-qa-ee",
+        "e-ws-wn",
+        "e-wm-mn1",
+        "e-em-mn2",
+        "e-ee-en",
+        "e-wn-mn1",
+        "e-mn1-mn2",
+        "e-mn2-en",
+        "corr-draft-01"
+      ],
+      "menu": [
+        {
+          "text": "🔒 现状基线方案（跨墙绕行 + 净距违约）现状基线 · 已批准 · 只读",
+          "active": false
+        },
+        {
+          "text": "🔒 精益重排改进方案（同区成组 + 净距达标）候选方案 · 候选未批准 · 只读",
+          "active": false
+        },
+        {
+          "text": "🔒 负例门控验证方案（工位碰撞 + 发货口断路 + 净距违约）故障注入负例 · 候选未批准 · 只读",
+          "active": false
+        },
+        {
+          "text": "✎ 现状基线方案（跨墙绕行 + 净距违约）（草稿）候选方案 · 候选未批准 · 草稿",
+          "active": false
+        },
+        {
+          "text": "✎ 精益重排改进方案（同区成组 + 净距达标）（自动排布候选 2）候选方案 · 候选未批准 · 草稿",
+          "active": true
+        },
+        {
+          "text": "删除当前草稿情景",
+          "active": false
+        }
+      ],
+      "layoutCheck": {
+        "scenarioId": "s02_improved-opt-2",
+        "authorityStatus": "candidate_not_approved",
+        "edgeCount": 16,
+        "doorEdge": {
+          "edgeId": "corr-draft-01",
+          "label": "中央窄门重载旁路",
+          "fromNodeId": "n-door-l",
+          "toNodeId": "n-door-r",
+          "lengthM": 2,
+          "widthM": 3,
+          "allowedModes": [
+            "forklift",
+            "agv",
+            "manual_cart",
+            "pedestrian"
+          ],
+          "oneWay": false,
+          "costMultiplier": 1,
+          "heightLimitM": 4.5
+        }
+      }
+    },
+    {
+      "step": "05-desensitization-canvas",
+      "at": "2026-12-27T03:33:00.386Z",
+      "ok": true,
+      "ms": 2197,
+      "businessHits": [],
+      "engineeringHits": [
+        {
+          "name": "role-*",
+          "count": 8,
+          "samples": [
+            "role-dock-in",
+            "role-wh-raw",
+            "role-cnc-01",
+            "role-cnc-02",
+            "role-wash-01",
+            "role-qa-01",
+            "role-asm-01",
+            "role-dock-out"
+          ]
+        },
+        {
+          "name": "node n-*",
+          "count": 13,
+          "samples": [
+            "n-w-s",
+            "n-w-m",
+            "n-door-l",
+            "n-door-r",
+            "n-wash-acc",
+            "n-e-m",
+            "n-asm-acc",
+            "n-qa-acc"
+          ]
+        }
+      ]
+    }
+  ],
+  "assertions": [
+    {
+      "name": "默认载入 bm_mfg_wh_01 / s01_baseline",
+      "ok": true,
+      "detail": {
+        "caseName": "精益壳体机加与仓储配送车间基准算例",
+        "scenarioName": "现状基线方案（跨墙绕行 + 净距违约）"
+      }
+    },
+    {
+      "name": "弹窗为 run 模式（用于本次寻优，仅内存）",
+      "ok": true,
+      "detail": {
+        "primaryText": "用于本次寻优（仅内存）",
+        "entries": [
+          "自动生成候选槽位…",
+          "自动生成候选槽位…"
+        ]
+      }
+    },
+    {
+      "name": "采样得 12 槽位 = 原位 3 + 自动采样 9",
+      "ok": true,
+      "detail": {
+        "lead": "总槽位 12 个 = 原位 3 个 + 自动采样 9 个",
+        "rowCount": 12
+      }
+    },
+    {
+      "name": "7 类排除原因 + 排除点合计全部中文展示",
+      "ok": true,
+      "detail": {
+        "stats": [
+          {
+            "l": "超出厂房边界",
+            "v": "78"
+          },
+          {
+            "l": "与墙体或障碍重叠",
+            "v": "35"
+          },
+          {
+            "l": "与固定工位重叠",
+            "v": "98"
+          },
+          {
+            "l": "占用通道安全包络",
+            "v": "36"
+          },
+          {
+            "l": "违反硬约束净距",
+            "v": "0"
+          },
+          {
+            "l": "端口无法接入走廊",
+            "v": "0"
+          },
+          {
+            "l": "间距过近已去重",
+            "v": "16"
+          },
+          {
+            "l": "排除点合计",
+            "v": "263"
+          }
+        ]
+      }
+    },
+    {
+      "name": "采样无告警（warnings 为空）",
+      "ok": true,
+      "detail": {
+        "warnings": []
+      }
+    },
+    {
+      "name": "应用后 Toast 提示仅内存、不写入情景",
+      "ok": true,
+      "detail": {
+        "toast": "已装配 12 个候选槽位用于本次寻优（仅内存，不写入情景）"
+      }
+    },
+    {
+      "name": "只读基准未新增草稿情景（情景清单前后一致）",
+      "ok": true,
+      "detail": {
+        "before": [
+          "s01_baseline",
+          "s02_improved",
+          "s03_fault_injection"
+        ],
+        "after": [
+          "s01_baseline",
+          "s02_improved",
+          "s03_fault_injection"
+        ]
+      }
+    },
+    {
+      "name": "可行域栅格已渲染（红 / 黄 / 绿三色齐全）",
+      "ok": true,
+      "detail": {
+        "rectCount": 1025,
+        "byFill": {
+          "feasible": 14,
+          "warning": 14,
+          "infeasible": 997,
+          "other": 0
+        },
+        "snapRing": 2
+      }
+    },
+    {
+      "name": "拖到非法位置后判定「不可放置」并给出中文原因",
+      "ok": true,
+      "detail": {
+        "status": "不可放置",
+        "reason": "与精密三坐标检验区重叠；与精密三坐标检验区净距 0.00 m，小于建议净距 6.00 m"
+      }
+    },
+    {
+      "name": "出现最近可行位吸附引导（虚线环 + 引导线）",
+      "ok": true,
+      "detail": {
+        "rectCount": 1026,
+        "byFill": {
+          "feasible": 14,
+          "warning": 14,
+          "infeasible": 997,
+          "other": 0
+        },
+        "snapRing": 2
+      }
+    },
+    {
+      "name": "悬停红格浮条为纯中文",
+      "ok": true,
+      "detail": {
+        "tip": "不可放置：超出厂房边界"
+      }
+    },
+    {
+      "name": "吸附后当前位置回到「可放置」",
+      "ok": true,
+      "detail": {
+        "status": "可放置"
+      }
+    },
+    {
+      "name": "Ctrl+Z 可撤回（状态回到吸附前的不可放置）",
+      "ok": true,
+      "detail": {
+        "status": "不可放置"
+      }
+    },
+    {
+      "name": "走廊标识由前端生成（corr-draft-NN）",
+      "ok": true,
+      "detail": {
+        "corridorId": "corr-draft-01"
+      }
+    },
+    {
+      "name": "走廊穿墙触发同步 422 并逐条高亮",
+      "ok": true,
+      "detail": {
+        "error": "备选走廊未通过后端校验，请按各走廊下方的提示修正后再提交",
+        "issues": [
+          "走廊穿越了阻断通行的墙体或障碍：中央隔墙（北段）。"
+        ],
+        "className": "corridor-card invalid"
+      }
+    },
+    {
+      "name": "业务视角给纯中文原因（无 obs-* / 无英文枚举）",
+      "ok": true,
+      "detail": {
+        "issues": [
+          "走廊穿越了阻断通行的墙体或障碍：中央隔墙（北段）。"
+        ],
+        "globalIssues": []
+      }
+    },
+    {
+      "name": "前沿 2 点（指标 3,160.0 → 2,520.0 m）",
+      "ok": true,
+      "detail": {
+        "metricCells": [
+          "3,160.0 m/日",
+          "2,520.0 m/日"
+        ],
+        "points": [
+          {
+            "rank": "1",
+            "label": "现状零投入",
+            "badge": false,
+            "circles": 1
+          },
+          {
+            "rank": "2",
+            "label": "低投入快回本（最优改造方案）",
+            "badge": true,
+            "circles": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "第 2 名开启备选走廊（图上带「走廊」徽标）",
+      "ok": true,
+      "detail": {
+        "points": [
+          {
+            "rank": "1",
+            "label": "现状零投入",
+            "badge": false,
+            "circles": 1
+          },
+          {
+            "rank": "2",
+            "label": "低投入快回本（最优改造方案）",
+            "badge": true,
+            "circles": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "备选走廊收益汇总 1 条且建设费用 50,000",
+      "ok": true,
+      "detail": {
+        "summaryRows": [
+          [
+            "中央窄门重载旁路",
+            "50,000 元",
+            "1",
+            "50,000 元"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "投入口径标注「基于未批准估算」",
+      "ok": true,
+      "detail": {
+        "stats": [
+          {
+            "l": "求解方法",
+            "v": "二次指派 + 约束规划（QAP / CP-SAT）"
+          },
+          {
+            "l": "求解限时",
+            "v": "30 秒"
+          },
+          {
+            "l": "输出方案数",
+            "v": "3 个"
+          },
+          {
+            "l": "允许旋转角",
+            "v": "0° / 180°"
+          },
+          {
+            "l": "预算档位（元）",
+            "v": "自动 5 档"
+          },
+          {
+            "l": "最多同时开启走廊",
+            "v": "0 条（不开启备选走廊）"
+          },
+          {
+            "l": "最大可投入",
+            "v": "—"
+          },
+          {
+            "l": "投入口径",
+            "v": "基于未批准估算"
+          }
+        ]
+      }
+    },
+    {
+      "name": "点击圆点联动选中下方行",
+      "ok": true,
+      "detail": {
+        "selected": [
+          "2"
+        ]
+      }
+    },
+    {
+      "name": "预算滑块可筛选并高亮预算内最佳点",
+      "ok": true,
+      "detail": {
+        "zero": "投入 0 元 · 主力工艺实际总距 3,160.0 m/日 · 较现状 0.00% · 开启走廊：未开启备选走廊",
+        "max": "投入 50,000 元 · 主力工艺实际总距 2,520.0 m/日 · 较现状 -20.25% · 开启走廊：中央窄门重载旁路",
+        "slider": {
+          "min": "0",
+          "max": "50000",
+          "step": "250",
+          "value": "50000"
+        }
+      }
+    },
+    {
+      "name": "工程视角可展开走廊标识与全部预算档位点",
+      "ok": true,
+      "detail": {
+        "foldCount": 2,
+        "foldOpen": true,
+        "foldSummary": "工程视角：全部预算档位点与原始求解统计",
+        "foldText": "工程视角：全部预算档位点与原始求解统计 | 预算档位 | 总投入 | 主力工艺实际总距 | 角色 | 走廊标识 | 0 | 0 元 | 3,160.0 m/日 | 现状零投入 | — | 50,000 | 50,000 元 | 2,520.0 m/日 | 低投入快回本 | corr-draft-01 | {\"jobKind\":\"pareto\",\"paretoMetric\":\"tvdActualPr\",\"subSolves\":[{\"budgetLevel\":0,\"corridorIds\":[],\"status\":\"completed\",\"backend\":\"ortools_cp_sat\",\"elapsedSec\":0.882807},{\"budgetLevel\":50000,\"corridorIds\":[],\"status\":\"completed\",\"backend\":\"ortools_cp"
+      }
+    },
+    {
+      "name": "业务视角 5B-2 面板零内部编号 / 英文枚举泄漏",
+      "ok": true,
+      "detail": {
+        "titles": [
+          "预算折中配置",
+          "备选走廊（可选）",
+          "扫描口径",
+          "前沿方案对比",
+          "备选走廊收益汇总"
+        ],
+        "hits": [],
+        "leakTrace": [
+          {
+            "token": "corr-draft-01",
+            "strict": false,
+            "loose": true,
+            "text": "corr-draft-01",
+            "chain": "td.mono < tr < tbody < table.data-table < div.table-scroll < details.tech-fold < div.panel-card < div.tab-body < div"
+          },
+          {
+            "token": "corr-draft-01",
+            "strict": false,
+            "loose": true,
+            "text": "{\"jobKind\":\"pareto\",\"paretoMetric\":\"tvdActualPr\",\"subSolves\":[{\"budgetLevel\":0,\"corridorId",
+            "chain": "div.code-block < details.tech-fold < div.panel-card < div.tab-body < div < div.page-inner < div.page-scroll < div.view-container < div.main-col"
+          },
+          {
+            "token": "tvdActualPr",
+            "strict": false,
+            "loose": true,
+            "text": "{\"jobKind\":\"pareto\",\"paretoMetric\":\"tvdActualPr\",\"subSolves\":[{\"budgetLevel\":0,\"corridorId",
+            "chain": "div.code-block < details.tech-fold < div.panel-card < div.tab-body < div < div.page-inner < div.page-scroll < div.view-container < div.main-col"
+          },
+          {
+            "token": "jobKind",
+            "strict": false,
+            "loose": true,
+            "text": "{\"jobKind\":\"pareto\",\"paretoMetric\":\"tvdActualPr\",\"subSolves\":[{\"budgetLevel\":0,\"corridorId",
+            "chain": "div.code-block < details.tech-fold < div.panel-card < div.tab-body < div < div.page-inner < div.page-scroll < div.view-container < div.main-col"
+          }
+        ]
+      }
+    },
+    {
+      "name": "采纳回执含移动工位与已合并写入的备选走廊中文名",
+      "ok": true,
+      "detail": {
+        "receipt": "已采纳为未批准草稿候选未批准 · 推演建议草稿「精益重排改进方案（同区成组 + 净距达标）（自动排布候选 2）」（来源情景 s02_improved，任务 job-6e04f96cf7b3）移动工位不移动工位已合并写入的备选走廊中央窄门重载旁路在画布查看",
+        "toastText": "已采纳候选 2 为未批准草稿「精益重排改进方案（同区成组 + 净距达标）（自动排布候选 2）」，已合并写入备选走廊：中央窄门重载旁路"
+      }
+    },
+    {
+      "name": "采纳后画布切到新草稿",
+      "ok": true,
+      "detail": {
+        "scenarioName": "精益重排改进方案（同区成组 + 净距达标）（自动排布候选 2）",
+        "statusPill": "草稿 · 已保存"
+      }
+    },
+    {
+      "name": "KPI 未误标「当前情景为对比基线」",
+      "ok": true,
+      "detail": {
+        "kpi": [
+          "实际搬运总距离（工艺路线）2,520.0m/日较基线 -56.85%",
+          "通道利用效率70.48%直线参考 1,776 m/日",
+          "日总搬运工时4.11h/日叉车 3.00 · 手推车 1.12 · 年化成本 91,642 元",
+          "硬阻断与断路0条硬约束 0 条 · 预警 0 条 · 断路 0 条"
+        ]
+      }
+    },
+    {
+      "name": "画布新增通道边（备选走廊已合并写入）",
+      "ok": true,
+      "detail": {
+        "edgesBefore": [],
+        "newEdges": [
+          "e-ws-wm",
+          "e-wm-dl",
+          "e-door",
+          "e-dr-wash",
+          "e-wash-em",
+          "e-em-asm",
+          "e-asm-qa",
+          "e-qa-ee",
+          "e-ws-wn",
+          "e-wm-mn1",
+          "e-em-mn2",
+          "e-ee-en",
+          "e-wn-mn1",
+          "e-mn1-mn2",
+          "e-mn2-en",
+          "corr-draft-01"
+        ],
+        "edgeCountAfter": 16
+      }
+    },
+    {
+      "name": "新草稿权威状态为「候选未批准」",
+      "ok": true,
+      "detail": {
+        "activeItem": {
+          "text": "✎ 精益重排改进方案（同区成组 + 净距达标）（自动排布候选 2）候选方案 · 候选未批准 · 草稿",
+          "active": true
+        }
+      }
+    },
+    {
+      "name": "落盘平面新增备选走廊边（3.0 m 宽 / 4.5 m 限高 / 含叉车）且权威状态为 candidate_not_approved",
+      "ok": true,
+      "detail": {
+        "scenarioId": "s02_improved-opt-2",
+        "authorityStatus": "candidate_not_approved",
+        "edgeCount": 16,
+        "doorEdge": {
+          "edgeId": "corr-draft-01",
+          "label": "中央窄门重载旁路",
+          "fromNodeId": "n-door-l",
+          "toNodeId": "n-door-r",
+          "lengthM": 2,
+          "widthM": 3,
+          "allowedModes": [
+            "forklift",
+            "agv",
+            "manual_cart",
+            "pedestrian"
+          ],
+          "oneWay": false,
+          "costMultiplier": 1,
+          "heightLimitM": 4.5
+        }
+      }
+    },
+    {
+      "name": "业务视角画布 / KPI / 顶栏 / Inspector 零内部编号与英文枚举",
+      "ok": true,
+      "detail": {
+        "hits": [],
+        "trace": []
+      }
+    },
+    {
+      "name": "工程视角可见原始标识",
+      "ok": true,
+      "detail": [
+        {
+          "name": "role-*",
+          "count": 8,
+          "samples": [
+            "role-dock-in",
+            "role-wh-raw",
+            "role-cnc-01",
+            "role-cnc-02",
+            "role-wash-01",
+            "role-qa-01",
+            "role-asm-01",
+            "role-dock-out"
+          ]
+        },
+        {
+          "name": "node n-*",
+          "count": 13,
+          "samples": [
+            "n-w-s",
+            "n-w-m",
+            "n-door-l",
+            "n-door-r",
+            "n-wash-acc",
+            "n-e-m",
+            "n-asm-acc",
+            "n-qa-acc"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "console.error = 0",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "未捕获异常 = 0",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "除预期 422 外无意外 4xx/5xx",
+      "ok": true,
+      "detail": {
+        "unexpected": [],
+        "all": [
+          {
+            "url": "http://127.0.0.1:5187/api/cases/bm_mfg_wh_01/scenarios/s02_improved/optimize/pareto",
+            "status": 422
+          }
+        ]
+      }
+    }
+  ],
+  "shots": [
+    "00-home-canvas.png",
+    "01-s01-autoslot-sampled.png",
+    "02-s01-autoslot-override.png",
+    "03-clone-dialog.png",
+    "04-draft-feasibility-grid.png",
+    "05-draft-illegal-drag.png",
+    "06-draft-after-snap.png",
+    "07-draft-after-undo.png",
+    "08-pareto-corridor-form.png",
+    "09-pareto-422-corridor.png",
+    "10-pareto-chart-business.png",
+    "11-pareto-table-slider.png",
+    "12-pareto-engineering.png",
+    "13-adopt-dialog.png",
+    "14-adopt-receipt.png",
+    "15-adopted-canvas.png",
+    "16-adopted-scenario-menu.png",
+    "17-canvas-business.png",
+    "18-canvas-engineering.png"
+  ],
+  "finishedAt": "2026-12-27T03:33:00.386Z",
+  "errorReport": {
+    "consoleErrors": [],
+    "exceptions": [],
+    "badResponses": [
+      {
+        "url": "http://127.0.0.1:5187/api/cases/bm_mfg_wh_01/scenarios/s02_improved/optimize/pareto",
+        "status": 422
+      }
+    ],
+    "responses": 113
+  },
+  "badResponses": [
+    {
+      "url": "http://127.0.0.1:5187/api/cases/bm_mfg_wh_01/scenarios/s02_improved/optimize/pareto",
+      "status": 422
+    }
+  ]
+}

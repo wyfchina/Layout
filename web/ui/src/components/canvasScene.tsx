@@ -8,12 +8,14 @@
  * 非目标对象压暗；所有色值与透明度一律引用 tokens.css 语义令牌，组件内禁止硬编码。
  */
 
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, type ReactNode } from 'react';
 
 import type {
   CaseDetail,
   ComparisonPayload,
   EvaluationPayload,
+  FeasibilityCell,
+  FeasibilityMapResponse,
   FlowEvaluation,
   Layout2D,
   Placement,
@@ -86,6 +88,10 @@ export interface SceneData {
   interactive: boolean;
   /** SVG defs id 前缀，避免同页两套画布 id 冲突 */
   idPrefix: string;
+  /** 阶段 5B-2：可行域内存回执（主画布注入；只读联动预览不传即不渲染） */
+  feasibilityData?: FeasibilityMapResponse | null;
+  /** 阶段 5B-2：光标命中的栅格（悬停高亮） */
+  hoveredFeasibilityCell?: FeasibilityCell | null;
 }
 
 const SceneContext = createContext<SceneData | null>(null);
@@ -1456,6 +1462,110 @@ export function SpotlightOverlay() {
           </g>
         );
       })}
+    </g>
+  );
+}
+
+/* ------------------------------- 阶段 5B-2：可行域 ------------------------------- */
+
+const FEAS_FILL: Record<string, string> = {
+  feasible: 'var(--feas-ok-fill)',
+  warning: 'var(--feas-warn-fill)',
+  infeasible: 'var(--feas-bad-fill)',
+};
+
+const FEAS_STROKE: Record<string, string> = {
+  feasible: 'var(--feas-ok-stroke)',
+  warning: 'var(--feas-warn-stroke)',
+  infeasible: 'var(--feas-bad-stroke)',
+};
+
+/**
+ * 阶段 5B-2 可行域图层（#45）：
+ * - 按 effectiveGridStepM 画半透明红 / 黄 / 绿栅格（色值一律引用 tokens.css 语义令牌）；
+ * - 最近可行位画吸附虚线圆环 + 当前位置到它的引导线；
+ * - 光标命中格加粗描边（悬停浮条由 CanvasStage 渲染）。
+ *
+ * 纯展示：状态与原因全部来自后端回执，组件内不做任何几何或可行性推断。
+ */
+export function FeasibilityLayer() {
+  const { vp, feasibilityData, hoveredFeasibilityCell } = useScene();
+  const data = feasibilityData ?? null;
+
+  // 栅格最多 4000 格：按回执与视口记忆化，悬停只重绘高亮框
+  const cells = useMemo(() => {
+    if (!data) return null;
+    const stepPx = data.effectiveGridStepM * vp.scale;
+    return data.cells.map((cell) => {
+      const center = worldToScreen(vp, cell.x, cell.y);
+      return (
+        <rect
+          key={`${cell.x},${cell.y}`}
+          x={center.x - stepPx / 2}
+          y={center.y - stepPx / 2}
+          width={stepPx}
+          height={stepPx}
+          style={{
+            fill: FEAS_FILL[cell.status] ?? 'var(--feas-bad-fill)',
+            stroke: FEAS_STROKE[cell.status] ?? 'var(--feas-bad-stroke)',
+            strokeWidth: 0.6,
+          }}
+        />
+      );
+    });
+  }, [data, vp]);
+
+  if (!data) return null;
+
+  const stepPx = data.effectiveGridStepM * vp.scale;
+  const hovered = hoveredFeasibilityCell ?? null;
+  const hoveredCenter = hovered ? worldToScreen(vp, hovered.x, hovered.y) : null;
+  const nearest = data.nearestFeasible;
+  const currentCenter = worldToScreen(vp, data.currentStatus.posX, data.currentStatus.posY);
+  const nearestCenter = nearest ? worldToScreen(vp, nearest.posX, nearest.posY) : null;
+
+  return (
+    <g style={{ pointerEvents: 'none' }}>
+      {cells}
+      {hovered && hoveredCenter ? (
+        <rect
+          x={hoveredCenter.x - stepPx / 2}
+          y={hoveredCenter.y - stepPx / 2}
+          width={stepPx}
+          height={stepPx}
+          style={{
+            fill: 'none',
+            stroke: FEAS_STROKE[hovered.status] ?? 'var(--feas-bad-stroke)',
+            strokeWidth: 2.2,
+          }}
+        />
+      ) : null}
+      {nearest && nearestCenter ? (
+        <g>
+          <line
+            x1={currentCenter.x}
+            y1={currentCenter.y}
+            x2={nearestCenter.x}
+            y2={nearestCenter.y}
+            style={{
+              stroke: 'var(--feas-snap-ring)',
+              strokeWidth: 1.5,
+              strokeDasharray: '6 4',
+            }}
+          />
+          <circle
+            cx={nearestCenter.x}
+            cy={nearestCenter.y}
+            r={Math.max(7, stepPx * 0.45)}
+            style={{
+              fill: 'none',
+              stroke: 'var(--feas-snap-ring)',
+              strokeWidth: 2,
+              strokeDasharray: '5 3',
+            }}
+          />
+        </g>
+      ) : null}
     </g>
   );
 }

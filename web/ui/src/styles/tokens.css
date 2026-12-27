@@ -213,3 +213,27 @@
   --econ-badge-border: #F59E0B;
 }
 
+/* ---------------------------------------------------------------------------
+   阶段 5B-2：画布可行域红黄绿图层与预算折中 Pareto 图语义令牌
+   组件与 SVG 一律通过 var(--...) 引用，禁止在 TS/TSX 内写死色值。
+   --------------------------------------------------------------------------- */
+:root {
+  /* 可行域三态填充（半透明叠加，不遮挡工位名称与数据牌） */
+  --feas-ok-fill: rgba(16, 185, 129, 0.18);
+  --feas-ok-stroke: rgba(5, 150, 105, 0.55);
+  --feas-warn-fill: rgba(245, 158, 11, 0.20);
+  --feas-warn-stroke: rgba(217, 119, 6, 0.55);
+  --feas-bad-fill: rgba(239, 68, 68, 0.18);
+  --feas-bad-stroke: rgba(220, 38, 38, 0.55);
+
+  /* 最近可行位吸附引导环与引导线 */
+  --feas-snap-ring: #2563EB;
+
+  /* Pareto 折中图 */
+  --pareto-grid: #E2E8F0;
+  --pareto-line: #2563EB;
+  --pareto-point: #1D4ED8;
+  --pareto-point-active: #EA580C;
+  --pareto-corridor-badge: #7C3AED;
+}
+

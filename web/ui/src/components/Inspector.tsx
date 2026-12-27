@@ -7,6 +7,7 @@ import { findFlowSpec, findRole, useWorkbench } from '../store/useWorkbench';
 import { countConnectedEdges, toggleEdgeMode } from '../utils/aisleEditing';
 import {
   authorityLabel,
+  businessWarningText,
   categoryLabel,
   fmt,
   modeLabel,
@@ -20,6 +21,12 @@ import {
   temporalLabel,
   FLOW_TYPE_LABEL,
 } from '../utils/labels';
+import {
+  FEASIBILITY_GRID_STEPS,
+  feasibilityCountText,
+  feasibilityReasonText,
+  feasibilityStatusLabel,
+} from '../utils/stage5b';
 
 /** 冻结 Schema 的节点类型枚举（layout_2d.schema.json aisleGraph.nodes.nodeType）；含 elevator 以免既有数据无法回显 */
 const NODE_TYPE_OPTIONS = ['intersection', 'door', 'dock_access', 'elevator', 'waypoint'] as const;
@@ -262,6 +269,134 @@ function OverviewPanel() {
   );
 }
 
+/**
+ * 阶段 5B-2：可行域与吸附卡片（#45）。
+ * 状态、原因、点数与最近可行位全部来自后端回执；前端只做开关 / 步长 / 旋转搜索与吸附触发。
+ */
+function FeasibilityCard({ roleId }: { roleId: string }) {
+  const viewMode = useWorkbench((s) => s.viewMode);
+  const isReadOnly = useWorkbench((s) => s.scenario?.isReadOnly ?? true);
+  const locked = useWorkbench(
+    (s) => s.layout?.placements.find((item) => item.targetRef.id === roleId)?.isLocked === true,
+  );
+  const enabled = useWorkbench((s) => s.feasibilityEnabled);
+  const gridStepM = useWorkbench((s) => s.feasibilityGridStepM);
+  const allowRotation = useWorkbench((s) => s.feasibilityAllowRotation);
+  const data = useWorkbench((s) => s.feasibilityData);
+  const loading = useWorkbench((s) => s.feasibilityLoading);
+  const error = useWorkbench((s) => s.feasibilityError);
+  const toggleFeasibility = useWorkbench((s) => s.toggleFeasibility);
+  const setFeasibilityGridStepM = useWorkbench((s) => s.setFeasibilityGridStepM);
+  const setFeasibilityAllowRotation = useWorkbench((s) => s.setFeasibilityAllowRotation);
+  const snapSelectedRoleToFeasible = useWorkbench((s) => s.snapSelectedRoleToFeasible);
+
+  const muted = { fontSize: 11.5, color: 'var(--color-text-muted)' } as const;
+  const mine = data && data.roleId === roleId ? data : null;
+  const current = mine?.currentStatus ?? null;
+
+  return (
+    <Section title="可行域与吸附">
+      <label className="rot-check">
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(event) => toggleFeasibility(event.target.checked)}
+        />
+        显示可行域（红 / 黄 / 绿栅格）
+      </label>
+      <div className="form-row">
+        <div className="field">
+          <label htmlFor="feas-grid-step">栅格步长</label>
+          <select
+            id="feas-grid-step"
+            value={gridStepM}
+            disabled={!enabled}
+            onChange={(event) => setFeasibilityGridStepM(Number(event.target.value))}
+          >
+            {FEASIBILITY_GRID_STEPS.map((step) => (
+              <option key={step} value={step}>
+                {`${fmt(step, 1)} m`}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <label className="rot-check">
+        <input
+          type="checkbox"
+          checked={allowRotation}
+          disabled={!enabled}
+          onChange={(event) => setFeasibilityAllowRotation(event.target.checked)}
+        />
+        无解时允许旋转搜索
+      </label>
+
+      {!enabled ? (
+        <div style={muted}>开启后按当前工位请求后端可行域；状态与原因全部来自后端回执。</div>
+      ) : error ? (
+        <div style={{ fontSize: 11.5, color: 'var(--color-bad)' }}>{error}</div>
+      ) : !mine || !current ? (
+        <div style={muted}>{loading ? '可行域计算中…' : '暂无可行域回执'}</div>
+      ) : (
+        <>
+          <KV
+            rows={[
+              ['栅格统计', feasibilityCountText(mine.counts)],
+              ['当前位置', feasibilityStatusLabel(current.status)],
+              ['原因', feasibilityReasonText(current.reasons) || '—'],
+              ...(viewMode === 'engineering'
+                ? ([
+                    [
+                      '工程码',
+                      <span className="mono">{(current.reasonCodes ?? []).join(' / ') || '—'}</span>,
+                    ],
+                  ] as Array<[string, ReactNode]>)
+                : []),
+            ]}
+          />
+          {mine.effectiveGridStepM !== mine.requestedGridStepM ? (
+            <div style={muted}>
+              {`栅格点超过上限，实际步长已自动放大为 ${fmt(mine.effectiveGridStepM, 2)} m`}
+            </div>
+          ) : null}
+          {mine.warnings.length > 0 ? (
+            <ul className="evidence-list">
+              {mine.warnings.map((item, index) => (
+                <li key={index}>{viewMode === 'engineering' ? item : businessWarningText(item)}</li>
+              ))}
+            </ul>
+          ) : null}
+          <div className="chip-row">
+            <button
+              type="button"
+              className="chip"
+              disabled={isReadOnly || locked || !mine.nearestFeasible || loading}
+              onClick={() => snapSelectedRoleToFeasible()}
+            >
+              吸附至最近可行位
+            </button>
+          </div>
+          {isReadOnly ? (
+            <div style={muted}>克隆为草稿后可执行吸附</div>
+          ) : locked ? (
+            <div style={muted}>该工位已锁定，解锁后才可吸附</div>
+          ) : !mine.nearestFeasible ? (
+            <div style={muted}>当前位置附近没有可行位</div>
+          ) : (
+            <div style={muted}>
+              {`最近可行位：移动 ${fmt(mine.nearestFeasible.distanceM, 2)} m${
+                mine.nearestFeasible.rotated
+                  ? `，旋转至 ${fmt(mine.nearestFeasible.rotationDeg, 0)}°`
+                  : ''
+              }`}
+            </div>
+          )}
+        </>
+      )}
+    </Section>
+  );
+}
+
 function RolePanel({ roleId }: { roleId: string }) {
   const caseDetail = useWorkbench((s) => s.caseDetail);
   const layout = useWorkbench((s) => s.layout);
@@ -366,6 +501,8 @@ function RolePanel({ roleId }: { roleId: string }) {
             </div>
           ) : null}
         </Section>
+        {/* 阶段 5B-2：可行域与吸附（依赖当前选中工位） */}
+        <FeasibilityCard roleId={roleId} />
         <Section title="端口">
           {placement.ioPorts.map((port, index) => (
             <div className="list-card" key={port.portId} style={{ cursor: 'default' }}>

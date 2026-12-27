@@ -419,6 +419,26 @@
     z-index: 11;
   }
 
+  /* 阶段 5B-2：可行域悬停浮条（纯中文状态与原因；工程视角附加工程码） */
+  .feas-tip {
+    position: absolute;
+    max-width: 320px;
+    background: rgba(255, 255, 255, 0.96);
+    border: 1px solid var(--color-border);
+    border-radius: 7px;
+    padding: 4px 8px;
+    font-size: 11.5px;
+    color: var(--color-text);
+    box-shadow: var(--shadow-sm);
+    z-index: 12;
+    pointer-events: none;
+  }
+  .feas-tip .feas-tip-codes {
+    margin-top: 2px;
+    font-size: 10.5px;
+    color: var(--color-text-muted);
+  }
+
   /* Right Inspector */
   .inspector {
     grid-column: 2; grid-row: 1 / span 2;
@@ -690,9 +710,10 @@
     font-family: var(--font-mono); font-size: 11px; color: var(--color-text-secondary);
   }
 
-  /* Toast */
+  /* Toast：顶部居中浮现，避免遮挡右下角操作按钮与右侧属性栏 */
   .toaster {
-    position: fixed; right: 16px; bottom: 16px;
+    position: fixed; top: 56px; left: 50%; transform: translateX(-50%);
+    bottom: auto; right: auto;
     display: flex; flex-direction: column; gap: 8px;
     z-index: 60; pointer-events: none;
   }
@@ -1141,3 +1162,35 @@ table.data-table tbody tr.row-focus td { font-weight: 600; }
   .page-scroll { padding: 14px 16px 24px; }
   .panel-grid-2, .panel-grid-2.asym { grid-template-columns: 1fr; }
 }
+
+/* ---------------------------------------------------------------------------
+   阶段 5B-2：备选走廊编辑器与 Pareto 折中图（全令牌配色，不新增硬编码色值）
+   --------------------------------------------------------------------------- */
+.corridor-card {
+  border: 1px solid var(--color-border); border-radius: 9px;
+  padding: 10px 12px; margin-bottom: 10px; background: var(--color-surface);
+}
+.corridor-card.invalid { border-color: var(--color-bad); }
+.corridor-card-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px;
+}
+.corridor-card-title { font-weight: 700; font-size: 12.5px; }
+.corridor-card-id { color: var(--color-text-muted); }
+.corridor-endpoint { border-top: 1px dashed var(--color-border); padding-top: 8px; margin-top: 8px; }
+.corridor-endpoint-title {
+  font-size: 11.5px; font-weight: 600; color: var(--color-text-muted); margin-bottom: 6px;
+}
+.corridor-modes { margin-top: 8px; }
+.corridor-modes-label { font-size: 11.5px; color: var(--color-text-muted); margin-bottom: 4px; }
+.corridor-issues { margin-top: 8px; }
+.pareto-chart { width: 100%; height: auto; max-width: 760px; display: block; }
+.pareto-tick { font-size: 10.5px; fill: var(--color-text-muted); }
+.pareto-axis-label { font-size: 11px; fill: var(--color-text-secondary); }
+.pareto-point-label { font-size: 11px; font-weight: 600; fill: var(--color-text); }
+.pareto-badge-text { font-size: 9.5px; font-weight: 600; fill: var(--color-surface); }
+.pareto-slider { margin-top: 10px; }
+.pareto-slider label {
+  display: block; font-size: 12px; color: var(--color-text-secondary); margin-bottom: 4px;
+}
+.pareto-slider input[type='range'] { width: 100%; max-width: 520px; accent-color: var(--color-primary); }
+.pareto-error { margin-top: 8px; color: var(--color-bad); font-size: 12px; }

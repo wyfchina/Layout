@@ -8,10 +8,13 @@ import type {
   CaseSummary,
   ComparisonPayload,
   EvaluationPayload,
+  FeasibilityCell,
+  FeasibilityMapResponse,
   FlowElementRequest,
   Layout2D,
   Point,
   ScenarioPayload,
+  SolverOptView,
   StationElementRequest,
 } from '../api/types';
 import {
@@ -27,6 +30,7 @@ import {
 } from '../utils/coords';
 import { exportCanvasSvgFile } from '../utils/exportSvg';
 import { canSaveState } from '../utils/saveGuard';
+import { snapToastText } from '../utils/stage5b';
 import { create } from 'zustand';
 
 export type NavKey = 'canvas' | 'flows' | 'ledger' | 'compare' | 'governance' | 'optimize';
@@ -163,6 +167,26 @@ export interface WorkbenchState {
   /** 案例级弹窗：新建 / 导入 / 删除确认（阶段 4A-2） */
   caseDialog: CaseDialog;
 
+  /* ---------------- 阶段 5B-2：本次运行求解设置内存覆写（不入撤回栈、不落盘） ---------------- */
+  /** 自动候选槽位等装配出的本次运行求解设置覆写；null = 不覆写 */
+  solverOptOverride: SolverOptView | null;
+  /** 覆写来源说明（业务视角徽标文案，如「自动候选槽位 12 个」） */
+  solverOptOverrideNote: string | null;
+
+  /* ---------------- 阶段 5B-2：可行域运行态（纯内存，不入撤回栈、不落盘） ---------------- */
+  /** 可行域图层开关（默认关闭） */
+  feasibilityEnabled: boolean;
+  /** 栅格步长（m），缺省 1.0，候选见 utils/stage5b.ts::FEASIBILITY_GRID_STEPS */
+  feasibilityGridStepM: number;
+  /** 无解时允许旋转搜索（0/90/180/270） */
+  feasibilityAllowRotation: boolean;
+  /** #45 回执（切换选中工位 / 取消选中 / 切换情景时清空） */
+  feasibilityData: FeasibilityMapResponse | null;
+  feasibilityLoading: boolean;
+  feasibilityError: string | null;
+  /** 光标命中的栅格（悬停浮条用） */
+  hoveredFeasibilityCell: FeasibilityCell | null;
+
   bootstrap: () => Promise<void>;
   selectCase: (caseId: string) => Promise<void>;
   selectScenario: (scenarioId: string) => Promise<void>;
@@ -256,6 +280,21 @@ export interface WorkbenchState {
   deleteCurrentWorkspaceCase: () => Promise<void>;
   /** 删除当前工作区草稿情景，成功后自动切到同案例剩余情景；失败返回 false（已弹错误提示） */
   deleteCurrentWorkspaceScenario: () => Promise<boolean>;
+
+  /* ---------------- 阶段 5B-2：本次运行求解设置内存覆写 ---------------- */
+  /** 设置 / 清除本次运行求解设置内存覆写（传 null 即清除；不写入情景、不入撤回栈） */
+  setSolverOptOverride: (view: SolverOptView | null, note?: string | null) => void;
+
+  /* ---------------- 阶段 5B-2：可行域运行态 ---------------- */
+  /** 开关可行域图层（缺省取反）；关闭即清空内存回执 */
+  toggleFeasibility: (enabled?: boolean) => void;
+  setFeasibilityGridStepM: (stepM: number) => void;
+  setFeasibilityAllowRotation: (allow: boolean) => void;
+  setHoveredFeasibilityCell: (cell: FeasibilityCell | null) => void;
+  /** 防抖刷新 #45（开关开启且选中工位时才有意义；内部取消过期请求） */
+  refreshFeasibility: () => void;
+  /** 吸附选中工位至最近可行位（走既有可撤回路径 + 150 ms 防抖试算） */
+  snapSelectedRoleToFeasible: () => void;
 }
 
 const DEBOUNCE_MS = 150;
@@ -361,6 +400,77 @@ async function runEvaluate(
   } catch (error) {
     if (isAbortError(error)) return;
     set({ previewPending: false, previewError: errorMessage(error) });
+  }
+}
+
+/* ---------------- 阶段 5B-2：可行域（#45）防抖刷新 ---------------- */
+
+const FEASIBILITY_DEBOUNCE_MS = 220;
+
+let feasibilityTimer: ReturnType<typeof setTimeout> | null = null;
+let feasibilityController: AbortController | null = null;
+
+/**
+ * 可行域防抖刷新：拖拽期间 layout 持续变化，只在停手 220 ms 后才真正请求 #45；
+ * 开关关闭、未选中工位或缺少案例 / 情景时清空内存回执（纯内存，不落盘）。
+ */
+function scheduleFeasibility(
+  get: () => WorkbenchState,
+  set: (partial: Partial<WorkbenchState>) => void,
+): void {
+  if (feasibilityTimer) clearTimeout(feasibilityTimer);
+  feasibilityTimer = setTimeout(() => {
+    void runFeasibility(get, set);
+  }, FEASIBILITY_DEBOUNCE_MS);
+}
+
+async function runFeasibility(
+  get: () => WorkbenchState,
+  set: (partial: Partial<WorkbenchState>) => void,
+): Promise<void> {
+  const state = get();
+  const roleId = state.selection?.type === 'role' ? state.selection.id : null;
+  const {
+    caseId,
+    scenarioId,
+    layout,
+    feasibilityEnabled,
+    feasibilityGridStepM,
+    feasibilityAllowRotation,
+  } = state;
+  if (!feasibilityEnabled || !roleId || !caseId || !scenarioId) {
+    feasibilityController?.abort();
+    feasibilityController = null;
+    set({
+      feasibilityData: null,
+      feasibilityLoading: false,
+      feasibilityError: null,
+      hoveredFeasibilityCell: null,
+    });
+    return;
+  }
+  feasibilityController?.abort();
+  const controller = new AbortController();
+  feasibilityController = controller;
+  set({ feasibilityLoading: true, feasibilityError: null });
+  try {
+    const data = await api.feasibilityMap(
+      caseId,
+      scenarioId,
+      {
+        roleId,
+        gridStepM: feasibilityGridStepM,
+        allowRotationSearch: feasibilityAllowRotation,
+        ...(layout ? { layout2dDraft: layout } : {}),
+      },
+      controller.signal,
+    );
+    // 过期请求一律丢弃，避免旧栅格覆盖新结果
+    if (feasibilityController !== controller) return;
+    set({ feasibilityData: data, feasibilityLoading: false, feasibilityError: null });
+  } catch (error) {
+    if (isAbortError(error)) return;
+    set({ feasibilityData: null, feasibilityLoading: false, feasibilityError: errorMessage(error) });
   }
 }
 
@@ -482,6 +592,15 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
   dxfImportOpen: false,
   dxfExportOpen: false,
   caseDialog: null,
+  solverOptOverride: null,
+  solverOptOverrideNote: null,
+  feasibilityEnabled: false,
+  feasibilityGridStepM: 1.0,
+  feasibilityAllowRotation: false,
+  feasibilityData: null,
+  feasibilityLoading: false,
+  feasibilityError: null,
+  hoveredFeasibilityCell: null,
 
   async bootstrap() {
     set({ loading: true, error: null });
@@ -550,6 +669,13 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
         loading: false,
         fitTick: get().fitTick + 1,
         ...snapshotPair(layout, scenario.evaluation),
+        // 阶段 5B-2：本次运行求解设置内存覆写随情景切换失效（不跨情景泄漏）
+        solverOptOverride: null,
+        solverOptOverrideNote: null,
+        feasibilityData: null,
+        hoveredFeasibilityCell: null,
+        feasibilityError: null,
+        feasibilityLoading: false,
       });
     } catch (error) {
       set({ loading: false, error: errorMessage(error) });
@@ -598,7 +724,19 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
   setLayer: (key, value) =>
     set((state) => ({ layers: { ...state.layers, [key]: value } as Layers })),
   setHeatmapMode: (mode) => set((state) => ({ layers: { ...state.layers, heatmapMode: mode } })),
-  select: (selection) => set({ selection, inspTab: 'basic' }),
+  select: (selection) =>
+    set((state) => {
+      // 阶段 5B-2：切换选中工位或取消选中即清空可行域内存回执，避免跨工位误读
+      const roleId = selection?.type === 'role' ? selection.id : null;
+      const keep = roleId !== null && state.feasibilityData?.roleId === roleId;
+      return {
+        selection,
+        inspTab: 'basic',
+        ...(keep
+          ? {}
+          : { feasibilityData: null, hoveredFeasibilityCell: null, feasibilityError: null }),
+      };
+    }),
   setHoverFlowId: (hoverFlowId) => set({ hoverFlowId }),
   setInspTab: (inspTab) => set({ inspTab }),
   toggleInspector: () => set((state) => ({ inspectorCollapsed: !state.inspectorCollapsed })),
@@ -1378,6 +1516,79 @@ export const useWorkbench = create<WorkbenchState>()((set, get) => ({
     } finally {
       set({ mutating: false });
     }
+  },
+
+  /* ---------------- 阶段 5B-2：本次运行求解设置内存覆写 ---------------- */
+
+  setSolverOptOverride(view, note = null) {
+    // 纯内存：不入撤回栈、不落盘；切换情景时统一清空（见 selectScenario）
+    set({ solverOptOverride: view, solverOptOverrideNote: view ? note : null });
+  },
+
+  /* ---------------- 阶段 5B-2：可行域运行态 ---------------- */
+
+  toggleFeasibility(enabled) {
+    const next = enabled ?? !get().feasibilityEnabled;
+    set({
+      feasibilityEnabled: next,
+      ...(next
+        ? {}
+        : {
+            feasibilityData: null,
+            hoveredFeasibilityCell: null,
+            feasibilityError: null,
+            feasibilityLoading: false,
+          }),
+    });
+    if (next) scheduleFeasibility(get, set);
+  },
+
+  setFeasibilityGridStepM(stepM) {
+    if (!Number.isFinite(stepM) || stepM <= 0) return;
+    set({ feasibilityGridStepM: stepM });
+    scheduleFeasibility(get, set);
+  },
+
+  setFeasibilityAllowRotation(allow) {
+    set({ feasibilityAllowRotation: allow });
+    scheduleFeasibility(get, set);
+  },
+
+  setHoveredFeasibilityCell: (cell) => set({ hoveredFeasibilityCell: cell }),
+
+  refreshFeasibility() {
+    scheduleFeasibility(get, set);
+  },
+
+  snapSelectedRoleToFeasible() {
+    const state = get();
+    const { feasibilityData, selection, layout } = state;
+    const roleId = selection?.type === 'role' ? selection.id : null;
+    if (!roleId || !layout || !feasibilityData || feasibilityData.roleId !== roleId) return;
+    const nearest = feasibilityData.nearestFeasible;
+    if (!nearest) {
+      state.pushToast('当前位置附近没有可行位，无法吸附', 'warn');
+      return;
+    }
+    if (state.scenario?.isReadOnly ?? true) {
+      state.pushToast('只读基准不可编辑：克隆为草稿后可执行吸附', 'warn');
+      return;
+    }
+    const next = clone(layout);
+    const placement = next.placements.find((item) => item.targetRef.id === roleId);
+    if (!placement) return;
+    if (placement.isLocked) {
+      state.pushToast('该工位已锁定，解锁后才可吸附', 'warn');
+      return;
+    }
+    // 走既有可撤回路径：先压栈，再改坐标 / 旋转，最后复用 150 ms 防抖试算（Ctrl+Z 可撤回）
+    state.pushHistory();
+    placement.posX = round3(nearest.posX);
+    placement.posY = round3(nearest.posY);
+    placement.rotationDeg = (((nearest.rotationDeg || 0) % 360) + 360) % 360;
+    set({ layout: next, dirty: true, changedRoleIds: [roleId], hoveredFeasibilityCell: null });
+    scheduleEvaluate(get, set);
+    state.pushToast(snapToastText(nearest), 'ok');
   },
 }));
 

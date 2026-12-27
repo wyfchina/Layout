@@ -262,6 +262,9 @@ export interface ScenarioSummary {
 export interface AnchorRole {
   id: string;
   displayName: string;
+  /** 主锚点标识引用（anchors.json 原样返回；阶段 5B-2 装配 solver_opt.targetRef 时使用） */
+  kind?: string;
+  revision?: string;
   spaceClass?: string;
   capabilityTags?: string[];
   authorityStatus?: string;
@@ -624,6 +627,25 @@ export interface OptimizationCandidate {
   objective: OptimizationObjective;
   deltaVsBaseline: CandidateDelta;
   warnings: string[];
+  /* ---- 阶段 5B-2：#46 预算 Pareto 前沿点追加字段（单次寻优 #18 候选不含这些键） ---- */
+  /** 前沿排名（仅 paretoFrontier / candidates 元素存在；allBudgetPoints 中为 null） */
+  frontierRank?: number | null;
+  /** 中文角色标签：现状零投入 / 低投入快回本 / 综合平衡 / 极低搬运距离 */
+  roleLabel?: string | null;
+  roleLabelSecondary?: string | null;
+  budgetLevel?: number;
+  relocationInvestment?: number;
+  corridorInvestment?: number;
+  totalInvestment?: number;
+  metricName?: string;
+  metricValue?: number;
+  relocatedRoleIds?: string[];
+  openedCorridors?: OpenedCorridor[];
+  /** 年化运营成本节约（元/年）；成本口径不完整时为 null */
+  annualOpexSaving?: number | null;
+  /** 静态回收期（年）；不构成回本结论时为 null */
+  paybackYears?: number | null;
+  investmentIsUnapproved?: boolean;
 }
 
 export interface OptimizationBaseline {
@@ -673,6 +695,21 @@ export interface JobView {
   error: string | null;
   createdAt: string;
   updatedAt: string;
+  /* ---- 阶段 5B-2：#46 Pareto 任务扩展字段（#18 单次寻优任务不含这些键） ---- */
+  /** "single"（#18）/ "pareto"（#46） */
+  jobKind?: 'single' | 'pareto' | string;
+  /** Pareto 前沿（按前沿排名升序；仅 jobKind === "pareto" 且完成时非空） */
+  paretoFrontier?: OptimizationCandidate[];
+  /** 全部预算档位点（含被前沿支配的点；工程视角展开用） */
+  allBudgetPoints?: OptimizationCandidate[];
+  /** 备选走廊收益汇总 */
+  corridorSummaries?: CorridorSummary[];
+  /** 投入为未批准估算口径（展示时必须带「基于未批准估算」徽标） */
+  investmentIsUnapproved?: boolean;
+  paretoMetric?: ParetoMetric | string;
+  maxOpenCorridors?: number;
+  maxInvestment?: number;
+  budgetLevels?: number[];
 }
 
 export interface OptimizeSubmitResponse {
@@ -699,6 +736,8 @@ export interface AdoptCandidateResponse {
   workspacePath: string;
   inputHashes: InputHashes;
   evaluation: EvaluationPayload;
+  /** 阶段 5B-2：采纳 Pareto 前沿点时已合并写入草稿的备选走廊（单次寻优采纳为空 / 缺省） */
+  openedCorridors?: OpenedCorridor[];
 }
 
 export interface LoadRatioRow {
@@ -1160,6 +1199,13 @@ export interface OptimizeRequest {
   mipBackend?: MipBackend;
   /** Gurobi 线程数：1 = 单线程可复现，0 = 允许全核并行 */
   gurobiThreads?: number;
+  /* ---- 阶段 5B-2：#18 可选搬迁预算约束（留空不传，语义同 #46） ---- */
+  /** 搬迁预算上限（元，≥ 0）；省略表示不限 */
+  maxRelocationBudget?: number | null;
+  /** 最多搬迁工位数（≥ 0）；省略表示不限 */
+  maxRelocatedCount?: number | null;
+  /** 按工位 id 的单次搬迁成本（元）；省略时按后端口径取值 */
+  relocationCostByRole?: Record<string, number> | null;
 }
 
 /** 单个求解后端的可用性（gurobi 为实时探测结果，缺包 / 无授权如实标注） */
@@ -1561,5 +1607,222 @@ export interface DxfSavedMapping {
 export interface DxfMappingListResponse {
   caseId: string;
   mappings: DxfSavedMapping[];
+}
+
+/* ===================== 阶段 5B-2：#44 自动候选槽位 / #45 可行域 / #46 预算 Pareto 与备选走廊 =====================
+   字段名与 web/api/schemas.py、web/api/routers/optimize.py、engine/solvers/{slot_generator,feasibility,pareto}.py
+   保持逐位一致；前端只做展示、格式化与表单校验，绝不自算业务指标或几何可行性。
+   ------------------------------------------------------------------------------------------------------------ */
+
+/** #44 采样策略：保留当前位置 / 走廊沿线 / 正交网格 */
+export type SlotStrategy = 'keep_current' | 'aisle_adjacent' | 'grid';
+
+/** #44 POST .../solver/generate-slots 请求体（后端 extra="forbid"） */
+export interface GenerateSlotsRequest {
+  /** 可移动工位 id（≥ 1；锁定工位由前端排除） */
+  movableRoleIds: string[];
+  /** 缺省 ["keep_current", "aisle_adjacent"] */
+  strategies?: SlotStrategy[];
+  /** 网格采样步长（m），[0.5, 5.0]，缺省 2.0 */
+  stepM?: number;
+  /** 通道安全包络（m），[0, 3.0]，缺省 0.2 */
+  aisleClearanceM?: number;
+  /** 槽位最小间距（m），[0.5, 10.0]，缺省 1.5 */
+  minSlotSpacingM?: number;
+  /** 槽位上限，[1, 60]，缺省 24 */
+  maxSlots?: number;
+  /** 允许旋转角，0/90/180/270 的非空子集，缺省 [0, 90] */
+  allowedRotationsDeg?: number[];
+  /** 是否要求端口可接入走廊，缺省 true */
+  requireAisleAccess?: boolean;
+  /** 草稿态传入内存平面（零写盘）；只读情景省略 */
+  layout2dDraft?: Layout2D;
+}
+
+/** #44 返回的候选槽位（生成器不施加能力限制，故不含 allowedCapabilities 键） */
+export interface CandidateSlot {
+  /** 内部槽位编号：slot-orig-NN（原位）/ slot-auto-NN（自动采样），业务视角不直出 */
+  slotId: string;
+  x: number;
+  y: number;
+  maxWidthM: number;
+  maxLengthM: number;
+  /** 写回 solver_opt 时补空数组（引擎按 falsy 视为不限制） */
+  allowedCapabilities?: string[];
+}
+
+export interface GenerateSlotsStats {
+  movableRoleCount: number;
+  fixedRoleCount: number;
+  requestedStrategies: string[];
+  allowedRotationsDeg: number[];
+  candidatePointCount: number;
+  originalPointCount: number;
+  legalPointCount: number;
+  keptSlotCount: number;
+  originalSlotCount: number;
+  autoSlotCount: number;
+  truncatedPointCount: number;
+  stepM: number;
+  aisleClearanceM: number;
+  minSlotSpacingM: number;
+  maxSlots: number;
+  requireAisleAccess: boolean;
+}
+
+/** #44 排除原因计数（7 类，键与 engine/solvers/slot_generator.py 逐位一致） */
+export type ExcludedReasonKey =
+  | 'outOfBounds'
+  | 'obstacleCollision'
+  | 'fixedStationOverlap'
+  | 'aisleOverlap'
+  | 'hardGateDistance'
+  | 'noAisleAccess'
+  | 'deduped';
+
+export type ExcludedReasons = Record<ExcludedReasonKey, number>;
+
+/** #44 POST .../solver/generate-slots 响应体（纯内存，零写盘） */
+export interface GenerateSlotsResponse {
+  caseId: string;
+  scenarioId: string;
+  candidateSlots: CandidateSlot[];
+  stats: GenerateSlotsStats;
+  excludedReasons: ExcludedReasons;
+  warnings: string[];
+}
+
+/** #45 POST .../feasibility-map 请求体（后端 extra="forbid"） */
+export interface FeasibilityMapRequest {
+  roleId: string;
+  /** 缺省取该工位当前朝向 */
+  rotationDeg?: number | null;
+  /** 栅格步长（m），[0.5, 2.0]，缺省 1.0 */
+  gridStepM?: number;
+  /** 无解时允许旋转搜索（0/90/180/270），缺省 false */
+  allowRotationSearch?: boolean;
+  /** 通道安全包络（m），缺省 0.2 */
+  aisleClearanceM?: number;
+  /** 草稿态传入内存平面（零写盘） */
+  layout2dDraft?: Layout2D;
+}
+
+/** 可行域三态：可放置 / 可放置（有预警）/ 不可放置 */
+export type FeasibilityStatus = 'feasible' | 'warning' | 'infeasible';
+
+export interface FeasibilityCell {
+  x: number;
+  y: number;
+  status: FeasibilityStatus;
+  /** 纯中文原因（业务视角直接展示） */
+  reasons: string[];
+  /** 工程码（仅工程视角展示） */
+  reasonCodes: string[];
+}
+
+export interface FeasibilityCurrentStatus {
+  posX: number;
+  posY: number;
+  rotationDeg: number;
+  status: FeasibilityStatus;
+  reasons: string[];
+  reasonCodes: string[];
+}
+
+export interface NearestFeasible {
+  posX: number;
+  posY: number;
+  rotationDeg: number;
+  distanceM: number;
+  rotated: boolean;
+}
+
+/** #45 POST .../feasibility-map 响应体 */
+export interface FeasibilityMapResponse {
+  caseId: string;
+  scenarioId: string;
+  roleId: string;
+  rotationDeg: number;
+  requestedGridStepM: number;
+  /** 实际步长（超出 MAX_GRID_POINTS=4000 时自动放大并在 warnings 说明） */
+  effectiveGridStepM: number;
+  cells: FeasibilityCell[];
+  counts: Record<FeasibilityStatus, number> & { total: number };
+  currentStatus: FeasibilityCurrentStatus;
+  nearestFeasible: NearestFeasible | null;
+  warnings: string[];
+  elapsedMs: number;
+}
+
+/** #46 备选走廊端点：复用既有通道节点（nodeId）或新建坐标点（x/y + 可选中文标签），二者必居其一 */
+export interface CandidateCorridorNode {
+  nodeId?: string | null;
+  x?: number | null;
+  y?: number | null;
+  label?: string | null;
+}
+
+export interface CandidateCorridorInput {
+  /** 走廊标识 ^[a-zA-Z0-9_-]{1,64}$（前端自动生成 corr-draft-NN，业务视角不直出） */
+  corridorId: string;
+  /** 走廊中文名称（1–120，必填） */
+  label: string;
+  fromNode: CandidateCorridorNode;
+  toNode: CandidateCorridorNode;
+  widthM: number;
+  costMultiplier?: number;
+  /** 通行方式（≥ 1，取值见 TRANSPORT_MODE_OPTIONS） */
+  allowedModes: string[];
+  heightLimitM?: number | null;
+  constructionCost: number;
+  oneWay?: boolean;
+}
+
+/** #46 优化指标：主力工艺实际总距 / 综合加权目标 */
+export type ParetoMetric = 'tvdActualPr' | 'objectiveScore';
+
+/** #46 POST .../optimize/pareto 请求体（后端 extra="forbid"） */
+export interface ParetoOptimizeRequest {
+  solverOptOverride?: SolverOptView;
+  subjectiveMode?: string;
+  mipBackend?: MipBackend;
+  gurobiThreads?: number;
+  /** 预算档位（元，每档 ≥ 0，最多 8 档）；省略时后端按 maxInvestment 自动 5 档（0%–100%） */
+  budgetLevels?: number[] | null;
+  /** 最多同时开启走廊数，≥ 0，缺省 1 */
+  maxOpenCorridors?: number;
+  /** 备选走廊（≤ 5 条） */
+  candidateCorridors?: CandidateCorridorInput[];
+  relocationCostByRole?: Record<string, number> | null;
+  maxRelocatedCount?: number | null;
+  paretoMetric?: ParetoMetric;
+}
+
+/** #46 202 受理响应 */
+export interface ParetoSubmitResponse {
+  jobId: string;
+  status: string;
+  jobKind: 'pareto';
+  caseId: string;
+  scenarioId: string;
+  solverMethod: string;
+}
+
+/** 前沿点中已开启的备选走廊 */
+export interface OpenedCorridor {
+  corridorId: string;
+  label: string;
+  constructionCost: number;
+}
+
+/** #19 Pareto 任务的备选走廊收益汇总 */
+export interface CorridorSummary {
+  corridorId: string;
+  label: string;
+  constructionCost: number;
+  /** 入选前沿次数 */
+  frontierCount: number;
+  /** 最低开启预算（元）；从未入选时为 null */
+  minOpenBudget: number | null;
 }
 

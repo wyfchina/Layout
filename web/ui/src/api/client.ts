@@ -22,12 +22,16 @@ import type {
   DxfMappingListResponse,
   ErrorEnvelope,
   EvaluationPayload,
+  FeasibilityMapRequest,
+  FeasibilityMapResponse,
   FloorplanUploadResponse,
   FlowDeleteResponse,
   FlowElementRequest,
   FlowElementResponse,
   FromToMatrixRequest,
   FromToMatrixResponse,
+  GenerateSlotsRequest,
+  GenerateSlotsResponse,
   GovernanceReview,
   GovernanceReviewList,
   HexalyExportRequest,
@@ -39,6 +43,8 @@ import type {
   Layout2D,
   OptimizeRequest,
   OptimizeSubmitResponse,
+  ParetoOptimizeRequest,
+  ParetoSubmitResponse,
   Receipt,
   ReceiptRow,
   SaveLayoutResponse,
@@ -528,6 +534,44 @@ export const api = {
     request<FromToMatrixResponse>(
       `/api/cases/${encodeURIComponent(caseId)}/scenarios/${encodeURIComponent(scenarioId)}/elements/from-to-matrix`,
       { method: 'PUT', body: jsonBody(body) },
+    ),
+
+  /**
+   * 44. POST .../solver/generate-slots —— 自动候选槽位采样（纯内存，零写盘）。
+   * 草稿态可传 layout2dDraft（内存平面）；参数越界 400 INVALID_PARAMETER；
+   * 平面未过 layout_2d 契约 422 CONTRACT_VIOLATION。
+   */
+  generateSlots: (caseId: string, scenarioId: string, body: GenerateSlotsRequest) =>
+    request<GenerateSlotsResponse>(
+      `/api/cases/${encodeURIComponent(caseId)}/scenarios/${encodeURIComponent(scenarioId)}/solver/generate-slots`,
+      { method: 'POST', body: jsonBody(body) },
+    ),
+
+  /**
+   * 45. POST .../feasibility-map —— 红黄绿可行域 + 最近可行位（纯内存，零写盘）。
+   * 支持 AbortSignal：快速切换选中工位 / 拖拽松手时由调用方取消过期请求；
+   * 工位未放置 404 ROLE_NOT_FOUND。
+   */
+  feasibilityMap: (
+    caseId: string,
+    scenarioId: string,
+    body: FeasibilityMapRequest,
+    signal?: AbortSignal,
+  ) =>
+    request<FeasibilityMapResponse>(
+      `/api/cases/${encodeURIComponent(caseId)}/scenarios/${encodeURIComponent(scenarioId)}/feasibility-map`,
+      { method: 'POST', body: jsonBody(body), signal },
+    ),
+
+  /**
+   * 46. POST .../optimize/pareto —— 预算折中 Pareto 与备选走廊联合寻优（202 受理，异步）。
+   * 备选走廊同步校验：失败 422 CORRIDOR_VALIDATION_FAILED（issues[].path = candidateCorridors[corridorId]），
+   * 调用方据此把问题精确绑定回走廊行；成功后按 #19 轮询（jobKind === "pareto"）。
+   */
+  submitParetoOptimize: (caseId: string, scenarioId: string, body: ParetoOptimizeRequest) =>
+    request<ParetoSubmitResponse>(
+      `/api/cases/${encodeURIComponent(caseId)}/scenarios/${encodeURIComponent(scenarioId)}/optimize/pareto`,
+      { method: 'POST', body: jsonBody(body) },
     ),
 };
 

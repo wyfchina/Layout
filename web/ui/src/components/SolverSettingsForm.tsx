@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { IdentityRef, SolverOptView } from '../api/types';
 import { findRole, useWorkbench } from '../store/useWorkbench';
 import { capabilityLabel, objectiveWeightLabel, slotBusinessLabel, solverMethodLabel } from '../utils/labels';
+import { AutoSlotDialog } from './AutoSlotDialog';
 
 const ROTATION_OPTIONS = [0, 90, 180, 270];
 const WEIGHT_KEYS = ['tvdActual', 'handlingHours', 'crossings', 'relocationPenalty'];
@@ -92,10 +93,16 @@ export function SolverSettingsForm({
   const layout = useWorkbench((s) => s.layout);
   /** 阶段 4A-2：业务视角隐藏 slot-* 内部编号，改用中文序号标签；工程视角显示原始 slotId */
   const viewMode = useWorkbench((s) => s.viewMode);
+  /** 阶段 5B-2：情景是否只读决定采样是否附带内存平面；表单是否只读决定应用方式 */
+  const scenarioIsReadOnly = useWorkbench((s) => s.scenario?.isReadOnly ?? true);
+  const solverOptOverride = useWorkbench((s) => s.solverOptOverride);
+  const solverOptOverrideNote = useWorkbench((s) => s.solverOptOverrideNote);
+  const setSolverOptOverride = useWorkbench((s) => s.setSolverOptOverride);
 
   const [draft, setDraft] = useState<SolverOptView>(() => cloneView(view));
   const [localError, setLocalError] = useState<string | null>(null);
   const [addRoleId, setAddRoleId] = useState('');
+  const [autoOpen, setAutoOpen] = useState(false);
 
   useEffect(() => {
     setDraft(cloneView(view));
@@ -140,6 +147,16 @@ export function SolverSettingsForm({
   };
 
   const message = localError ?? error;
+
+  /** 阶段 5B-2：自动候选槽位应用（草稿 → 写入本页草稿；只读 → 装配本次运行内存覆写） */
+  const handleAutoApply = (next: SolverOptView, slotCount: number) => {
+    if (isReadOnly) {
+      setSolverOptOverride(next, `自动候选槽位 ${slotCount} 个`);
+      return;
+    }
+    setDraft(next);
+    setLocalError(null);
+  };
 
   return (
     <>
@@ -393,6 +410,16 @@ export function SolverSettingsForm({
         <p className="panel-lead">
           槽位为工位可落位的候选中心点与最大轮廓；允许能力留空表示不限制。
         </p>
+        <div className="finding-foot">
+          <button type="button" className="btn btn-sm" onClick={() => setAutoOpen(true)}>
+            自动生成候选槽位…
+          </button>
+          <span className="page-note">
+            {isReadOnly
+              ? '只读情景：采样结果仅用于本次寻优（内存覆写），不写入情景'
+              : '采样结果填入下方草稿，点击「保存求解设置」后落盘'}
+          </span>
+        </div>
         <div className="table-scroll">
         <table className="data-table">
           <thead>
@@ -547,6 +574,33 @@ export function SolverSettingsForm({
           {message}
         </p>
       ) : null}
+
+      {solverOptOverride ? (
+        <div className="panel-card">
+          <div className="inline-form" style={{ marginBottom: 0 }}>
+            <span className="mini-pill pill-warn">仅本次运行生效</span>
+            <span className="page-note">
+              {`本次寻优将使用内存覆写（${solverOptOverrideNote ?? '自动候选槽位'}），不写入当前情景。`}
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => setSolverOptOverride(null)}
+            >
+              清除本次运行覆写
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      <AutoSlotDialog
+        open={autoOpen}
+        onOpenChange={setAutoOpen}
+        applyMode={isReadOnly ? 'run' : 'draft'}
+        useLayoutDraft={!scenarioIsReadOnly && Boolean(layout)}
+        template={draft}
+        onApply={handleAutoApply}
+      />
     </>
   );
 }

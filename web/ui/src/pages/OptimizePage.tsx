@@ -16,6 +16,7 @@ import type {
   MipBackend,
   OptimizationCandidate,
   OptimizeRequest,
+  ParetoSubmitResponse,
   SensitivityPayload,
   SolverCapabilities,
   SolverOptView,
@@ -23,7 +24,9 @@ import type {
   VolumeSweepPayload,
 } from '../api/types';
 import { AdoptCandidateDialog } from '../components/AdoptCandidateDialog';
+import { AutoSlotDialog } from '../components/AutoSlotDialog';
 import { HexalyImportDialog } from '../components/HexalyImportDialog';
+import { ParetoPanel } from '../components/ParetoPanel';
 import { SolverSettingsForm } from '../components/SolverSettingsForm';
 import { findRole, useWorkbench } from '../store/useWorkbench';
 import {
@@ -54,6 +57,12 @@ import {
   solverBackendLabel,
   solverCapabilityBadge,
 } from '../utils/stage4b';
+import {
+  namesText,
+  parseOptionalAmount,
+  parseOptionalCount,
+  relocatedRoleNames,
+} from '../utils/stage5b';
 import { PageShell } from './PageShell';
 
 /** 当前情景没有求解视图时的回退情景（基准算例中仅该情景带 solver_opt.json） */
@@ -92,6 +101,17 @@ export function OptimizePage() {
   const currentView = (scenario?.views?.solver_opt ?? null) as SolverOptView | null;
   const isReadOnly = scenario?.isReadOnly ?? true;
 
+  // ---- 阶段 5B-2：自动候选槽位装配出的本次运行内存覆写（不入撤回栈、不落盘；切情景即失效） ----
+  const solverOptOverride = useWorkbench((s) => s.solverOptOverride);
+  const solverOptOverrideNote = useWorkbench((s) => s.solverOptOverrideNote);
+  const setSolverOptOverride = useWorkbench((s) => s.setSolverOptOverride);
+  const [autoSlotOpen, setAutoSlotOpen] = useState(false);
+
+  // ---- 阶段 5B-2：模式切换（单次最优寻优 / 预算折中与备选走廊）与 #18 可选搬迁预算约束 ----
+  const [runMode, setRunMode] = useState<'single' | 'pareto'>('single');
+  const [maxBudgetText, setMaxBudgetText] = useState('');
+  const [maxRelocatedText, setMaxRelocatedText] = useState('');
+
   const [tab, setTab] = useState('optimize');
 
   // ---- 求解视图（当前情景优先，缺失时回退到带 solver_opt 的情景，仅作只读预览 / 本次运行约束） ----
@@ -124,6 +144,8 @@ export function OptimizePage() {
   const [adoptBusy, setAdoptBusy] = useState(false);
   const [adoptError, setAdoptError] = useState<string | null>(null);
   const [adopted, setAdopted] = useState<AdoptCandidateResponse | null>(null);
+  /** 阶段 5B-2：Pareto 前沿采纳时记住被采纳的点，用于采纳成功后展示已移动工位中文名 */
+  const [adoptPoint, setAdoptPoint] = useState<OptimizationCandidate | null>(null);
 
   // ---- 敏感性压测 ----
   const [sensMode, setSensMode] = useState<'volume_sweep' | 'edge_closure' | 'fleet_reduction'>(
@@ -220,6 +242,7 @@ export function OptimizePage() {
     setJobError(null);
     setAdopted(null);
     setAdoptOpen(false);
+    setAdoptPoint(null);
     setSensResult(null);
     setSensError(null);
     setCongResult(null);
@@ -269,21 +292,57 @@ export function OptimizePage() {
     : `当前情景没有求解视图，以下内容取自「${fallbackName}」（只读预览）`;
 
   const isRunning = Boolean(job && !TERMINAL_STATUS.includes(job.status));
-  const canRun = Boolean(caseId && scenarioId && (currentView || (fallbackView && useOverride)));
+  const canRun = Boolean(
+    caseId && scenarioId && (solverOptOverride || currentView || (fallbackView && useOverride)),
+  );
 
   // ---- 阶段 4B-2：本次运行求解方法、后端选择与多核开关的可见性 ----
-  const effectiveMethod = runMethod === 'qap_mip' ? 'qap_mip' : (view?.solverMethod ?? '');
+  const effectiveMethod =
+    runMethod === 'qap_mip' ? 'qap_mip' : (solverOptOverride?.solverMethod ?? view?.solverMethod ?? '');
   const gurobiAvailable = Boolean(caps?.gurobi?.available);
   const showBackendOptions = effectiveMethod === 'qap_mip' && gurobiAvailable;
   const showMultiCore = showBackendOptions && mipBackend !== 'ortools';
   const badge = solverCapabilityBadge(caps);
 
   // 导出 / 回传：当前情景没有 solver_opt 且未勾选借用配置时一律禁用并给出原因
-  const canExport = Boolean(caseId && scenarioId && (currentView || (fallbackView && useOverride)));
+  const canExport = Boolean(
+    caseId && scenarioId && (solverOptOverride || currentView || (fallbackView && useOverride)),
+  );
   const exportBlockedReason = canExport
     ? null
     : '当前情景没有求解视图：请先勾选上方的借用求解视图，或复制到当前草稿后再导出。';
-  const importOverrideView = !currentView && fallbackView && useOverride ? fallbackView : null;
+  const importOverrideView = solverOptOverride
+    ? solverOptOverride
+    : !currentView && fallbackView && useOverride
+      ? fallbackView
+      : null;
+
+  // ---- 阶段 5B-2：Pareto 提交沿用本次运行覆写（自动槽位内存覆写 / 精确整数规划 / 借用视图） ----
+  const paretoOverrideView: SolverOptView | null = solverOptOverride
+    ? runMethod === 'qap_mip'
+      ? { ...solverOptOverride, solverMethod: 'qap_mip' }
+      : solverOptOverride
+    : runMethod === 'qap_mip' && view
+      ? { ...view, solverMethod: 'qap_mip' }
+      : !currentView && fallbackView && useOverride
+        ? fallbackView
+        : null;
+  const paretoSettingsNote = `本次运行沿用「单次最优寻优」的求解设置：求解方法 ${solverMethodLabel(
+    paretoOverrideView?.solverMethod ?? view?.solverMethod ?? '',
+  )}、求解后端 ${mipBackendLabel(mipBackend)}、${
+    multiCore ? '多核加速' : '单线程可复现'
+  }；如需调整请切回「单次最优寻优」模式。`;
+
+  /** 阶段 5B-2：切换模式即清空上一模式的任务结果，避免跨模式误读（任务运行中禁止切换） */
+  const handleModeChange = (next: 'single' | 'pareto') => {
+    if (next === runMode) return;
+    setRunMode(next);
+    setJob(null);
+    setJobError(null);
+    setAdopted(null);
+    setAdoptOpen(false);
+    setAdoptPoint(null);
+  };
 
   const existingScenarioIds = useMemo(
     () => (caseDetail?.scenarios ?? []).map((item) => item.scenarioId),
@@ -307,16 +366,32 @@ export function OptimizePage() {
 
   const handleSubmitOptimize = async () => {
     if (!caseId || !scenarioId) return;
+    // 阶段 5B-2：可选搬迁预算约束（留空不传该字段，保持既有请求行为不变）
+    const budget = parseOptionalAmount(maxBudgetText, '搬迁预算上限');
+    const relocated = parseOptionalCount(maxRelocatedText, '最多搬迁工位数');
+    if (budget.error || relocated.error) {
+      setJobError(budget.error ?? relocated.error);
+      return;
+    }
     setSubmitting(true);
     setJobError(null);
     setAdopted(null);
+    setAdoptPoint(null);
     try {
       const payload: OptimizeRequest = {
         mipBackend,
         gurobiThreads: multiCore ? 0 : 1,
       };
-      // 本次运行显式选择精确整数规划时，用求解视图副本覆盖 solverMethod（不写入情景、不改基准）
-      if (runMethod === 'qap_mip' && view) {
+      if (budget.value !== null) payload.maxRelocationBudget = budget.value;
+      if (relocated.value !== null) payload.maxRelocatedCount = relocated.value;
+      if (solverOptOverride) {
+        // 阶段 5B-2：自动候选槽位内存覆写优先（仅本次运行生效，不写入情景、不改基准）
+        payload.solverOptOverride =
+          runMethod === 'qap_mip'
+            ? { ...solverOptOverride, solverMethod: 'qap_mip' }
+            : solverOptOverride;
+      } else if (runMethod === 'qap_mip' && view) {
+        // 本次运行显式选择精确整数规划时，用求解视图副本覆盖 solverMethod（不写入情景、不改基准）
         payload.solverOptOverride = { ...view, solverMethod: 'qap_mip' };
       } else if (!currentView) {
         payload.solverOptOverride = (fallbackView ?? undefined) as SolverOptView | undefined;
@@ -372,7 +447,16 @@ export function OptimizePage() {
       await refreshComparison();
       setAdopted(created);
       setAdoptOpen(false);
-      pushToast(`已采纳候选 ${created.rank} 为未批准草稿「${created.scenarioName}」`, 'ok');
+      // 阶段 5B-2：采纳 Pareto 前沿点时提示已合并写入的备选走廊中文名（读响应 openedCorridors）
+      const openedNames = (created.openedCorridors ?? [])
+        .map((item) => (item.label ?? '').trim())
+        .filter((name) => name.length > 0);
+      pushToast(
+        openedNames.length > 0
+          ? `已采纳候选 ${created.rank} 为未批准草稿「${created.scenarioName}」，已合并写入备选走廊：${openedNames.join('、')}`
+          : `已采纳候选 ${created.rank} 为未批准草稿「${created.scenarioName}」`,
+        'ok',
+      );
     } catch (error) {
       setAdoptError(errorText(error));
     } finally {
@@ -387,7 +471,8 @@ export function OptimizePage() {
     setExportError(null);
     try {
       const body: HexalyExportRequest = {};
-      if (!currentView && fallbackView) body.solverOptOverride = fallbackView;
+      if (solverOptOverride) body.solverOptOverride = solverOptOverride;
+      else if (!currentView && fallbackView) body.solverOptOverride = fallbackView;
       await api.exportHexalyExcel(caseId, scenarioId, body);
       pushToast(
         '已导出 6 页签工作簿；请使用正版 Microsoft Excel（启用 Analytic Solver 加载项）打开并点击 Optimize 求解，保存后可点击旁侧按钮回传。',
@@ -555,6 +640,31 @@ export function OptimizePage() {
             <span className={`mini-pill pill-${badge.tone}`}>{badge.text}</span>
             {capsError ? <span className="page-note">{capsError}</span> : null}
           </div>
+
+          {/* 阶段 5B-2：模式切换（单次最优寻优 / 预算折中与备选走廊）；任务运行中禁止切换 */}
+          <div className="chip-row" style={{ marginBottom: 8 }}>
+            <button
+              type="button"
+              className={`chip${runMode === 'single' ? ' active' : ''}`}
+              disabled={isRunning}
+              onClick={() => handleModeChange('single')}
+            >
+              单次最优寻优
+            </button>
+            <button
+              type="button"
+              className={`chip${runMode === 'pareto' ? ' active' : ''}`}
+              disabled={isRunning}
+              onClick={() => handleModeChange('pareto')}
+            >
+              预算折中与备选走廊
+            </button>
+            <span className="page-note">
+              {runMode === 'single'
+                ? '单次寻优：返回若干候选排布，可选搬迁预算上限。'
+                : '预算折中：按预算档位扫描「投入—搬运距离」前沿，可联合评估备选走廊。'}
+            </span>
+          </div>
           {isEngineering && caps ? (
             <details className="tech-fold">
               <summary>工程视角：求解后端探测结果</summary>
@@ -615,11 +725,82 @@ export function OptimizePage() {
                 onCloneRequest={() => setCloneOpen(true)}
               />
 
+              {runMode === 'pareto' ? (
+                <ParetoPanel
+                  caseId={caseId}
+                  scenarioId={scenarioId}
+                  caseDetail={caseDetail}
+                  layout={layout}
+                  job={job}
+                  isRunning={isRunning}
+                  canRun={canRun}
+                  mipBackend={mipBackend}
+                  gurobiThreads={multiCore ? 0 : 1}
+                  overrideView={paretoOverrideView}
+                  settingsNote={paretoSettingsNote}
+                  isEngineering={isEngineering}
+                  adoptBusy={adoptBusy}
+                  onJobCreated={(created: ParetoSubmitResponse) => {
+                    setJobError(null);
+                    setAdopted(null);
+                    setAdoptPoint(null);
+                    setJob({
+                      jobId: created.jobId,
+                      caseId: created.caseId,
+                      scenarioId: created.scenarioId,
+                      solverMethod: created.solverMethod,
+                      status: created.status,
+                      jobKind: 'pareto',
+                      progress: 0,
+                      elapsedSec: 0,
+                      candidates: [],
+                      baseline: null,
+                      warnings: [],
+                      solverStats: {},
+                      error: null,
+                      createdAt: '',
+                      updatedAt: '',
+                    });
+                  }}
+                  onCancel={() => void handleCancelJob()}
+                  onAdopt={(point) => {
+                    setAdoptPoint(point);
+                    setAdoptRank(typeof point.frontierRank === 'number' ? point.frontierRank : null);
+                    setAdoptError(null);
+                    setAdoptOpen(true);
+                  }}
+                />
+              ) : (
               <div className="panel-card">
                 <h3>自动排布执行</h3>
                 <p className="panel-lead">
                   提交后异步求解，不阻塞也不修改当前情景；每个候选都经阶段 1 权威复核（含硬约束与不可达检查）。
                 </p>
+
+                <div className="finding-foot">
+                  <button type="button" className="btn btn-sm" onClick={() => setAutoSlotOpen(true)}>
+                    自动生成候选槽位…
+                  </button>
+                  {solverOptOverride ? (
+                    <>
+                      <span className="mini-pill pill-warn">仅本次运行生效</span>
+                      <span className="page-note">
+                        {`本次寻优将使用内存覆写（${solverOptOverrideNote ?? '自动候选槽位'}），不写入当前情景。`}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => setSolverOptOverride(null)}
+                      >
+                        清除本次运行覆写
+                      </button>
+                    </>
+                  ) : (
+                    <span className="page-note">
+                      可先自动生成候选槽位；采样结果仅用于本次寻优（内存覆写），不写入当前情景。
+                    </span>
+                  )}
+                </div>
 
                 <div className="inline-form">
                   <div className="field">
@@ -630,7 +811,7 @@ export function OptimizePage() {
                       onChange={(event) => setRunMethod(event.target.value as 'view' | 'qap_mip')}
                     >
                       <option value="view">
-                        {`按情景配置（${solverMethodLabel(view.solverMethod)}）`}
+                        {`按情景配置（${solverMethodLabel(solverOptOverride?.solverMethod ?? view.solverMethod)}）`}
                       </option>
                       <option value="qap_mip">精确整数规划（可给出最优性证明）</option>
                     </select>
@@ -670,6 +851,38 @@ export function OptimizePage() {
                     精确整数规划仅对本次运行生效，不写入当前情景，也不修改基准。
                   </p>
                 ) : null}
+
+                {/* 阶段 5B-2：#18 可选搬迁预算约束（留空不传该字段） */}
+                <div className="inline-form">
+                  <div className="field">
+                    <label htmlFor="opt-max-budget">搬迁预算上限（元，可选）</label>
+                    <input
+                      id="opt-max-budget"
+                      type="number"
+                      min={0}
+                      step={1000}
+                      value={maxBudgetText}
+                      placeholder="留空表示不限"
+                      onChange={(event) => setMaxBudgetText(event.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="opt-max-relocated">最多搬迁工位数（可选）</label>
+                    <input
+                      id="opt-max-relocated"
+                      type="number"
+                      min={0}
+                      step={1}
+                      value={maxRelocatedText}
+                      placeholder="留空表示不限"
+                      onChange={(event) => setMaxRelocatedText(event.target.value)}
+                    />
+                  </div>
+                  <span className="mini-pill pill-warn">基于未批准估算</span>
+                </div>
+                <p className="page-note">
+                  留空则不传该字段，请求行为与既有完全一致；填写后仅对本次运行生效，不写入情景。
+                </p>
 
                 <div className="inline-form">
                   <button
@@ -787,6 +1000,7 @@ export function OptimizePage() {
                             textCtx={warnCtx}
                             disabled={adoptBusy}
                             onAdopt={() => {
+                              setAdoptPoint(null);
                               setAdoptRank(candidate.rank);
                               setAdoptError(null);
                               setAdoptOpen(true);
@@ -798,26 +1012,51 @@ export function OptimizePage() {
                   </>
                 ) : null}
 
-                {adopted ? (
-                  <div className="rule-card ok" style={{ marginTop: 10 }}>
-                    <div className="rule-card-head">
-                      <span>已采纳为未批准草稿</span>
-                      <span className="mini-pill pill-ok">候选未批准 · 推演建议</span>
-                    </div>
-                    <div className="tri-part">
-                      <div className="k">草稿</div>
-                      <div className="v">
-                        「{adopted.scenarioName}」（来源情景 {adopted.parentScenarioId}，任务 {adopted.jobId}）
-                      </div>
-                    </div>
-                    <div className="finding-foot">
-                      <button type="button" className="btn btn-sm" onClick={() => setNav('canvas')}>
-                        在画布查看
-                      </button>
+              </div>
+              )}
+
+              {/* 采纳回执（两种模式共用）：含已移动工位中文名与已合并写入的备选走廊中文名 */}
+              {adopted ? (
+                <div className="rule-card ok" style={{ marginTop: 10 }}>
+                  <div className="rule-card-head">
+                    <span>已采纳为未批准草稿</span>
+                    <span className="mini-pill pill-ok">候选未批准 · 推演建议</span>
+                  </div>
+                  <div className="tri-part">
+                    <div className="k">草稿</div>
+                    <div className="v">
+                      「{adopted.scenarioName}」
+                      {isEngineering
+                        ? `（来源情景 ${adopted.parentScenarioId}，任务 ${adopted.jobId}）`
+                        : null}
                     </div>
                   </div>
-                ) : null}
-              </div>
+                  {adoptPoint ? (
+                    <div className="tri-part">
+                      <div className="k">移动工位</div>
+                      <div className="v">
+                        {namesText(relocatedRoleNames(adoptPoint, caseDetail?.anchors), '不移动工位')}
+                      </div>
+                    </div>
+                  ) : null}
+                  {(adopted.openedCorridors ?? []).length > 0 ? (
+                    <div className="tri-part">
+                      <div className="k">已合并写入的备选走廊</div>
+                      <div className="v">
+                        {namesText(
+                          (adopted.openedCorridors ?? []).map((item) => item.label),
+                          '未开启备选走廊',
+                        )}
+                      </div>
+                    </div>
+                  ) : null}
+                  <div className="finding-foot">
+                    <button type="button" className="btn btn-sm" onClick={() => setNav('canvas')}>
+                      在画布查看
+                    </button>
+                  </div>
+                </div>
+              ) : null}
             </>
           )}
         </Tabs.Content>
@@ -1015,6 +1254,15 @@ export function OptimizePage() {
         busy={adoptBusy}
         error={adoptError}
         onSubmit={(payload) => void handleAdopt(payload)}
+      />
+
+      <AutoSlotDialog
+        open={autoSlotOpen}
+        onOpenChange={setAutoSlotOpen}
+        applyMode="run"
+        useLayoutDraft={!isReadOnly && Boolean(layout)}
+        template={solverOptOverride ?? view ?? null}
+        onApply={(next, count) => setSolverOptOverride(next, `自动候选槽位 ${count} 个`)}
       />
 
       <HexalyImportDialog
