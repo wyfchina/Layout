@@ -77,6 +77,7 @@ Layout/
 | 阶段 4B Gurobi 后端与 Hexaly Excel 导出设计 | `docs/stage4b-advanced-solvers-and-excel-export-design.md` |
 | 阶段 4C CAD（DXF）矢量直读与图层映射设计 | `docs/stage4c-cad-dxf-import-design.md` |
 | 阶段 5A 分层 DXF 导出、拖拽即时算账与 From-To 矩阵设计 | `docs/stage5a-dxf-export-instant-economics-and-matrix-design.md` |
+| 阶段 5B 自动候选槽位、可行域、预算 Pareto 与备选走廊设计 | `docs/stage5b-auto-slots-feasibility-pareto-and-corridors-design.md` |
 | JSON Schema 契约与关系注册表 | `profiles/`（索引见 [profiles/README.md](profiles/README.md)） |
 | 参考 PDF 原件（只读） | `docs/pdf/`（`Layout_iQ_User_Guide.pdf`、`Layout_iQ_Tutorial.pdf`） |
 | 验证证据与评测留档 | `docs/evidence/` |
