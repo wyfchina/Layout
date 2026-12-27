@@ -19,7 +19,10 @@ from fastapi import APIRouter, Body, Depends
 
 from engine.contracts import compute_input_hashes, validate_view
 from engine.solvers.evaluator import evaluate_scenario
+from engine.solvers.feasibility import compute_feasibility_map
+from engine.solvers.pareto import CorridorValidationError, validate_candidate_corridors
 from engine.solvers.sensitivity import congestion, run_sensitivity
+from engine.solvers.slot_generator import DEFAULT_STRATEGIES, generate_candidate_slots
 from engine.storage.sqlite_store import LayoutStore
 from web.api.deps import (
     SOURCE_WORKSPACE,
@@ -48,7 +51,10 @@ from web.api.routers.scenarios import (
 from web.api.schemas import (
     AdoptRequest,
     CongestionRequest,
+    FeasibilityMapRequest,
+    GenerateSlotsRequest,
     OptimizeRequest,
+    ParetoOptimizeRequest,
     SensitivityRequest,
 )
 
@@ -128,10 +134,171 @@ def submit_optimize(
         subjective_mode=mode,
         mip_backend=body.mipBackend,
         gurobi_threads=body.gurobiThreads,
+        max_relocation_budget=body.maxRelocationBudget,
+        max_relocated_count=body.maxRelocatedCount,
+        relocation_cost_by_role=body.relocationCostByRole,
     )
     return {
         "jobId": state.job_id,
         "status": "queued",
+        "caseId": case_id,
+        "scenarioId": scenario_id,
+        "solverMethod": state.solver_method,
+    }
+
+
+@router.post("/{case_id}/scenarios/{scenario_id}/solver/generate-slots")
+def generate_slots(
+    case_id: str,
+    scenario_id: str,
+    body: GenerateSlotsRequest,
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """``#44`` 自动候选槽位采样（纯内存零写盘，不修改当前情景）。"""
+    locator = resolve_case(settings, case_id)
+    ref = resolve_scenario(locator, scenario_id)
+
+    layout_override: dict[str, Any] | None = None
+    if body.layout2dDraft is not None:
+        issues = validate_view(
+            body.layout2dDraft, "layout_2d", ref.package.anchors, root_path="layout2dDraft"
+        )
+        if issues:
+            raise_contract_violation(issues, "草稿平面未通过契约校验，未生成候选槽位。")
+        layout_override = body.layout2dDraft
+
+    try:
+        return generate_candidate_slots(
+            ref.package,
+            ref.scenario,
+            layout_override=layout_override,
+            movable_role_ids=body.movableRoleIds,
+            strategies=tuple(body.strategies) if body.strategies is not None else DEFAULT_STRATEGIES,
+            step_m=body.stepM,
+            aisle_clearance_m=body.aisleClearanceM,
+            min_slot_spacing_m=body.minSlotSpacingM,
+            max_slots=body.maxSlots,
+            allowed_rotations_deg=body.allowedRotationsDeg,
+            require_aisle_access=body.requireAisleAccess,
+        )
+    except ValueError as exc:
+        raise ApiError(400, "INVALID_PARAMETER", str(exc)) from exc
+
+
+@router.post("/{case_id}/scenarios/{scenario_id}/feasibility-map")
+def feasibility_map(
+    case_id: str,
+    scenario_id: str,
+    body: FeasibilityMapRequest,
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """``#45`` 单工位红黄绿可行域与最近吸附（纯内存零写盘）。"""
+    locator = resolve_case(settings, case_id)
+    ref = resolve_scenario(locator, scenario_id)
+
+    layout_override: dict[str, Any] | None = None
+    if body.layout2dDraft is not None:
+        issues = validate_view(
+            body.layout2dDraft, "layout_2d", ref.package.anchors, root_path="layout2dDraft"
+        )
+        if issues:
+            raise_contract_violation(issues, "草稿平面未通过契约校验，未计算可行域。")
+        layout_override = body.layout2dDraft
+
+    layout = layout_override if layout_override is not None else ref.scenario.layout
+    placed_role_ids = {
+        str(item["targetRef"]["id"]) for item in layout.get("placements", [])
+    }
+    if body.roleId not in placed_role_ids:
+        raise ApiError(404, "ROLE_NOT_FOUND", f"当前平面中不存在工位：{body.roleId}")
+
+    try:
+        payload = compute_feasibility_map(
+            ref.package,
+            ref.scenario,
+            body.roleId,
+            layout_override=layout_override,
+            rotation_deg=body.rotationDeg,
+            grid_step_m=body.gridStepM,
+            allow_rotation_search=body.allowRotationSearch,
+            aisle_clearance_m=body.aisleClearanceM,
+        )
+    except ValueError as exc:
+        raise ApiError(400, "INVALID_PARAMETER", str(exc)) from exc
+
+    return {"caseId": case_id, "scenarioId": scenario_id, **payload}
+
+
+@router.post("/{case_id}/scenarios/{scenario_id}/optimize/pareto", status_code=202)
+def submit_pareto_optimize(
+    case_id: str,
+    scenario_id: str,
+    body: ParetoOptimizeRequest,
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """``#46`` 预算 ε-约束 Pareto + 备选走廊联合寻优（异步任务；走廊校验同步执行）。"""
+    locator = resolve_case(settings, case_id)
+    ref = resolve_scenario(locator, scenario_id)
+    mode = subjective_mode_or_400(body.subjectiveMode)
+
+    solver_opt = body.solverOptOverride
+    if solver_opt is not None:
+        issues = validate_view(
+            solver_opt, "solver_opt", ref.package.anchors, root_path="solverOptOverride"
+        )
+        if issues:
+            raise_contract_violation(issues, "寻优参数未通过契约校验，未提交任务。")
+    else:
+        solver_opt = ref.scenario.view("solver_opt")
+        if solver_opt is None:
+            raise ApiError(
+                422,
+                "SOLVER_OPT_MISSING",
+                "该情景未配置 views/solver_opt.json，请在请求体提供 solverOptOverride。",
+            )
+
+    corridors = [item.model_dump() for item in body.candidateCorridors]
+    try:
+        validate_candidate_corridors(ref.package, ref.scenario, corridors)
+    except CorridorValidationError as exc:
+        raise ApiError(
+            422,
+            "CORRIDOR_VALIDATION_FAILED",
+            "备选走廊校验未通过，未提交任务。",
+            issues=[
+                {
+                    "code": str(item.get("code")),
+                    "path": (
+                        f"candidateCorridors[{item['corridorId']}]"
+                        if item.get("corridorId")
+                        else "candidateCorridors"
+                    ),
+                    "message": str(item.get("message")),
+                }
+                for item in exc.to_issues()
+            ],
+        ) from exc
+
+    manager = get_job_manager(settings.db_path)
+    state = manager.submit_pareto(
+        case_id=case_id,
+        scenario_id=scenario_id,
+        case_dir=ref.package.case_dir,
+        solver_opt=solver_opt,
+        subjective_mode=mode,
+        mip_backend=body.mipBackend,
+        gurobi_threads=body.gurobiThreads,
+        budget_levels=body.budgetLevels,
+        max_open_corridors=body.maxOpenCorridors,
+        candidate_corridors=corridors,
+        relocation_cost_by_role=body.relocationCostByRole,
+        max_relocated_count=body.maxRelocatedCount,
+        pareto_metric=body.paretoMetric,
+    )
+    return {
+        "jobId": state.job_id,
+        "status": "queued",
+        "jobKind": "pareto",
         "caseId": case_id,
         "scenarioId": scenario_id,
         "solverMethod": state.solver_method,
@@ -190,8 +357,8 @@ def adopt_candidate(
 
     workspace_case_dir = settings.workspaces_dir / row["caseId"]
     target_dir = workspace_case_dir / "scenarios" / new_id
-    if target_dir.exists():
-        raise ApiError(409, "SCENARIO_ALREADY_EXISTS", f"工作区已存在情景：{new_id}")
+    if target_dir.exists() or new_id in ref.package.scenarios:
+        raise ApiError(409, "SCENARIO_ALREADY_EXISTS", f"工作区或案例已存在情景：{new_id}")
 
     if not is_case_dir(workspace_case_dir):
         workspace_case_dir.mkdir(parents=True, exist_ok=True)
@@ -208,6 +375,29 @@ def adopt_candidate(
         shutil.copyfile(view_path, views_dir / view_path.name)
     write_json_atomic(views_dir / "layout_2d.json", layout)
 
+    opened_corridors = list(candidate.get("openedCorridors") or [])
+    description = body.description
+    if not description:
+        if opened_corridors:
+            role_names = {
+                str(role["id"]): str(role.get("displayName") or role["id"])
+                for role in ref.package.anchors.get("manufacturingRoles", [])
+            }
+            moved = [
+                role_names.get(str(item.get("roleId")), str(item.get("roleId")))
+                for item in candidate.get("assignment", [])
+                if item.get("isRelocated")
+            ]
+            corridor_names = [str(item.get("label") or item.get("corridorId")) for item in opened_corridors]
+            moved_text = "、".join(moved) if moved else "无"
+            corridor_text = "、".join(corridor_names) if corridor_names else "无"
+            description = (
+                f"由寻优任务 {job_id} 的第 {rank} 名候选采纳生成的未批准候选草稿："
+                f"移动工位 {moved_text}；开启备选走廊 {corridor_text}。"
+            )
+        else:
+            description = f"由寻优任务 {job_id} 的第 {rank} 名候选采纳生成的未批准候选草稿。"
+
     meta = {
         "scenarioId": new_id,
         "scenarioName": body.scenarioName,
@@ -217,8 +407,7 @@ def adopt_candidate(
         "dataOrigin": _DRAFT_DATA_ORIGIN,
         "parentScenarioId": row["scenarioId"],
         "jobId": job_id,
-        "description": body.description
-        or f"由寻优任务 {job_id} 的第 {rank} 名候选采纳生成的未批准候选草稿。",
+        "description": description,
     }
     (target_dir / "scenario.yaml").write_text(
         yaml.safe_dump(meta, allow_unicode=True, sort_keys=False),
@@ -242,6 +431,7 @@ def adopt_candidate(
         "isReadOnly": False,
         "source": SOURCE_WORKSPACE,
         "workspacePath": str(target_dir),
+        "openedCorridors": opened_corridors,
         "inputHashes": result.input_hashes,
         "evaluation": evaluation_payload(result),
     }

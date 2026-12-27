@@ -179,6 +179,27 @@ def solve_qap_gurobi(
             key_a, key_b = sorted(pair)
             gp.addConstr(x[key_a] + x[key_b] <= 1)
 
+        # 阶段 5B-1：可选搬迁预算上限与最多搬迁数上限（MILP / MIQP 两分支共用；未传参时整段跳过）
+        relocated_options = [
+            option
+            for role_id in model.movable_order
+            for option in model.options[role_id]
+            if option.is_relocated
+        ]
+        if getattr(model, "max_relocation_budget", None) is not None and relocated_options:
+            gp.addConstr(
+                quicksum(
+                    float(model.relocation_costs[option.role_id]) * x[option.key]
+                    for option in relocated_options
+                )
+                <= float(model.max_relocation_budget) + 1e-6
+            )
+        if getattr(model, "max_relocated_count", None) is not None and relocated_options:
+            gp.addConstr(
+                quicksum(x[option.key] for option in relocated_options)
+                <= int(model.max_relocated_count)
+            )
+
         # 线性化 MILP 分支的 AND 辅助变量（MIQP 分支不展开，直接写二次项）
         y: dict[tuple[OptionKey, OptionKey], Any] = {}
 

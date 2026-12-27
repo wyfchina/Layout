@@ -1145,21 +1145,25 @@ def _workspace_entries(settings: Settings) -> list[str]:
     return sorted(item.name for item in directory.iterdir()) if directory.is_dir() else []
 
 
-def test_business_route_count_is_43() -> None:
-    """阶段 5A-1 后业务接口为 43 条，含健康检查共 44 条。"""
+def test_business_route_count_is_46() -> None:
+    """阶段 5B-1 后业务接口为 46 条，含健康检查共 47 条。"""
     business = [
         route.path
         for route in app.routes
         if getattr(route, "path", "").startswith("/api") and route.path != "/api/health"
     ]
-    assert len(business) == 43
-    assert app.description.endswith("43 个 REST 接口，全部计算复用阶段 1 确定性引擎。")
+    assert len(business) == 46
+    assert app.description.endswith("46 个 REST 接口，全部计算复用阶段 1 确定性引擎。")
     assert "/api/solvers/capabilities" in business
     assert "/api/cases/{case_id}/scenarios/{scenario_id}/export/hexaly-excel" in business
     assert "/api/cases/{case_id}/scenarios/{scenario_id}/import/hexaly-excel" in business
     assert "/api/cases/{case_id}/scenarios/{scenario_id}/import/dxf" in business
     assert "/api/cases/{case_id}/assets/dxf/{filename}" in business
     assert "/api/cases/{case_id}/import/dxf/mappings" in business
+    # #44/#45/#46：阶段 5B-1 新增三条路由
+    assert "/api/cases/{case_id}/scenarios/{scenario_id}/solver/generate-slots" in business
+    assert "/api/cases/{case_id}/scenarios/{scenario_id}/feasibility-map" in business
+    assert "/api/cases/{case_id}/scenarios/{scenario_id}/optimize/pareto" in business
     # #41：情景级 DELETE 与既有 GET 同路径不同方法，需按 methods 断言
     delete_scenario = [
         route
@@ -1168,7 +1172,7 @@ def test_business_route_count_is_43() -> None:
         and "DELETE" in (getattr(route, "methods", None) or set())
     ]
     assert len(delete_scenario) == 1
-    assert len([route for route in app.routes if getattr(route, "path", "").startswith("/api")]) == 44
+    assert len([route for route in app.routes if getattr(route, "path", "").startswith("/api")]) == 47
 
 
 def test_stage5a1_dxf_export_and_from_to_routes(client: TestClient, settings: Settings) -> None:
@@ -2191,4 +2195,412 @@ def test_dxf_import_rejects_benchmark_scenario_id(client: TestClient, settings: 
     # 冲突判定发生在任何写入之前：工作区目录整体不存在
     assert not (settings.workspaces_dir / CASE_ID).exists()
     assert _workspace_entries(settings) == []
+    assert _benchmark_hashes() == before
+
+
+# ---------------------------------------------------------------------------
+# 阶段 5B-1：#44 自动候选槽位 / #45 可行域 / #46 预算 Pareto 与备选走廊
+# ---------------------------------------------------------------------------
+
+#: 5B-1 测试统一使用的可移动工位（与 s02 寻优参数一致）
+MOVABLE_ROLE_IDS = ["role-cnc-02", "role-wash-01", "role-asm-01"]
+#: 合法快捷走廊：中央窄门重载旁路（既有门边 e-door 仅允许手动/步行且限高 2.2 m）
+LEGAL_CORRIDOR = {
+    "corridorId": "corr-door-heavy",
+    "label": "中央窄门重载旁路",
+    "fromNode": {"nodeId": "n-door-l"},
+    "toNode": {"nodeId": "n-door-r"},
+    "widthM": 3.0,
+    "costMultiplier": 1.0,
+    "allowedModes": ["forklift", "agv", "manual_cart", "pedestrian"],
+    "heightLimitM": 4.5,
+    "constructionCost": 50000.0,
+    "oneWay": False,
+}
+#: 穿越北隔墙的非法走廊
+BLOCKED_CORRIDOR = {
+    "corridorId": "corr-wall",
+    "label": "穿墙走廊",
+    "fromNode": {"x": 12.0, "y": 15.0},
+    "toNode": {"x": 28.0, "y": 15.0},
+    "widthM": 3.0,
+    "costMultiplier": 1.0,
+    "allowedModes": ["forklift"],
+    "constructionCost": 10000.0,
+}
+#: 六条几何合法的走廊（用于触发 5 条上限）
+SIX_CORRIDORS = [
+    {
+        "corridorId": f"corr-{index:02d}",
+        "label": f"测试走廊 {index:02d}",
+        "fromNode": {"nodeId": start},
+        "toNode": {"nodeId": end},
+        "widthM": 3.0,
+        "costMultiplier": 1.0,
+        "allowedModes": ["forklift", "agv", "manual_cart", "pedestrian"],
+        "constructionCost": 10000.0,
+    }
+    for index, (start, end) in enumerate(
+        [
+            ("n-w-s", "n-w-m"),
+            ("n-w-m", "n-door-l"),
+            ("n-door-r", "n-e-m"),
+            ("n-e-m", "n-qa-acc"),
+            ("n-qa-acc", "n-e-e"),
+            ("n-w-n", "n-m-n1"),
+        ],
+        start=1,
+    )
+]
+
+
+#: 独立复审收尾：两段窄门旁路共用一个**新坐标端点**（带自定义中文标签「北通道东口」），
+#: 合并时两段走廊按坐标复用同一新建节点，用于验证自定义标签覆盖默认「<走廊名>起点/终点」。
+BYPASS_WEST_CORRIDOR = {
+    "corridorId": "corr-bypass-west",
+    "label": "窄门旁路西段",
+    "fromNode": {"nodeId": "n-door-l"},
+    "toNode": {"x": 20.0, "y": 9.5, "label": "北通道东口"},
+    "widthM": 3.0,
+    "costMultiplier": 1.0,
+    "allowedModes": ["forklift", "agv", "manual_cart", "pedestrian"],
+    "heightLimitM": 4.5,
+    "constructionCost": 25000.0,
+    "oneWay": False,
+}
+BYPASS_EAST_CORRIDOR = {
+    "corridorId": "corr-bypass-east",
+    "label": "窄门旁路东段",
+    "fromNode": {"x": 20.0, "y": 9.5, "label": "北通道东口"},
+    "toNode": {"nodeId": "n-door-r"},
+    "widthM": 3.0,
+    "costMultiplier": 1.0,
+    "allowedModes": ["forklift", "agv", "manual_cart", "pedestrian"],
+    "heightLimitM": 4.5,
+    "constructionCost": 25000.0,
+    "oneWay": False,
+}
+
+
+def _benchmark_layout(scenario_id: str) -> dict[str, Any]:
+    path = BENCHMARK_CASE / "scenarios" / scenario_id / "views" / "layout_2d.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _job_count(settings: Settings) -> int:
+    store = LayoutStore(settings.db_path)
+    try:
+        return len(store.list_jobs())
+    finally:
+        store.close()
+
+
+def test_generate_slots_endpoint(client: TestClient, settings: Settings) -> None:
+    """``#44`` 自动候选槽位：200 + 纯内存零写盘；非法入参 400/422。"""
+    before = _benchmark_hashes()
+    url = f"/api/cases/{CASE_ID}/scenarios/s01_baseline/solver/generate-slots"
+
+    response = client.post(url, json={"movableRoleIds": MOVABLE_ROLE_IDS})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["caseId"] == CASE_ID
+    assert body["scenarioId"] == "s01_baseline"
+    slots = body["candidateSlots"]
+    assert slots and len(slots) == body["stats"]["keptSlotCount"]
+    assert [slot["slotId"] for slot in slots if slot["slotId"].startswith("slot-orig-")] == [
+        "slot-orig-01",
+        "slot-orig-02",
+        "slot-orig-03",
+    ]
+    assert set(body["excludedReasons"]) == {
+        "outOfBounds",
+        "obstacleCollision",
+        "fixedStationOverlap",
+        "aisleOverlap",
+        "hardGateDistance",
+        "noAisleAccess",
+        "deduped",
+    }
+    assert sum(body["excludedReasons"].values()) > 0
+
+    # 传入合法草稿平面：结果与当前平面一致（同输入逐位一致）
+    drafted = client.post(
+        url,
+        json={"movableRoleIds": MOVABLE_ROLE_IDS, "layout2dDraft": _benchmark_layout("s01_baseline")},
+    )
+    assert drafted.status_code == 200, drafted.text
+    assert drafted.json() == body
+
+    # 锁定工位：引擎层拒绝 → 400
+    locked = client.post(url, json={"movableRoleIds": ["role-dock-in"]})
+    assert locked.status_code == 400
+    assert locked.json()["errorCode"] == "INVALID_PARAMETER"
+    assert "锁定" in locked.json()["message"]
+
+    # 越界步长 / 非法策略 / 空工位列表 / 未知字段：请求体契约 → 422
+    for payload in (
+        {"movableRoleIds": MOVABLE_ROLE_IDS, "stepM": 0.4},
+        {"movableRoleIds": MOVABLE_ROLE_IDS, "maxSlots": 61},
+        {"movableRoleIds": MOVABLE_ROLE_IDS, "strategies": ["random"]},
+        {"movableRoleIds": []},
+        {"movableRoleIds": MOVABLE_ROLE_IDS, "notAField": True},
+    ):
+        rejected = client.post(url, json=payload)
+        assert rejected.status_code == 422, payload
+
+    # 非法草稿平面：契约门禁 → 422 且零写盘
+    broken = client.post(
+        url, json={"movableRoleIds": MOVABLE_ROLE_IDS, "layout2dDraft": {"notAView": True}}
+    )
+    assert broken.status_code == 422
+    assert broken.json()["errorCode"] == "CONTRACT_VIOLATION"
+
+    assert not (settings.workspaces_dir / CASE_ID).exists()
+    assert _benchmark_hashes() == before
+
+
+def test_feasibility_map_endpoint(client: TestClient, settings: Settings) -> None:
+    """``#45`` 单工位红黄绿可行域：200 + 三态齐备；工位不存在 404；非法草稿 422。"""
+    before = _benchmark_hashes()
+    url = f"/api/cases/{CASE_ID}/scenarios/s01_baseline/feasibility-map"
+
+    response = client.post(url, json={"roleId": "role-cnc-02"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["caseId"] == CASE_ID
+    assert body["scenarioId"] == "s01_baseline"
+    assert body["roleId"] == "role-cnc-02"
+    assert body["requestedGridStepM"] == 1.0
+    assert body["effectiveGridStepM"] == 1.0
+    assert body["cells"] and body["counts"]["total"] == len(body["cells"])
+    assert body["counts"]["feasible"] > 0
+    assert body["counts"]["warning"] > 0
+    assert body["counts"]["infeasible"] > 0
+    assert set(body["currentStatus"]) == {
+        "posX",
+        "posY",
+        "rotationDeg",
+        "status",
+        "reasons",
+        "reasonCodes",
+    }
+    assert body["elapsedMs"] > 0
+    assert body["warnings"] == []
+
+    missing = client.post(url, json={"roleId": "role-not-exist"})
+    assert missing.status_code == 404
+    assert missing.json()["errorCode"] == "ROLE_NOT_FOUND"
+
+    broken = client.post(
+        url, json={"roleId": "role-cnc-02", "layout2dDraft": {"notAView": True}}
+    )
+    assert broken.status_code == 422
+    assert broken.json()["errorCode"] == "CONTRACT_VIOLATION"
+
+    for payload in (
+        {"roleId": "role-cnc-02", "gridStepM": 0.4},
+        {"roleId": "role-cnc-02", "aisleClearanceM": -0.1},
+        {"roleId": ""},
+    ):
+        rejected = client.post(url, json=payload)
+        assert rejected.status_code == 422, payload
+
+    assert not (settings.workspaces_dir / CASE_ID).exists()
+    assert _benchmark_hashes() == before
+
+
+def test_optimize_with_zero_relocation_budget(client: TestClient) -> None:
+    """``#18`` 透传 ``maxRelocationBudget=0``：返回零搬迁原位解，未传参时行为不变。"""
+    submitted = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s02_improved/optimize",
+        json={"maxRelocationBudget": 0},
+    )
+    assert submitted.status_code == 202, submitted.text
+    job = _wait_for_job(client, submitted.json()["jobId"])
+    assert job["status"] == "completed", job["error"]
+    assert job["jobKind"] == "single"
+    best = job["candidates"][0]
+    assert best["metrics"]["tvdActualPr"] == pytest.approx(3160.0, abs=1e-6)
+    assert all(item["isRelocated"] is False for item in best["assignment"])
+
+
+def test_pareto_optimize_rejects_illegal_corridors_synchronously(
+    client: TestClient, settings: Settings
+) -> None:
+    """``#46`` 走廊校验同步执行：穿墙 / 超 5 条直接 422，不入队、不污染 ``solver_jobs``。"""
+    url = f"/api/cases/{CASE_ID}/scenarios/s02_improved/optimize/pareto"
+
+    blocked = client.post(url, json={"candidateCorridors": [BLOCKED_CORRIDOR]})
+    assert blocked.status_code == 422, blocked.text
+    assert blocked.json()["errorCode"] == "CORRIDOR_VALIDATION_FAILED"
+    blocked_codes = {item["code"] for item in blocked.json()["issues"]}
+    assert "CORRIDOR_BLOCKED_BY_OBSTACLE" in blocked_codes
+    assert all(item["path"].startswith("candidateCorridors") for item in blocked.json()["issues"])
+
+    too_many = client.post(url, json={"candidateCorridors": SIX_CORRIDORS})
+    assert too_many.status_code == 422, too_many.text
+    assert "TOO_MANY_CANDIDATE_CORRIDORS" in {
+        item["code"] for item in too_many.json()["issues"]
+    }
+
+    # 缺 solver_opt 的情景（基准 s01）必须 422 SOLVER_OPT_MISSING
+    missing_opt = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/optimize/pareto",
+        json={"candidateCorridors": [LEGAL_CORRIDOR]},
+    )
+    assert missing_opt.status_code == 422
+    assert missing_opt.json()["errorCode"] == "SOLVER_OPT_MISSING"
+
+    # 非法档位 / 走廊条数上限：请求体契约 → 422
+    for payload in (
+        {"budgetLevels": [0.0] * 9},
+        {"budgetLevels": [-1.0]},
+        {"maxOpenCorridors": -1},
+        {"candidateCorridors": [LEGAL_CORRIDOR], "notAField": True},
+    ):
+        rejected = client.post(url, json=payload)
+        assert rejected.status_code == 422, payload
+
+    assert _job_count(settings) == 0
+    assert not (settings.workspaces_dir / CASE_ID).exists()
+
+
+def test_pareto_optimize_lifecycle_and_adopt(client: TestClient, settings: Settings) -> None:
+    """``#46`` → ``#19`` 轮询拿前沿与走廊汇总 → ``#21`` 采纳落盘（含新走廊节点与边）→ 重名 409。"""
+    before = _benchmark_hashes()
+
+    submitted = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s02_improved/optimize/pareto",
+        json={
+            "budgetLevels": [0.0, 50000.0],
+            "maxOpenCorridors": 1,
+            "candidateCorridors": [LEGAL_CORRIDOR],
+        },
+    )
+    assert submitted.status_code == 202, submitted.text
+    accepted = submitted.json()
+    assert accepted["status"] == "queued"
+    assert accepted["jobKind"] == "pareto"
+    job_id = accepted["jobId"]
+
+    job = _wait_for_job(client, job_id)
+    assert job["status"] == "completed", job["error"]
+    assert job["jobKind"] == "pareto"
+    assert job["investmentIsUnapproved"] is True
+
+    frontier = job["paretoFrontier"]
+    assert len(frontier) == 2
+    assert [point["frontierRank"] for point in frontier] == [1, 2]
+    assert frontier[0]["totalInvestment"] == 0.0
+    assert frontier[0]["roleLabel"] == "现状零投入"
+    assert frontier[0]["paybackYears"] is None
+    assert len(job["allBudgetPoints"]) == 2
+
+    summaries = job["corridorSummaries"]
+    assert len(summaries) == 1
+    assert summaries[0]["corridorId"] == "corr-door-heavy"
+    assert summaries[0]["frontierCount"] == 1
+    assert summaries[0]["minOpenBudget"] == pytest.approx(50000.0)
+
+    # #19 复用：candidates 即前沿
+    assert [item["rank"] for item in job["candidates"]] == [1, 2]
+    corridor_candidate = job["candidates"][1]
+    assert corridor_candidate["openedCorridors"][0]["corridorId"] == "corr-door-heavy"
+    assert corridor_candidate["metrics"]["tvdActualPr"] == pytest.approx(2520.0, abs=1e-6)
+    assert corridor_candidate["metrics"]["tvdActualPr"] < frontier[0]["metricValue"] - 1e-6
+
+    adopted = client.post(
+        f"/api/jobs/{job_id}/candidates/2/adopt",
+        json={"newScenarioId": "pareto-adopted-01", "scenarioName": "Pareto 候选 2"},
+    )
+    assert adopted.status_code == 201, adopted.text
+    body = adopted.json()
+    assert body["authorityStatus"] == "candidate_not_approved"
+    assert body["temporalGroup"] == "projected_suggestion"
+    assert body["dataOrigin"] == "simulation"
+    assert body["openedCorridors"][0]["corridorId"] == "corr-door-heavy"
+
+    scenario_dir = settings.workspaces_dir / CASE_ID / "scenarios" / "pareto-adopted-01"
+    layout = json.loads((scenario_dir / "views" / "layout_2d.json").read_text(encoding="utf-8"))
+    new_edge = next(
+        edge for edge in layout["aisleGraph"]["edges"] if edge["edgeId"] == "corr-door-heavy"
+    )
+    assert new_edge["fromNodeId"] == "n-door-l"
+    assert new_edge["toNodeId"] == "n-door-r"
+    assert new_edge["heightLimitM"] == 4.5
+    assert "forklift" in new_edge["allowedModes"]
+    node_ids = {node["nodeId"] for node in layout["aisleGraph"]["nodes"]}
+    assert {"n-door-l", "n-door-r"} <= node_ids
+
+    scenario_yaml = (scenario_dir / "scenario.yaml").read_text(encoding="utf-8")
+    assert "authorityStatus: candidate_not_approved" in scenario_yaml
+    assert "中央窄门重载旁路" in scenario_yaml
+
+    # 与只读基准情景同名：409（且发生在任何写入之前）
+    duplicate = client.post(
+        f"/api/jobs/{job_id}/candidates/2/adopt",
+        json={"newScenarioId": "s01_baseline", "scenarioName": "重名采纳"},
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["errorCode"] == "SCENARIO_ALREADY_EXISTS"
+    assert not (
+        settings.workspaces_dir / CASE_ID / "scenarios" / "s01_baseline"
+    ).exists()
+
+    assert _benchmark_hashes() == before
+
+
+def test_pareto_accepts_custom_label_on_new_coordinate_endpoint(
+    client: TestClient, settings: Settings
+) -> None:
+    """``#46`` 接受带自定义中文标签的新坐标端点（非 422），采纳落盘的新节点用该标签。
+
+    两段旁路共用新坐标端点 ``(20.0, 9.5)``（门洞内、不穿墙），合并时按坐标复用同一新建节点；
+    端点提供 ``label="北通道东口"`` 时必须覆盖默认回退「<走廊名>起点/终点」。
+    """
+    before = _benchmark_hashes()
+
+    submitted = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s02_improved/optimize/pareto",
+        json={
+            "budgetLevels": [0.0, 50000.0],
+            "maxOpenCorridors": 2,
+            "candidateCorridors": [BYPASS_WEST_CORRIDOR, BYPASS_EAST_CORRIDOR],
+        },
+    )
+    assert submitted.status_code == 202, submitted.text
+    assert submitted.json()["jobKind"] == "pareto"
+    job_id = submitted.json()["jobId"]
+
+    job = _wait_for_job(client, job_id)
+    assert job["status"] == "completed", job["error"]
+
+    opened = [
+        candidate
+        for candidate in job["candidates"]
+        if {item["corridorId"] for item in candidate.get("openedCorridors", [])}
+        == {"corr-bypass-west", "corr-bypass-east"}
+    ]
+    assert opened, f"两段旁路必须同时开启：{job['candidates']}"
+    rank = opened[0]["rank"]
+    assert opened[0]["metrics"]["tvdActualPr"] < 3160.0 - 1e-6
+
+    adopted = client.post(
+        f"/api/jobs/{job_id}/candidates/{rank}/adopt",
+        json={"newScenarioId": "pareto-bypass-label-01", "scenarioName": "旁路自定义标签"},
+    )
+    assert adopted.status_code == 201, adopted.text
+
+    scenario_dir = settings.workspaces_dir / CASE_ID / "scenarios" / "pareto-bypass-label-01"
+    layout = json.loads((scenario_dir / "views" / "layout_2d.json").read_text(encoding="utf-8"))
+    new_nodes = [
+        node for node in layout["aisleGraph"]["nodes"] if str(node["nodeId"]).startswith("n-corr-")
+    ]
+    assert len(new_nodes) == 1, f"共用坐标端点必须只新建一个节点：{new_nodes}"
+    assert new_nodes[0]["label"] == "北通道东口"
+    assert (new_nodes[0]["x"], new_nodes[0]["y"]) == (20.0, 9.5)
+
+    edge_ids = {str(edge["edgeId"]) for edge in layout["aisleGraph"]["edges"]}
+    assert {"corr-bypass-west", "corr-bypass-east"} <= edge_ids
+
     assert _benchmark_hashes() == before

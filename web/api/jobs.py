@@ -20,6 +20,7 @@ from typing import Any
 
 from engine.parsers.case_loader import load_case
 from engine.solvers.optimizer import optimize
+from engine.solvers.pareto import optimize_pareto
 from engine.storage.sqlite_store import LayoutStore
 
 #: 有界线程池规模（求解为 CPU 密集型，避免挤占 Web 请求线程）
@@ -78,6 +79,7 @@ class JobState:
 def job_view(job: dict[str, Any]) -> dict[str, Any]:
     """把持久化行转成 ``GET /api/jobs/{job_id}`` 的响应结构。"""
     result = job.get("resultPayload") or {}
+    request = job.get("requestPayload") or {}
     status = str(job["status"])
     return {
         "jobId": job["jobId"],
@@ -94,6 +96,12 @@ def job_view(job: dict[str, Any]) -> dict[str, Any]:
         "error": job.get("errorMessage"),
         "createdAt": job["createdAt"],
         "updatedAt": job["updatedAt"],
+        # 阶段 5B-1：Pareto / 备选走廊任务的可选透出字段（历史任务行缺省为 single）
+        "jobKind": str(request.get("jobKind") or result.get("jobKind") or "single"),
+        "paretoFrontier": result.get("paretoFrontier"),
+        "allBudgetPoints": result.get("allBudgetPoints"),
+        "corridorSummaries": result.get("corridorSummaries"),
+        "investmentIsUnapproved": result.get("investmentIsUnapproved"),
     }
 
 
@@ -118,6 +126,9 @@ class JobManager:
         subjective_mode: str | None = None,
         mip_backend: str = "auto",
         gurobi_threads: int = 1,
+        max_relocation_budget: float | None = None,
+        max_relocated_count: int | None = None,
+        relocation_cost_by_role: dict[str, float] | None = None,
     ) -> JobState:
         """登记任务并立即返回（``queued``）；实际求解在后台线程执行。"""
         created = _now_iso()
@@ -128,10 +139,62 @@ class JobManager:
             solver_method=str(solver_opt["solverMethod"]),
             status="queued",
             request_payload={
+                "jobKind": "single",
                 "solverOpt": solver_opt,
                 "subjectiveMode": subjective_mode,
                 "mipBackend": mip_backend,
                 "gurobiThreads": gurobi_threads,
+                "maxRelocationBudget": max_relocation_budget,
+                "maxRelocatedCount": max_relocated_count,
+                "relocationCostByRole": relocation_cost_by_role,
+            },
+            created_at=created,
+            updated_at=created,
+            case_dir=Path(case_dir),
+        )
+        with self._lock:
+            self._jobs[state.job_id] = state
+        self._persist(state)
+        self._executor.submit(self._run, state, subjective_mode)
+        return state
+
+    def submit_pareto(
+        self,
+        *,
+        case_id: str,
+        scenario_id: str,
+        case_dir: Path,
+        solver_opt: dict[str, Any],
+        subjective_mode: str | None = None,
+        mip_backend: str = "auto",
+        gurobi_threads: int = 1,
+        budget_levels: list[float] | None = None,
+        max_open_corridors: int = 1,
+        candidate_corridors: list[dict[str, Any]] | None = None,
+        relocation_cost_by_role: dict[str, float] | None = None,
+        max_relocated_count: int | None = None,
+        pareto_metric: str = "tvdActualPr",
+    ) -> JobState:
+        """登记 Pareto / 备选走廊联合寻优任务（``jobKind = "pareto"``）。"""
+        created = _now_iso()
+        state = JobState(
+            job_id=f"job-{uuid.uuid4().hex[:12]}",
+            case_id=case_id,
+            scenario_id=scenario_id,
+            solver_method=str(solver_opt["solverMethod"]),
+            status="queued",
+            request_payload={
+                "jobKind": "pareto",
+                "solverOpt": solver_opt,
+                "subjectiveMode": subjective_mode,
+                "mipBackend": mip_backend,
+                "gurobiThreads": gurobi_threads,
+                "budgetLevels": budget_levels,
+                "maxOpenCorridors": max_open_corridors,
+                "candidateCorridors": candidate_corridors or [],
+                "relocationCostByRole": relocation_cost_by_role,
+                "maxRelocatedCount": max_relocated_count,
+                "paretoMetric": pareto_metric,
             },
             created_at=created,
             updated_at=created,
@@ -191,25 +254,56 @@ class JobManager:
                 return
             case = load_case(state.case_dir)
             scenario = case.scenario(state.scenario_id)
-            result = optimize(
-                case,
-                scenario,
-                state.request_payload["solverOpt"],
-                cancel_event=state.cancel_event,
-                subjective_mode=subjective_mode,
-                mip_backend=str(state.request_payload.get("mipBackend", "auto")),
-                gurobi_threads=int(state.request_payload.get("gurobiThreads", 1) or 0),
-            )
-            with self._lock:
-                state.result_payload = result.to_dict()
-                if result.status == "cancelled":
-                    state.status = "cancelled"
-                    state.error_message = "任务已取消。"
-                elif result.candidates:
-                    state.status = "completed"
-                else:
-                    state.status = "failed"
-                    state.error_message = "未找到任何可行候选（infeasible）。"
+            payload = state.request_payload
+            if str(payload.get("jobKind") or "single") == "pareto":
+                result = optimize_pareto(
+                    case,
+                    scenario,
+                    payload["solverOpt"],
+                    budget_levels=payload.get("budgetLevels"),
+                    max_open_corridors=int(payload.get("maxOpenCorridors", 1) or 0),
+                    candidate_corridors=payload.get("candidateCorridors") or [],
+                    relocation_cost_by_role=payload.get("relocationCostByRole"),
+                    max_relocated_count=payload.get("maxRelocatedCount"),
+                    pareto_metric=str(payload.get("paretoMetric") or "tvdActualPr"),
+                    cancel_event=state.cancel_event,
+                    subjective_mode=subjective_mode,
+                    mip_backend=str(payload.get("mipBackend", "auto")),
+                    gurobi_threads=int(payload.get("gurobiThreads", 1) or 0),
+                )
+                with self._lock:
+                    state.result_payload = result.to_dict()
+                    if result.status == "cancelled":
+                        state.status = "cancelled"
+                        state.error_message = "任务已取消。"
+                    elif result.frontier:
+                        state.status = "completed"
+                    else:
+                        state.status = "failed"
+                        state.error_message = "未找到任何可行候选（infeasible）。"
+            else:
+                result = optimize(
+                    case,
+                    scenario,
+                    payload["solverOpt"],
+                    cancel_event=state.cancel_event,
+                    subjective_mode=subjective_mode,
+                    mip_backend=str(payload.get("mipBackend", "auto")),
+                    gurobi_threads=int(payload.get("gurobiThreads", 1) or 0),
+                    max_relocation_budget=payload.get("maxRelocationBudget"),
+                    max_relocated_count=payload.get("maxRelocatedCount"),
+                    relocation_cost_by_role=payload.get("relocationCostByRole"),
+                )
+                with self._lock:
+                    state.result_payload = result.to_dict()
+                    if result.status == "cancelled":
+                        state.status = "cancelled"
+                        state.error_message = "任务已取消。"
+                    elif result.candidates:
+                        state.status = "completed"
+                    else:
+                        state.status = "failed"
+                        state.error_message = "未找到任何可行候选（infeasible）。"
         except Exception as exc:  # noqa: BLE001 - 后台线程必须兜底并落库
             with self._lock:
                 state.status = "failed"

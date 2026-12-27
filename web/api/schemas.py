@@ -10,9 +10,9 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ContractIssueModel(BaseModel):
@@ -191,6 +191,111 @@ class OptimizeRequest(BaseModel):
     mipBackend: Literal["auto", "gurobi", "ortools"] = "auto"
     #: Gurobi 线程数（``0`` 表示允许全核并行；默认 ``1`` 保障结果可复现）
     gurobiThreads: int = Field(default=1, ge=0, le=64)
+    #: 阶段 5B-1：可选搬迁预算上限（金额，``>= 0``；缺省不启用）
+    maxRelocationBudget: float | None = Field(default=None, ge=0)
+    #: 阶段 5B-1：可选最多搬迁工位数（``>= 0``；缺省不启用）
+    maxRelocatedCount: int | None = Field(default=None, ge=0)
+    #: 阶段 5B-1：按工位搬迁费（未提供的工位回退 ``solver_opt.movableRoles[].relocationPenalty``）
+    relocationCostByRole: dict[str, float] | None = None
+
+    @field_validator("relocationCostByRole")
+    @classmethod
+    def _check_relocation_costs(cls, value: dict[str, float] | None) -> dict[str, float] | None:
+        if value is None:
+            return None
+        for role_id, cost in value.items():
+            if float(cost) < 0:
+                raise ValueError(f"relocationCostByRole[{role_id}] 不能为负数：{cost}")
+        return value
+
+
+class GenerateSlotsRequest(BaseModel):
+    """``#44`` 自动候选槽位采样请求（纯内存零写盘）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    layout2dDraft: dict[str, Any] | None = None
+    movableRoleIds: list[str] = Field(min_length=1)
+    strategies: list[Literal["keep_current", "aisle_adjacent", "grid"]] | None = None
+    stepM: float = Field(default=2.0, ge=0.5, le=5.0)
+    aisleClearanceM: float = Field(default=0.2, ge=0.0, le=3.0)
+    minSlotSpacingM: float = Field(default=1.5, ge=0.5, le=10.0)
+    maxSlots: int = Field(default=24, ge=1, le=60)
+    allowedRotationsDeg: list[float] = Field(default_factory=lambda: [0.0, 90.0], min_length=1)
+    requireAisleAccess: bool = True
+
+
+class FeasibilityMapRequest(BaseModel):
+    """``#45`` 单工位红黄绿可行域与最近吸附请求（纯内存零写盘）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    roleId: str = Field(min_length=1)
+    layout2dDraft: dict[str, Any] | None = None
+    rotationDeg: float | None = None
+    gridStepM: float = Field(default=1.0, ge=0.5, le=2.0)
+    allowRotationSearch: bool = False
+    aisleClearanceM: float = Field(default=0.2, ge=0.0, le=3.0)
+
+
+class CandidateCorridorNode(BaseModel):
+    """备选走廊端点：给既有通道节点 ID，或给新坐标（二者必居其一）。
+
+    ``label`` 仅在新建坐标节点时生效，用于覆盖默认的 ``<走廊名>起点`` / ``<走廊名>终点``。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    nodeId: str | None = None
+    x: float | None = None
+    y: float | None = None
+    label: str | None = Field(default=None, max_length=120)
+
+
+class CandidateCorridorInput(BaseModel):
+    """单条备选走廊（0-1 决策候选）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    corridorId: str = Field(min_length=1, max_length=64)
+    label: str = Field(min_length=1, max_length=120)
+    fromNode: CandidateCorridorNode
+    toNode: CandidateCorridorNode
+    widthM: float = Field(gt=0)
+    costMultiplier: float = Field(default=1.0, gt=0)
+    allowedModes: list[str] = Field(min_length=1)
+    heightLimitM: float | None = Field(default=None, gt=0)
+    constructionCost: float = Field(ge=0)
+    oneWay: bool = False
+
+
+class ParetoOptimizeRequest(BaseModel):
+    """``#46`` 预算 ε-约束 Pareto + 备选走廊联合寻优请求（异步任务）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    solverOptOverride: dict[str, Any] | None = None
+    subjectiveMode: str | None = None
+    mipBackend: Literal["auto", "gurobi", "ortools"] = "auto"
+    gurobiThreads: int = Field(default=1, ge=0, le=64)
+    budgetLevels: list[Annotated[float, Field(ge=0)]] | None = Field(
+        default=None, min_length=1, max_length=8
+    )
+    maxOpenCorridors: int = Field(default=1, ge=0)
+    candidateCorridors: list[CandidateCorridorInput] = Field(default_factory=list)
+    relocationCostByRole: dict[str, float] | None = None
+    maxRelocatedCount: int | None = Field(default=None, ge=0)
+    paretoMetric: Literal["tvdActualPr", "objectiveScore"] = "tvdActualPr"
+
+    @field_validator("relocationCostByRole")
+    @classmethod
+    def _check_relocation_costs(cls, value: dict[str, float] | None) -> dict[str, float] | None:
+        if value is None:
+            return None
+        for role_id, cost in value.items():
+            if float(cost) < 0:
+                raise ValueError(f"relocationCostByRole[{role_id}] 不能为负数：{cost}")
+        return value
 
 
 class HexalyExportRequest(BaseModel):

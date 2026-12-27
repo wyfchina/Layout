@@ -42,6 +42,8 @@ DIST_EPS = 1e-9
 
 #: CP-SAT 目标整数化系数（线性模型系数统一乘以该倍率后取整）
 OBJECTIVE_SCALE = 1000
+#: 搬迁预算整数化系数（金额保留 2 位小数，CP-SAT 只接受整数系数）
+BUDGET_SCALE = 100
 #: 元启发式中的硬约束违约惩罚（确保可行解严格优于违约解）
 HARD_PENALTY = 1.0e9
 #: 元启发式默认迭代步上限
@@ -246,6 +248,16 @@ def layout_hash_bytes(layout: dict[str, Any]) -> bytes:
     return json.dumps(layout, ensure_ascii=False, indent=2).encode("utf-8")
 
 
+def _optional_non_negative(value: float | None, name: str) -> float | None:
+    """可选非负数值入参校验：``None`` 原样返回（表示未启用），负数一律拒绝。"""
+    if value is None:
+        return None
+    number = float(value)
+    if number < 0:
+        raise ValueError(f"{name} 不能为负数，收到：{value!r}")
+    return number
+
+
 class AssignmentModel:
     """把「可移动工位 × 候选槽位 × 允许朝向」离散化为可求解的指派模型。"""
 
@@ -256,6 +268,9 @@ class AssignmentModel:
         solver_opt: dict[str, Any],
         *,
         subjective_mode: str | None = None,
+        max_relocation_budget: float | None = None,
+        max_relocated_count: int | None = None,
+        relocation_cost_by_role: dict[str, float] | None = None,
     ):
         self.case = case
         self.scenario = scenario
@@ -274,6 +289,25 @@ class AssignmentModel:
         self.movable_penalties = {
             str(m["targetRef"]["id"]): float(m.get("relocationPenalty", 0.0) or 0.0)
             for m in solver_opt["movableRoles"]
+        }
+
+        # 阶段 5B-1：可选搬迁预算 / 搬迁数量上限 / 按工位搬迁费（全部以 None 门控，未传参时行为逐位不变）
+        self.max_relocation_budget = _optional_non_negative(max_relocation_budget, "max_relocation_budget")
+        self.max_relocated_count = (
+            None
+            if max_relocated_count is None
+            else int(_optional_non_negative(max_relocated_count, "max_relocated_count"))
+        )
+        cost_overrides = {
+            str(role_id): float(value)
+            for role_id, value in dict(relocation_cost_by_role or {}).items()
+        }
+        for role_id, value in cost_overrides.items():
+            if value < 0:
+                raise ValueError(f"relocation_cost_by_role[{role_id}] 不能为负数，收到：{value!r}")
+        self.relocation_costs: dict[str, float] = {
+            role_id: cost_overrides.get(role_id, float(self.movable_penalties.get(role_id, 0.0)))
+            for role_id in self.movable_order
         }
 
         self.roles = {str(r["id"]): r for r in self.anchors.get("manufacturingRoles", [])}
@@ -608,6 +642,29 @@ class AssignmentModel:
                 problems += 1
         return problems
 
+    def relocation_investment(self, assignment: dict[str, PlacementOption]) -> float:
+        """按工位搬迁费口径统计该指派的搬迁投入（未启用预算时同样可用，仅用于报表）。"""
+        return float(
+            sum(
+                self.relocation_costs[role_id]
+                for role_id, option in assignment.items()
+                if option.is_relocated
+            )
+        )
+
+    def budget_excess(self, assignment: dict[str, PlacementOption]) -> float:
+        """超出搬迁预算 / 搬迁数量上限的超出量（0 表示满足；未启用上限时恒为 0）。"""
+        if self.max_relocation_budget is None and self.max_relocated_count is None:
+            return 0.0
+        cost = self.relocation_investment(assignment)
+        count = sum(1 for option in assignment.values() if option.is_relocated)
+        excess = 0.0
+        if self.max_relocation_budget is not None and cost - self.max_relocation_budget > 1e-6:
+            excess += cost - self.max_relocation_budget
+        if self.max_relocated_count is not None and count > self.max_relocated_count:
+            excess += float(count - self.max_relocated_count)
+        return excess
+
     def candidate_layout(self, assignment: dict[str, PlacementOption]) -> dict[str, Any]:
         layout = copy.deepcopy(self.layout)
         for placement in layout.get("placements", []):
@@ -667,6 +724,25 @@ def _solve_cp_sat(
     for pair in sorted(model.conflicts, key=lambda item: sorted(item)):
         key_a, key_b = sorted(pair)
         cp.Add(x[key_a] + x[key_b] <= 1)
+
+    # 阶段 5B-1：可选搬迁预算上限与最多搬迁数上限（未传参时整段跳过，行为逐位不变）
+    relocated_options = [
+        option
+        for role_id in model.movable_order
+        for option in model.options[role_id]
+        if option.is_relocated
+    ]
+    if model.max_relocation_budget is not None and relocated_options:
+        budget_limit = int(math.floor(model.max_relocation_budget * BUDGET_SCALE + 1e-6))
+        cp.Add(
+            sum(
+                int(round(model.relocation_costs[option.role_id] * BUDGET_SCALE)) * x[option.key]
+                for option in relocated_options
+            )
+            <= budget_limit
+        )
+    if model.max_relocated_count is not None and relocated_options:
+        cp.Add(sum(x[option.key] for option in relocated_options) <= model.max_relocated_count)
 
     # 两可移动端点流线的 AND 辅助变量（线性化二次搬运项）
     y: dict[tuple[OptionKey, OptionKey], Any] = {}
@@ -951,7 +1027,11 @@ def _solve_local_search(
 
     def score(state: dict[str, PlacementOption]) -> float:
         proxy = model.proxy_objective(state)
-        return float(proxy["score"]) + HARD_PENALTY * model.hard_violations(state)
+        return (
+            float(proxy["score"])
+            + HARD_PENALTY * model.hard_violations(state)
+            + HARD_PENALTY * model.budget_excess(state)
+        )
 
     archive: dict[tuple[OptionKey, ...], tuple[float, dict[str, PlacementOption]]] = {}
 
@@ -1009,6 +1089,9 @@ def _solve_local_search(
                 tabu.pop(0)
 
     ranked = sorted(archive.values(), key=lambda item: (item[0], _state_signature(item[1])))
+    if model.max_relocation_budget is not None or model.max_relocated_count is not None:
+        # 预算超限解在搜索中已施加大惩罚，最终返回前再硬过滤一次
+        ranked = [item for item in ranked if model.budget_excess(item[1]) <= 1e-9]
     solutions = [state for _value, state in ranked[: max(1, top_n)]]
     return solutions, {
         "backend": method,
@@ -1169,6 +1252,9 @@ def optimize(
     max_iterations: int = DEFAULT_MAX_ITERATIONS,
     mip_backend: str = "auto",
     gurobi_threads: int = 1,
+    max_relocation_budget: float | None = None,
+    max_relocated_count: int | None = None,
+    relocation_cost_by_role: dict[str, float] | None = None,
 ) -> OptimizationResult:
     """运行显式布局寻优并返回经阶段 1 权威复核的 Top-N 候选。
 
@@ -1176,14 +1262,25 @@ def optimize(
     - ``cancel_event``：在求解轮次 / 迭代步之间响应取消；
     - ``computed_at``：透传给权威评估，用于结果逐位可复现；
     - ``mip_backend``：``"auto" | "gurobi" | "ortools"``，仅在 ``solverMethod == "qap_mip"`` 时生效；
-    - ``gurobi_threads``：Gurobi 线程数（默认 ``1`` 保障复现，``0`` 允许全核并行）。
+    - ``gurobi_threads``：Gurobi 线程数（默认 ``1`` 保障复现，``0`` 允许全核并行）；
+    - ``max_relocation_budget`` / ``max_relocated_count`` / ``relocation_cost_by_role``：阶段 5B-1
+      可选搬迁预算上限（金额）、最多搬迁工位数与按工位搬迁费；**三者均以 ``None`` 门控，未传参时
+      模型与求解行为逐位不变**。
     """
     started = time.perf_counter()
     method = str(solver_opt["solverMethod"])
     top_n = int(solver_opt.get("topN", 3) or 3)
     time_limit_sec = int(solver_opt["timeLimitSec"])
 
-    model = AssignmentModel(case, scenario, solver_opt, subjective_mode=subjective_mode)
+    model = AssignmentModel(
+        case,
+        scenario,
+        solver_opt,
+        subjective_mode=subjective_mode,
+        max_relocation_budget=max_relocation_budget,
+        max_relocated_count=max_relocated_count,
+        relocation_cost_by_role=relocation_cost_by_role,
+    )
 
     baseline = baseline_result or evaluate_scenario(
         case, scenario, subjective_mode=subjective_mode, computed_at=computed_at, engine_version=engine_version

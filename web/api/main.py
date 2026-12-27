@@ -44,7 +44,7 @@ def cors_origins() -> list[str]:
 app = FastAPI(
     title="Layout 布局规划工作台后端",
     version=ENGINE_VERSION,
-    description="阶段 5A-1：43 个 REST 接口，全部计算复用阶段 1 确定性引擎。",
+    description="阶段 5B-1：46 个 REST 接口，全部计算复用阶段 1 确定性引擎。",
 )
 
 app.add_middleware(
