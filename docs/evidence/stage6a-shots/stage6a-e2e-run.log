@@ -1,0 +1,55 @@
+[PASS] 视口 1440×900: 1440×900
+[PROBE] 开始双口径核算 {"ok":true,"text":"开始双口径核算","tag":"BUTTON","cls":"btn btn-primary","disabled":false,"scoped":true,"connected":true,"x":156.75,"y":476.5,"useMouse":true}
+[PASS] ①-1 真实总距 12,319.5 m: 页面出现 12,319.5 m
+[PASS] ①-2 年化成本增量 +48,831 元/年: 页面出现 +48,831 元/年（后端 #47 实测 annualOpexDelta=48830.555556）
+[PASS] ①-3 重车/空驶拆分: 重车 8,246.0 m · 空驶 4,073.5 m
+[SHOT] 01-realistic-result.png
+[PASS] ①-4 点击流线行联动高亮: row-focus=true
+[SHOT] 02-realistic-row-focus.png
+[PASS] ①-5 指令口径（倍率 1.1）年化成本增量 +47,457 元/年: 页面出现 +47,457 元/年 且总距仍为 12,319.5 m（后端 annualOpexDelta=47457.007576，与 tests/test_api.py 一致）
+[SHOT] 02b-realistic-speed-1.1.png
+[PASS] ②-1 模板下载（Content-Disposition 附件）: attachment; filename="bm_mfg_wh_01-actual-logistics-template.xlsx"
+[PASS] ②-2 偏差分类计数（计划外 1 / 超计划 1 / 低于计划 8 / 基本一致 2）: 计数卡呈现四类分类与 1 / 1 / 8 / 2（计划外行在明细表按「疑似返工/逆流」呈现）
+[PASS] ②-3 偏差分类：超计划搬运: 出现「超计划搬运」
+[PASS] ②-4 疑似返工/逆流提示: 出现「疑似返工/逆流」
+[PASS] ②-5 5 级可信度分布: 实际业务记录 / 实际观测 / 生产推算 / 现场调查 / 待确认估算
+[PASS] ②-6 未命中行提示: 出现「未命中行（1）」
+[SHOT] 03-actual-compare-result.png
+[PASS] ②-7 点击偏差行联动高亮: row-focus=true
+[SHOT] 04-actual-row-focus.png
+[SHOT] 05-simio-export-dialog.png
+[PASS] ③-1 导出 .xlsx 成功: attachment; filename="bm_mfg_wh_01-s01_baseline-simio.xlsx"
+[PASS] ③-2 预检校验通过: 出现「校验通过」
+[PASS] ③-3 拥堵前后对比卡: 出现拥堵对比表
+[PASS] ③-4 动态绩效预览: 出现动态绩效预览
+[PASS] ③-5 只读基准「确认写回草稿」禁用: disabled=true
+[PASS] ③-6 只读提示文案: 出现只读提示
+[SHOT] 06-simio-readonly-preview.png
+[SHOT] 07-clone-dialog.png
+[PASS] ③-7 克隆草稿成功: draft=s01_baseline-draft readonly=false
+[PASS] ③-8 非法回传阻断写回: 出现「已阻断写回」
+[PASS] ⑤-1 业务视角零技术标识（非法回传问题清单）: 扫描 0 命中
+[SHOT] 08-simio-invalid-business.png
+[PASS] ⑤-2 工程视角可展开原文: 出现 EDGE_NOT_FOUND / e-not-exist 原文
+[SHOT] 09-simio-invalid-engineering.png
+[PASS] ③-9 草稿可写回: enabled=true
+[SHOT] 10-simio-draft-preview.png
+[PASS] ③-10 拥堵页变「已由仿真参数校准」: 出现绿色校准徽标
+[SHOT] 11-congestion-calibrated.png
+[PASS] ④-1 动态绩效卡片出现: 出现动态绩效列
+[PASS] ④-2 校准状态「与当前布局一致」: 出现绿色一致徽标
+[PASS] ④-3 动态绩效取值: 320.0 / 18.5 / 2.40 小时
+[SHOT] 12-compare-simio-fresh.png
+[SHOT] 13-canvas-after-drag.png
+[PASS] ④-4 拖拽后保存按钮可用: enabled=true（工位 role-wash-01）
+[PASS] ④-5 草稿保存成功: 出现保存回执 Toast
+[PASS] ④-6 对比页自动翻转「基于旧版布局（待重跑仿真）」: 出现黄色待重跑徽标
+[SHOT] 14-compare-simio-stale.png
+[PASS] ⑤-3 业务视角零技术标识（对比页 Simio 卡片）: 扫描 0 命中
+[PASS] ⑤-4 业务视角零技术标识（真实搬运核算）: 扫描 0 命中
+[PASS] ⑤-5 业务视角零技术标识（计划实际对账）: 扫描 0 命中
+[SHOT] 15-business-view-scan.png
+[PASS] ⑤-6 console.error = 0: 0 条
+[PASS] ⑤-7 未捕获异常 = 0: 0 条
+[PASS] ⑤-8 无意外 4xx/5xx: 0 条
+SUMMARY: 37/37 通过

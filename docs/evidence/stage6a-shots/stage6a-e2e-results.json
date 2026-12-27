@@ -1,0 +1,285 @@
+{
+  "total": 37,
+  "passed": 37,
+  "failed": [],
+  "consoleErrors": [],
+  "exceptions": [],
+  "badResponses": [],
+  "downloads": [
+    {
+      "url": "http://localhost:5199/api/cases/bm_mfg_wh_01/logistics/actual-template?withSamples=true",
+      "status": 200,
+      "disposition": "attachment; filename=\"bm_mfg_wh_01-actual-logistics-template.xlsx\""
+    },
+    {
+      "url": "http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline/export/simio",
+      "status": 200,
+      "disposition": "attachment; filename=\"bm_mfg_wh_01-s01_baseline-simio.xlsx\""
+    }
+  ],
+  "apiLog": [
+    "REQ GET http://localhost:5199/src/api/client.ts",
+    "RES 200 http://localhost:5199/src/api/client.ts",
+    "REQ GET http://localhost:5199/api/cases",
+    "REQ GET http://localhost:5199/api/cases",
+    "RES 200 http://localhost:5199/api/cases",
+    "RES 200 http://localhost:5199/api/cases",
+    "REQ GET http://localhost:5199/api/cases/bm_mfg_wh_01",
+    "REQ GET http://localhost:5199/api/cases/bm_mfg_wh_01",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01",
+    "REQ POST http://localhost:5199/api/cases/bm_mfg_wh_01/compare",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01",
+    "REQ POST http://localhost:5199/api/cases/bm_mfg_wh_01/compare",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/compare",
+    "REQ GET http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/compare",
+    "REQ GET http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline",
+    "REQ POST http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline/logistics/realistic",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline/logistics/realistic",
+    "REQ POST http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline/logistics/realistic",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline/logistics/realistic",
+    "REQ GET http://localhost:5199/api/cases/bm_mfg_wh_01/logistics/actual-template?withSamples=true",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/logistics/actual-template?withSamples=true",
+    "REQ POST http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline/logistics/actual-compare",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline/logistics/actual-compare",
+    "REQ GET http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s02_improved",
+    "REQ GET http://localhost:5199/api/solvers/capabilities",
+    "REQ GET http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s02_improved",
+    "REQ GET http://localhost:5199/api/solvers/capabilities",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s02_improved",
+    "REQ POST http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline/export/simio",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s02_improved",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline/export/simio",
+    "REQ POST http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline/import/simio",
+    "RES 200 http://localhost:5199/api/solvers/capabilities",
+    "RES 200 http://localhost:5199/api/solvers/capabilities",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline/import/simio",
+    "REQ POST http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline/clone",
+    "RES 201 http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline/clone",
+    "REQ GET http://localhost:5199/api/cases/bm_mfg_wh_01",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01",
+    "REQ GET http://localhost:5199/api/cases",
+    "RES 200 http://localhost:5199/api/cases",
+    "REQ GET http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft",
+    "REQ POST http://localhost:5199/api/cases/bm_mfg_wh_01/compare",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/compare",
+    "REQ POST http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft/import/simio",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft/import/simio",
+    "REQ POST http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft/import/simio",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft/import/simio",
+    "REQ POST http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft/import/simio",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft/import/simio",
+    "REQ GET http://localhost:5199/api/cases/bm_mfg_wh_01",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01",
+    "REQ GET http://localhost:5199/api/cases",
+    "RES 200 http://localhost:5199/api/cases",
+    "REQ GET http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft",
+    "REQ POST http://localhost:5199/api/cases/bm_mfg_wh_01/compare",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/compare",
+    "REQ POST http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft/congestion",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft/congestion",
+    "REQ POST http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft/evaluate",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft/evaluate",
+    "REQ PUT http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft/views/layout_2d",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft/views/layout_2d",
+    "REQ GET http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft",
+    "REQ POST http://localhost:5199/api/cases/bm_mfg_wh_01/compare",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/compare",
+    "REQ POST http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft/logistics/realistic",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft/logistics/realistic",
+    "REQ POST http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft/logistics/actual-compare",
+    "RES 200 http://localhost:5199/api/cases/bm_mfg_wh_01/scenarios/s01_baseline-draft/logistics/actual-compare"
+  ],
+  "results": [
+    {
+      "id": "视口 1440×900",
+      "ok": true,
+      "detail": "1440×900"
+    },
+    {
+      "id": "①-1 真实总距 12,319.5 m",
+      "ok": true,
+      "detail": "页面出现 12,319.5 m"
+    },
+    {
+      "id": "①-2 年化成本增量 +48,831 元/年",
+      "ok": true,
+      "detail": "页面出现 +48,831 元/年（后端 #47 实测 annualOpexDelta=48830.555556）"
+    },
+    {
+      "id": "①-3 重车/空驶拆分",
+      "ok": true,
+      "detail": "重车 8,246.0 m · 空驶 4,073.5 m"
+    },
+    {
+      "id": "①-4 点击流线行联动高亮",
+      "ok": true,
+      "detail": "row-focus=true"
+    },
+    {
+      "id": "①-5 指令口径（倍率 1.1）年化成本增量 +47,457 元/年",
+      "ok": true,
+      "detail": "页面出现 +47,457 元/年 且总距仍为 12,319.5 m（后端 annualOpexDelta=47457.007576，与 tests/test_api.py 一致）"
+    },
+    {
+      "id": "②-1 模板下载（Content-Disposition 附件）",
+      "ok": true,
+      "detail": "attachment; filename=\"bm_mfg_wh_01-actual-logistics-template.xlsx\""
+    },
+    {
+      "id": "②-2 偏差分类计数（计划外 1 / 超计划 1 / 低于计划 8 / 基本一致 2）",
+      "ok": true,
+      "detail": "计数卡呈现四类分类与 1 / 1 / 8 / 2（计划外行在明细表按「疑似返工/逆流」呈现）"
+    },
+    {
+      "id": "②-3 偏差分类：超计划搬运",
+      "ok": true,
+      "detail": "出现「超计划搬运」"
+    },
+    {
+      "id": "②-4 疑似返工/逆流提示",
+      "ok": true,
+      "detail": "出现「疑似返工/逆流」"
+    },
+    {
+      "id": "②-5 5 级可信度分布",
+      "ok": true,
+      "detail": "实际业务记录 / 实际观测 / 生产推算 / 现场调查 / 待确认估算"
+    },
+    {
+      "id": "②-6 未命中行提示",
+      "ok": true,
+      "detail": "出现「未命中行（1）」"
+    },
+    {
+      "id": "②-7 点击偏差行联动高亮",
+      "ok": true,
+      "detail": "row-focus=true"
+    },
+    {
+      "id": "③-1 导出 .xlsx 成功",
+      "ok": true,
+      "detail": "attachment; filename=\"bm_mfg_wh_01-s01_baseline-simio.xlsx\""
+    },
+    {
+      "id": "③-2 预检校验通过",
+      "ok": true,
+      "detail": "出现「校验通过」"
+    },
+    {
+      "id": "③-3 拥堵前后对比卡",
+      "ok": true,
+      "detail": "出现拥堵对比表"
+    },
+    {
+      "id": "③-4 动态绩效预览",
+      "ok": true,
+      "detail": "出现动态绩效预览"
+    },
+    {
+      "id": "③-5 只读基准「确认写回草稿」禁用",
+      "ok": true,
+      "detail": "disabled=true"
+    },
+    {
+      "id": "③-6 只读提示文案",
+      "ok": true,
+      "detail": "出现只读提示"
+    },
+    {
+      "id": "③-7 克隆草稿成功",
+      "ok": true,
+      "detail": "draft=s01_baseline-draft readonly=false"
+    },
+    {
+      "id": "③-8 非法回传阻断写回",
+      "ok": true,
+      "detail": "出现「已阻断写回」"
+    },
+    {
+      "id": "⑤-1 业务视角零技术标识（非法回传问题清单）",
+      "ok": true,
+      "detail": "扫描 0 命中"
+    },
+    {
+      "id": "⑤-2 工程视角可展开原文",
+      "ok": true,
+      "detail": "出现 EDGE_NOT_FOUND / e-not-exist 原文"
+    },
+    {
+      "id": "③-9 草稿可写回",
+      "ok": true,
+      "detail": "enabled=true"
+    },
+    {
+      "id": "③-10 拥堵页变「已由仿真参数校准」",
+      "ok": true,
+      "detail": "出现绿色校准徽标"
+    },
+    {
+      "id": "④-1 动态绩效卡片出现",
+      "ok": true,
+      "detail": "出现动态绩效列"
+    },
+    {
+      "id": "④-2 校准状态「与当前布局一致」",
+      "ok": true,
+      "detail": "出现绿色一致徽标"
+    },
+    {
+      "id": "④-3 动态绩效取值",
+      "ok": true,
+      "detail": "320.0 / 18.5 / 2.40 小时"
+    },
+    {
+      "id": "④-4 拖拽后保存按钮可用",
+      "ok": true,
+      "detail": "enabled=true（工位 role-wash-01）"
+    },
+    {
+      "id": "④-5 草稿保存成功",
+      "ok": true,
+      "detail": "出现保存回执 Toast"
+    },
+    {
+      "id": "④-6 对比页自动翻转「基于旧版布局（待重跑仿真）」",
+      "ok": true,
+      "detail": "出现黄色待重跑徽标"
+    },
+    {
+      "id": "⑤-3 业务视角零技术标识（对比页 Simio 卡片）",
+      "ok": true,
+      "detail": "扫描 0 命中"
+    },
+    {
+      "id": "⑤-4 业务视角零技术标识（真实搬运核算）",
+      "ok": true,
+      "detail": "扫描 0 命中"
+    },
+    {
+      "id": "⑤-5 业务视角零技术标识（计划实际对账）",
+      "ok": true,
+      "detail": "扫描 0 命中"
+    },
+    {
+      "id": "⑤-6 console.error = 0",
+      "ok": true,
+      "detail": "0 条"
+    },
+    {
+      "id": "⑤-7 未捕获异常 = 0",
+      "ok": true,
+      "detail": "0 条"
+    },
+    {
+      "id": "⑤-8 无意外 4xx/5xx",
+      "ok": true,
+      "detail": "0 条"
+    }
+  ]
+}

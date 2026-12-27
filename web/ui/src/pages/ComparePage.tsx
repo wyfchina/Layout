@@ -6,6 +6,15 @@ import {
   fmtSignedPct,
   scenarioTypeLabel,
 } from '../utils/labels';
+import {
+  leadTimeText,
+  maxVehicleWaitPct,
+  pctText,
+  simioStatusText,
+  simioStatusTone,
+  throughputText,
+  wipText,
+} from '../utils/stage6a';
 import { PageShell } from './PageShell';
 
 function ineligibleReason(row: ComparisonRow): string {
@@ -85,6 +94,12 @@ export function ComparePage() {
           delta: entry.deltaTotalIntensity ?? 0,
         })),
     );
+
+  // 阶段 6A-2：#10 对比返回的各情景 Simio 动态仿真绩效（无记录时为空对象，不影响既有排版）
+  const simioByScenario = comparison.simioByScenario ?? {};
+  const simioRows = rows
+    .filter((row) => Boolean(simioByScenario[row.scenarioId]))
+    .map((row) => ({ row, summary: simioByScenario[row.scenarioId] }));
 
   return (
     <PageShell
@@ -259,6 +274,67 @@ export function ComparePage() {
         </div>
         <p className="page-note">点击任意行切换到该情景；全部数值来自后端对比接口。</p>
       </div>
+
+      {/* 阶段 6A-2：动态仿真绩效对比（Simio）；无记录时仅一行提示，不破坏既有排版 */}
+      {simioRows.length > 0 ? (
+        <div className="panel-card">
+          <h3>动态仿真绩效对比（Simio）</h3>
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>方案</th>
+                  <th className="r">静态主力总距 m/日</th>
+                  <th className="r">日吞吐量</th>
+                  <th className="r">平均在制品</th>
+                  <th className="r">平均交付周期</th>
+                  <th className="r">车辆最高等待占比</th>
+                  <th>校准状态</th>
+                </tr>
+              </thead>
+              <tbody>
+                {simioRows.map(({ row, summary }) => {
+                  const metrics = summary.dynamicMetrics;
+                  return (
+                    <tr key={row.scenarioId}>
+                      <td>{row.scenarioName}</td>
+                      <td className="r num">{fmt(row.metrics.tvdActualPr, 1)}</td>
+                      <td className="r num">{throughputText(metrics?.dailyThroughput)}</td>
+                      <td className="r num">{wipText(metrics?.avgWip)}</td>
+                      <td className="r num">{leadTimeText(metrics?.avgLeadTimeHr)}</td>
+                      <td className="r num">{pctText(maxVehicleWaitPct(metrics), 1)}</td>
+                      <td>
+                        <span className={`mini-pill pill-${simioStatusTone(summary.isStale)}`}>
+                          {simioStatusText(summary.isStale)}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="page-note">
+            动态绩效取自各情景仿真台账中最近一次已写回的 Simio 运行；静态总距来自对比接口，两者口径不同，不做加减。
+          </p>
+          {isEngineering ? (
+            <details className="tech-fold">
+              <summary>工程视角：仿真运行标识与绑定哈希</summary>
+              <div className="code-block">
+                {simioRows.map(({ row, summary }) => (
+                  <div key={row.scenarioId}>
+                    {`${row.scenarioId} · runId=${summary.runId} · sourceRunId=${summary.sourceRunId} · modelVersion=${summary.modelVersion} · anchorSha256=${summary.boundHashes?.anchorSha256} · layout2dViewSha256=${summary.boundHashes?.layout2dViewSha256}`}
+                  </div>
+                ))}
+              </div>
+            </details>
+          ) : null}
+        </div>
+      ) : (
+        <p className="page-note">
+          尚无 Simio 动态仿真结果；在「自动排布寻优 → 高峰拥堵与交叉冲突」页签导入 Simio 校准结果后，此处显示动态绩效对比。
+        </p>
+      )}
     </PageShell>
   );
 }

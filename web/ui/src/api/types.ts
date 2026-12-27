@@ -447,6 +447,8 @@ export interface ComparisonPayload {
   capexAssumption: { key: string; value: number; authorityStatus: string } | null;
   rankingRule: string;
   scenarios: ComparisonRow[];
+  /** 阶段 6A-1 扩展：各情景最近一次 Simio 仿真台账快照；无记录时后端返回 {} */
+  simioByScenario?: Record<string, SimioScenarioSummary>;
 }
 
 export interface SaveLayoutResponse {
@@ -1824,5 +1826,319 @@ export interface CorridorSummary {
   frontierCount: number;
   /** 最低开启预算（元）；从未入选时为 null */
   minOpenBudget: number | null;
+}
+
+/* ===========================================================================
+ * 阶段 6A-2：真实物流双口径核算（#47）、计划实际偏差诊断（#48 / #49）
+ * 与 Simio 双向桥（#50 / #51）。
+ *
+ * 口径：全部业务数值（距离、工时、台数、成本、偏差分类、可信度占比、拥堵预览、
+ * 动态仿真绩效）均来自后端确定性引擎回执，前端只做表单校验与展示格式化。
+ * ========================================================================= */
+
+/** #47 真实物流双口径核算请求（取值区间由引擎统一校验，越界转 422 INVALID_PARAMETER） */
+export interface RealisticLogisticsRequest {
+  /** 装载率 η ∈ (0, 1] */
+  loadFactor?: number;
+  /** 分设备装载率覆写（设备 ID → η） */
+  loadFactorByEquipment?: Record<string, number> | null;
+  /** 工艺趟次向上取整 */
+  ceilTrips?: boolean;
+  /** 起止频次是否套用装载率 */
+  applyLoadFactorToFromTo?: boolean;
+  /** 空车回程比例 γ ∈ [0, 1] */
+  emptyReturnRatio?: number;
+  /** 分设备空车回程比例覆写（设备 ID → γ） */
+  emptyReturnRatioByEquipment?: Record<string, number> | null;
+  /** 空驶速度折算系数 ∈ [0.5, 2.0] */
+  emptySpeedMultiplier?: number;
+  subjectiveMode?: string | null;
+}
+
+export interface RealisticLogisticsAssumptions {
+  loadFactor: number;
+  loadFactorByEquipment: Record<string, number>;
+  ceilTrips: boolean;
+  applyLoadFactorToFromTo: boolean;
+  emptyReturnRatio: number;
+  emptyReturnRatioByEquipment: Record<string, number>;
+  emptySpeedMultiplier: number;
+  subjectiveMode: string;
+  /** 「基于假设推演」说明原文 */
+  note: string;
+}
+
+export interface RealisticLogisticsBaseline {
+  tvdTotalM: number;
+  handlingHoursByEquipment: Record<string, number>;
+  requiredFleetByEquipment: Record<string, number>;
+  annualOpex: number;
+  unreachableFlowCount: number;
+}
+
+export interface RealisticLogisticsRealistic {
+  tvdLoadedM: number;
+  tvdEmptyM: number;
+  tvdTotalM: number;
+  loadedHours: number;
+  emptyHours: number;
+  totalHours: number;
+  annualOpexLoaded: number;
+  annualOpexEmpty: number;
+  annualOpexTotal: number;
+  unreachableLoadedCount: number;
+  unreachableEmptyCount: number;
+}
+
+export interface RealisticLogisticsDelta {
+  tvdDeltaM: number;
+  tvdDeltaPct: number;
+  hoursDelta: number;
+  hoursDeltaPct: number;
+  requiredFleetDeltaTotal: number;
+  /** 存在不可达路线（重车或空车回程）时为 null：成本差值不构成完整经济性对比 */
+  annualOpexDelta: number | null;
+  opexComparable: boolean;
+}
+
+export interface RealisticFlowRow {
+  flowId: string;
+  displayName: string;
+  flowType: string;
+  fromRoleId: string;
+  toRoleId: string;
+  fromRoleName: string;
+  toRoleName: string;
+  equipmentId: string | null;
+  reachable: boolean;
+  baseTrips: number;
+  effectiveTrips: number;
+  emptyTrips: number;
+  loadedDistanceM: number;
+  emptyDistanceM: number;
+  emptyReturnUnreachable: boolean;
+  emptyReturnReason: string | null;
+  emptyReturnDetail: string;
+  loadedHours: number;
+  emptyHours: number;
+  totalHours: number;
+}
+
+export interface RealisticEquipmentRow {
+  equipmentId: string;
+  displayName: string;
+  transportMode: string;
+  loadedHours: number;
+  emptyHours: number;
+  totalHours: number;
+  baseRequiredFleet: number;
+  realisticRequiredFleet: number;
+  requiredFleetDelta: number;
+  fleetAvailableQty: number;
+  utilizationPct: number | null;
+  grade: string;
+  gradeLabel: string;
+}
+
+export interface RealisticEdgeLoadRow {
+  edgeId: string;
+  baseTrips: number;
+  loadedTrips: number;
+  emptyTrips: number;
+  totalTrips: number;
+  deltaTrips: number;
+  deltaPct: number;
+}
+
+/** #47 响应：理论满载 vs 真实口径双口径核算回执 */
+export interface RealisticLogisticsPayload {
+  caseId: string;
+  scenarioId: string;
+  engineVersion: string;
+  isHypothetical: boolean;
+  inputHashes: InputHashes;
+  assumptions: RealisticLogisticsAssumptions;
+  baseline: RealisticLogisticsBaseline;
+  realistic: RealisticLogisticsRealistic;
+  delta: RealisticLogisticsDelta;
+  flows: RealisticFlowRow[];
+  equipmentSummary: RealisticEquipmentRow[];
+  edgeLoads: RealisticEdgeLoadRow[];
+  warnings: string[];
+}
+
+/** 数据来源可信度 5 级工程码（中文标签由后端 label 给出） */
+export type ActualSourceLevel =
+  | 'wms_task'
+  | 'rtls_track'
+  | 'mes_completion'
+  | 'field_survey'
+  | 'manual_estimate';
+
+/** 偏差分类工程码（中文标签由后端 categoryLabel 给出） */
+export type ActualDeviationCategory = 'UNPLANNED_ROUTE' | 'SURGE_OVER_PLAN' | 'UNDER_PLAN' | 'MATCHED';
+
+export interface ActualTrustRow {
+  level: string;
+  label: string;
+  rowCount: number;
+  tripTotal: number;
+  /** 该级别车次占已匹配总车次的百分比 */
+  tripSharePct: number;
+}
+
+export interface ActualDeviationRow {
+  fromRoleId: string;
+  toRoleId: string;
+  fromRoleName: string;
+  toRoleName: string;
+  plannedTrips: number;
+  actualTrips: number;
+  deltaTrips: number;
+  deltaPct: number;
+  category: string;
+  categoryLabel: string;
+  checkHint: string;
+  /** 计划外路线且反向存在计划车次时置 true（疑似返工 / 逆流） */
+  isSuspectedRework: boolean;
+  equipmentId: string | null;
+  distanceM: number | null;
+}
+
+export interface ActualUnmatchedRow {
+  rowNo: number;
+  rawFrom: string;
+  rawTo: string;
+  rawTrips: unknown;
+  reason: string;
+}
+
+export interface ActualUnreachablePair {
+  fromRoleId: string;
+  toRoleId: string;
+  reasonCode: string;
+  detail: string;
+}
+
+export interface ActualEdgeDeviationRow {
+  edgeId: string;
+  plannedTrips: number;
+  actualTrips: number;
+  deltaTrips: number;
+  deltaPct: number;
+}
+
+/** #48 响应：计划 vs 实际偏差诊断回执 */
+export interface ActualComparePayload {
+  caseId: string;
+  scenarioId: string;
+  fileName: string;
+  rowCount: number;
+  matchedRowCount: number;
+  unmatchedRows: ActualUnmatchedRow[];
+  trustSummary: ActualTrustRow[];
+  deviationThresholdPct: number;
+  deviations: ActualDeviationRow[];
+  summary: {
+    plannedTripsTotal: number;
+    actualTripsTotal: number;
+    deltaTrips: number;
+    deltaPct: number;
+    unplannedRouteCount: number;
+    surgeOverPlanCount: number;
+    underPlanCount: number;
+    matchedCount: number;
+  };
+  distance: {
+    plannedTotalDistanceM: number;
+    actualTotalDistanceM: number;
+    distanceDeltaPct: number;
+  };
+  unreachableActualPairs: ActualUnreachablePair[];
+  edgeDeviations: ActualEdgeDeviationRow[];
+  warnings: string[];
+}
+
+export type SimioExportFormat = 'json' | 'xlsx';
+
+/** #50 导出 Simio 标准包请求（零写盘） */
+export interface SimioExportRequest {
+  format?: SimioExportFormat;
+  /** 是否附带真实搬运需求（装载率与空驶） */
+  includeRealistic?: boolean;
+  loadFactor?: number;
+  emptyReturnRatio?: number;
+  subjectiveMode?: string | null;
+}
+
+/** Simio 回传动态仿真绩效（白名单字段，未识别字段后端忽略并告警） */
+export interface SimioDynamicMetrics {
+  /** 日吞吐量 */
+  dailyThroughput?: number;
+  /** 平均在制品 */
+  avgWip?: number;
+  /** 平均交付周期（小时） */
+  avgLeadTimeHr?: number;
+  /** 设备等待占比（设备 ID → 百分比） */
+  vehicleWaitPctByEquipment?: Record<string, number>;
+  /** 通道段平均排队长度（通道段 ID → 长度） */
+  avgQueueLengthByEdge?: Record<string, number>;
+}
+
+/** 契约校验问题（阻断写回） */
+export interface SimioIssue {
+  code: string;
+  path: string;
+  message: string;
+}
+
+/** 拥堵校准前后摘要 */
+export interface SimioCongestionBrief {
+  hasDesSim: boolean;
+  isUnapprovedAssumption: boolean;
+  maxRhoPeak: number;
+  redCount: number;
+  amberCount: number;
+  greenCount: number;
+}
+
+/** #51 响应：Simio 回传预检（dryRun=true，零写盘零入库）或写回回执 */
+export interface SimioImportResponse {
+  caseId: string;
+  scenarioId: string;
+  dryRun: boolean;
+  /** 契约校验是否通过（false 时禁止写回） */
+  valid: boolean;
+  issues: SimioIssue[];
+  warnings: string[];
+  desSim: Record<string, unknown> | null;
+  dynamicMetrics: SimioDynamicMetrics | null;
+  sourceRunId: string | null;
+  modelVersion: string | null;
+  sourceTimestamp: string | null;
+  congestionPreview: {
+    before: SimioCongestionBrief | null;
+    after: SimioCongestionBrief | null;
+  };
+  inputHashes: InputHashes;
+  persisted: boolean;
+  runId: string | null;
+}
+
+/** #10 扩展：单个情景最近一次 Simio 仿真台账快照 */
+export interface SimioScenarioSummary {
+  runId: string;
+  sourceRunId: string | null;
+  modelVersion: string | null;
+  sourceTimestamp: string | null;
+  storedAt: string;
+  dynamicMetrics: SimioDynamicMetrics | null;
+  /** 写回时绑定的输入指纹（用于判定布局是否已变更） */
+  boundHashes: {
+    anchorSha256: string;
+    layout2dViewSha256: string;
+  };
+  /** 绑定指纹与当前情景不一致时为 true：需重跑仿真 */
+  isStale: boolean;
 }
 

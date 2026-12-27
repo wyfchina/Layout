@@ -27,6 +27,7 @@ import { AdoptCandidateDialog } from '../components/AdoptCandidateDialog';
 import { AutoSlotDialog } from '../components/AutoSlotDialog';
 import { HexalyImportDialog } from '../components/HexalyImportDialog';
 import { ParetoPanel } from '../components/ParetoPanel';
+import { SimioBridgeDialog } from '../components/SimioBridgeDialog';
 import { SolverSettingsForm } from '../components/SolverSettingsForm';
 import { findRole, useWorkbench } from '../store/useWorkbench';
 import {
@@ -165,6 +166,10 @@ export function OptimizePage() {
   const [congError, setCongError] = useState<string | null>(null);
   const [peakOverrideText, setPeakOverrideText] = useState('');
 
+  // ---- 阶段 6A-2：Simio 双向桥（导出仿真包 / 导入校准结果） ----
+  const [simioExportOpen, setSimioExportOpen] = useState(false);
+  const [simioImportOpen, setSimioImportOpen] = useState(false);
+
   /** 采纳候选后会自动切到新草稿：跳过那次情景切换的结果清空，保留候选与采纳回执 */
   const skipResetRef = useRef<string | null>(null);
 
@@ -251,6 +256,8 @@ export function OptimizePage() {
     setSaveError(null);
     setExportError(null);
     setImportOpen(false);
+    setSimioExportOpen(false);
+    setSimioImportOpen(false);
   }, [scenarioId]);
 
   useEffect(() => {
@@ -570,6 +577,15 @@ export function OptimizePage() {
     select({ type: 'edge', id: edgeId });
     requestFit();
     setNav('canvas');
+  };
+
+  /** 阶段 6A-2：Simio 校准写回后刷新情景视图与对比表，并重跑拥堵推演展示校准后的口径 */
+  const handleSimioCommitted = async () => {
+    if (!caseId || !scenarioId) return;
+    await refreshCase();
+    await refreshScenarioViews();
+    await refreshComparison();
+    await handleRunCongestion(false);
   };
 
   // 高峰拥堵参数触发区：尚无结论时独占整行；有结论后与「高峰假设与容量口径」卡片并排
@@ -1229,6 +1245,28 @@ export function OptimizePage() {
 
         {/* ============================ 页签 3：高峰拥堵与交叉冲突 ============================ */}
         <Tabs.Content className="tab-body" value="congestion">
+          {/* 阶段 6A-2：Simio 双向桥入口 + 校准状态徽标 */}
+          <div className="chip-row">
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={!caseId || !scenarioId}
+              onClick={() => setSimioExportOpen(true)}
+            >
+              导出 Simio 仿真包…
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={!caseId || !scenarioId}
+              onClick={() => setSimioImportOpen(true)}
+            >
+              导入 Simio 校准结果…
+            </button>
+            {congResult?.hasDesSim && !congResult.assumptions.isUnapprovedAssumption ? (
+              <span className="mini-pill pill-ok">已由仿真参数校准</span>
+            ) : null}
+          </div>
           {congResult ? (
             <CongestionResult
               payload={congResult}
@@ -1270,6 +1308,19 @@ export function OptimizePage() {
         onOpenChange={setImportOpen}
         overrideView={importOverrideView}
         onAdopted={handleHexalyAdopted}
+      />
+
+      {/* 阶段 6A-2：Simio 双向桥（导出零写盘 / 导入两阶段写回草稿） */}
+      <SimioBridgeDialog
+        open={simioExportOpen}
+        onOpenChange={setSimioExportOpen}
+        mode="export"
+      />
+      <SimioBridgeDialog
+        open={simioImportOpen}
+        onOpenChange={setSimioImportOpen}
+        mode="import"
+        onCommitted={handleSimioCommitted}
       />
     </PageShell>
   );

@@ -8,8 +8,10 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 
+import { ActualComparePanel } from '../components/ActualComparePanel';
 import { FromToMatrixPanel } from '../components/FromToMatrixPanel';
 import { LinkedPreviewCanvas } from '../components/LinkedPreviewCanvas';
+import { RealisticLogisticsPanel } from '../components/RealisticLogisticsPanel';
 import type { Selection } from '../store/useWorkbench';
 import { useWorkbench } from '../store/useWorkbench';
 import { categoryLabel, fmt, modeLabel } from '../utils/labels';
@@ -65,7 +67,7 @@ export function FlowsPage() {
 
   const [category, setCategory] = useState('all');
   const [mode, setMode] = useState('all');
-  const [leftTab, setLeftTab] = useState<'tables' | 'matrix'>('tables');
+  const [leftTab, setLeftTab] = useState<'tables' | 'matrix' | 'realistic' | 'actual'>('tables');
 
   // 左右分栏可调：拖动分隔条 / 方向键 / 双击恢复默认，放大某一边时另一侧仍留最小可用宽度
   // 宽度写入 localStorage（键 layout.flows.leftPct），刷新页面后保持上次调节结果
@@ -166,6 +168,11 @@ export function FlowsPage() {
       setRouteMode('actual');
       setLayer('flows', true);
       setLayer('stations', true);
+    } else if (next.type === 'pair') {
+      // 阶段 6A-2：计划实际对账的偏差行按起止工位对聚光灯，需点亮流线与工位图层
+      setRouteMode('actual');
+      setLayer('flows', true);
+      setLayer('stations', true);
     }
   };
 
@@ -220,7 +227,7 @@ export function FlowsPage() {
               className={`chip${leftTab === 'tables' ? ' active' : ''}`}
               onClick={() => setLeftTab('tables')}
             >
-              流线与热力排行
+              流线与负荷表
             </button>
             <button
               type="button"
@@ -231,7 +238,33 @@ export function FlowsPage() {
             >
               From-To 矩阵
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={leftTab === 'realistic'}
+              className={`chip${leftTab === 'realistic' ? ' active' : ''}`}
+              onClick={() => setLeftTab('realistic')}
+            >
+              真实搬运核算
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={leftTab === 'actual'}
+              className={`chip${leftTab === 'actual' ? ' active' : ''}`}
+              onClick={() => setLeftTab('actual')}
+            >
+              计划实际对账
+            </button>
           </div>
+
+          {leftTab === 'realistic' ? (
+            <RealisticLogisticsPanel onFocus={focus} isFocused={isFocused} />
+          ) : null}
+
+          {leftTab === 'actual' ? (
+            <ActualComparePanel onFocus={focus} isFocused={isFocused} />
+          ) : null}
 
           {leftTab === 'matrix' ? (
             <div className="table-scroll">

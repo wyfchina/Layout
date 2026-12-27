@@ -5,6 +5,7 @@
  */
 
 import type {
+  ActualComparePayload,
   AdoptCandidateResponse,
   AuthorityStatusDefault,
   CaseDetail,
@@ -47,10 +48,14 @@ import type {
   ParetoSubmitResponse,
   Receipt,
   ReceiptRow,
+  RealisticLogisticsPayload,
+  RealisticLogisticsRequest,
   SaveLayoutResponse,
   ScenarioDeleteResponse,
   ScenarioPayload,
   SensitivityPayload,
+  SimioExportRequest,
+  SimioImportResponse,
   SolverCapabilities,
   SolverOptSaveResponse,
   SolverOptView,
@@ -160,6 +165,35 @@ function triggerDownload(blob: Blob, filename: string): void {
   anchor.click();
   anchor.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+/**
+ * 二进制流下载（阶段 6A-2 #49 / #50 共用）：非 2xx 抛 ApiError，
+ * 成功时解析 Content-Disposition 文件名并触发浏览器下载。
+ */
+async function downloadBlob(
+  path: string,
+  init: RequestInit,
+  fallbackFilename: string,
+  errorLabel: string,
+): Promise<{ blob: Blob; filename: string }> {
+  const response = await fetch(path, init);
+  if (!response.ok) {
+    let envelope: ErrorEnvelope | null = null;
+    try {
+      envelope = (await response.json()) as ErrorEnvelope;
+    } catch {
+      envelope = null;
+    }
+    throw new ApiError(response.status, envelope, `${errorLabel}（HTTP ${response.status}）`);
+  }
+  const blob = await response.blob();
+  const filename = filenameFromDisposition(
+    response.headers.get('Content-Disposition'),
+    fallbackFilename,
+  );
+  triggerDownload(blob, filename);
+  return { blob, filename };
 }
 
 export const api = {
@@ -573,6 +607,87 @@ export const api = {
       `/api/cases/${encodeURIComponent(caseId)}/scenarios/${encodeURIComponent(scenarioId)}/optimize/pareto`,
       { method: 'POST', body: jsonBody(body) },
     ),
+
+  /**
+   * 47. POST .../logistics/realistic —— 真实物流双口径核算（理论满载 vs 真实口径；纯内存零写盘零入库）。
+   * 参数越界 422 INVALID_PARAMETER；支持 AbortSignal，供切换情景时取消过期请求。
+   */
+  evaluateRealisticLogistics: (
+    caseId: string,
+    scenarioId: string,
+    body: RealisticLogisticsRequest = {},
+    signal?: AbortSignal,
+  ) =>
+    request<RealisticLogisticsPayload>(
+      `/api/cases/${encodeURIComponent(caseId)}/scenarios/${encodeURIComponent(scenarioId)}/logistics/realistic`,
+      { method: 'POST', body: jsonBody(body), signal },
+    ),
+
+  /**
+   * 48. POST .../logistics/actual-compare —— 上传实际搬运台账（.xlsx / .csv / .json）做计划实际偏差诊断（零写盘）。
+   * 表单字段：file、deviationThresholdPct、subjectiveMode?（可选）；
+   * 失败抛 ApiError（413 FILE_TOO_LARGE / 400 UNSUPPORTED_EXTENSION / 422 INVALID_ACTUAL_FILE 等）。
+   */
+  compareActualLogistics: (
+    caseId: string,
+    scenarioId: string,
+    file: File,
+    options: { deviationThresholdPct?: number; subjectiveMode?: string | null } = {},
+  ) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('deviationThresholdPct', String(options.deviationThresholdPct ?? 25));
+    if (options.subjectiveMode) form.append('subjectiveMode', options.subjectiveMode);
+    return requestForm<ActualComparePayload>(
+      `/api/cases/${encodeURIComponent(caseId)}/scenarios/${encodeURIComponent(scenarioId)}/logistics/actual-compare`,
+      form,
+    );
+  },
+
+  /**
+   * 49. GET /api/cases/{case_id}/logistics/actual-template —— 下载中文实际搬运台账模板（.xlsx 二进制流，零写盘）。
+   * withSamples=true 含示例行，false 为空白模板；返回 Blob 与文件名并触发浏览器下载。
+   */
+  downloadActualLogisticsTemplate: (caseId: string, withSamples = true) =>
+    downloadBlob(
+      `/api/cases/${encodeURIComponent(caseId)}/logistics/actual-template?withSamples=${
+        withSamples ? 'true' : 'false'
+      }`,
+      { method: 'GET' },
+      `${caseId}-actual-logistics-template.xlsx`,
+      '模板下载失败',
+    ),
+
+  /**
+   * 50. POST .../export/simio —— 导出 Simio 标准包（零写盘）。
+   * format='xlsx' → 6 页签中文工作簿；format='json' → 标准 JSON 数据包；两者均触发浏览器下载。
+   */
+  exportSimioPackage: (caseId: string, scenarioId: string, body: SimioExportRequest = {}) =>
+    downloadBlob(
+      `/api/cases/${encodeURIComponent(caseId)}/scenarios/${encodeURIComponent(scenarioId)}/export/simio`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: jsonBody(body),
+      },
+      `${caseId}-${scenarioId}-simio.${body.format === 'xlsx' ? 'xlsx' : 'json'}`,
+      'Simio 导出失败',
+    ),
+
+  /**
+   * 51. POST .../import/simio —— 回传 Simio 结果（dryRun=true 零写盘零入库预检 / false 写回草稿并入台账）。
+   * 表单字段：file、dryRun；只读基准写回 403 FORBIDDEN_READONLY_BENCHMARK；
+   * 校验不通过且 dryRun=false 时 422 SIMIO_VALIDATION_FAILED（磁盘与台账保持原样）。
+   */
+  importSimioResults: (caseId: string, scenarioId: string, file: File, dryRun: boolean) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('dryRun', dryRun ? 'true' : 'false');
+    return requestForm<SimioImportResponse>(
+      `/api/cases/${encodeURIComponent(caseId)}/scenarios/${encodeURIComponent(scenarioId)}/import/simio`,
+      form,
+    );
+  },
 };
 
 export type { EvaluationPayload };
