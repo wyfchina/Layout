@@ -37,14 +37,19 @@ def _base_meta(
     obj_id: str,
     *,
     data_origin: str = "production",
-    authority_status: str = "approved",
+    authority_status: str | None = None,
 ) -> dict[str, Any]:
+    resolved_authority = (
+        authority_status
+        if authority_status is not None
+        else ("approved" if data_origin == "production" else "candidate_not_approved")
+    )
     return {
         "kind": kind,
         "id": obj_id,
         "revision": "rev-001",
         "dataOrigin": data_origin,
-        "authorityStatus": authority_status,
+        "authorityStatus": resolved_authority,
         "temporalGroup": "historical_current_state",
         "sourceSystem": "VSMTool",
         "sourceRecordId": f"SRC-{obj_id}",
@@ -184,7 +189,7 @@ def _sample_bundle(*, data_origin: str = "production") -> dict[str, Any]:
             {"assumptionId": "a1", "authorityStatus": "candidate_not_approved", "conceptualDemand": 650.0}
         ]
     }
-    return {
+    bundle = {
         "bundleVersion": ANCHOR_BUNDLE_VERSION,
         "siteId": "site-plant",
         "temporalGroup": "historical_current_state",
@@ -203,8 +208,14 @@ def _sample_bundle(*, data_origin: str = "production") -> dict[str, Any]:
         ],
         "domainViews": domain_views,
         "assumptions": assumptions,
-        "hashReceipt": build_hash_receipt(anchors, assumptions=assumptions, domain_views=domain_views),
     }
+    bundle["hashReceipt"] = build_hash_receipt(
+        anchors,
+        assumptions=assumptions,
+        domain_views=domain_views,
+        envelope=bundle,
+    )
+    return bundle
 
 
 def test_g1_ast_isolation() -> None:
