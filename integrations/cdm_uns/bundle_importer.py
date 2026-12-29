@@ -750,6 +750,7 @@ def export_layout_simulation_bundle(
         out_bundle["anchors"],
         assumptions=assumptions_doc,
         domain_views=domain_views,
+        envelope=out_bundle,
     )
 
     check = verify_anchor_bundle_local(out_bundle)
