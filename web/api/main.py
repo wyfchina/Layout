@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from typing import Any
 
@@ -17,6 +18,7 @@ from fastapi.responses import JSONResponse
 
 from engine.contracts import ContractViolationError
 from engine.solvers.evaluator import ENGINE_VERSION
+from engine.solvers.metric_policy import MetricPolicyError
 from web.api.deps import ApiError, Settings, get_settings, list_case_summaries
 from web.api.routers import (
     advanced_solvers,
@@ -72,6 +74,27 @@ async def handle_contract_violation(_request: Request, exc: ContractViolationErr
             "message": "契约校验未通过，未执行任何写入。",
             "issues": exc.to_dicts(),
         },
+    )
+
+
+@app.exception_handler(MetricPolicyError)
+async def handle_metric_policy_error(_request: Request, exc: MetricPolicyError) -> JSONResponse:
+    """口径裁决阻断（阶段 7A-1）：统一 422 + 标准信封，附结构化明细。
+
+    覆盖 ``AMBIGUOUS_PR_FT_OVERLAP`` / ``SCOPE_CONFLICT_PR_FT_OVERLAP`` /
+    ``PERIOD_CONVERSION_MISSING`` 等错误码；明细按 ``issues[].path`` 逐项给出。
+    """
+    issues = [
+        {
+            "code": exc.error_code,
+            "path": key,
+            "message": json.dumps(value, ensure_ascii=False, default=str),
+        }
+        for key, value in sorted(exc.details.items())
+    ]
+    return JSONResponse(
+        status_code=422,
+        content={"errorCode": exc.error_code, "message": str(exc), "issues": issues},
     )
 
 

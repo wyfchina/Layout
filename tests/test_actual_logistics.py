@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import LEGACY_FLOW_SCOPE, with_flow_scope  # 阶段 7A-1 历史轨显式口径
 from openpyxl import load_workbook
 
 from engine.parsers.actual_logistics import (
@@ -57,7 +58,8 @@ LEDGER_ROWS: tuple[str, ...] = (
 
 @pytest.fixture(scope="module")
 def case() -> CasePackage:
-    return load_case(BENCHMARK_CASE)
+    # 阶段 7A-1 历史轨：显式 legacy_all_sum（内存副本，不改磁盘与冻结资产）
+    return with_flow_scope(load_case(BENCHMARK_CASE), LEGACY_FLOW_SCOPE)
 
 
 @pytest.fixture(scope="module")

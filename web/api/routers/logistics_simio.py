@@ -94,6 +94,7 @@ def realistic_logistics(
             empty_return_ratio_by_equipment=request.emptyReturnRatioByEquipment,
             empty_speed_multiplier=request.emptySpeedMultiplier,
             subjective_mode=mode,
+            flow_scope=request.flowScope,
         )
     except ValueError as exc:
         raise ApiError(422, "INVALID_PARAMETER", str(exc)) from exc
@@ -111,6 +112,7 @@ async def actual_compare(
     file: UploadFile = File(...),
     deviationThresholdPct: float = Form(default=25.0),
     subjectiveMode: str | None = Form(default=None),
+    flowScope: str | None = Form(default=None),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     """上传实际搬运台账（``.xlsx`` / ``.csv`` / ``.json``）并与当前情景计划车次做偏差诊断。"""
@@ -126,6 +128,7 @@ async def actual_compare(
             filename=file.filename or "",
             deviation_threshold_pct=float(deviationThresholdPct),
             subjective_mode=mode,
+            flow_scope=flowScope,
         )
     except ActualLogisticsError as exc:
         raise _actual_file_error(exc) from exc
@@ -142,11 +145,14 @@ async def actual_compare(
 def actual_template(
     case_id: str,
     withSamples: bool = True,
+    flowScope: str | None = None,
     settings: Settings = Depends(get_settings),
 ) -> Response:
     """下载中文实际搬运台账模板（``.xlsx`` 二进制流，零写盘）。"""
     locator = resolve_case(settings, case_id)
-    data = export_actual_logistics_template_bytes(locator.primary, with_samples=withSamples)
+    data = export_actual_logistics_template_bytes(
+        locator.primary, with_samples=withSamples, flow_scope=flowScope
+    )
     filename = f"{case_id}-actual-logistics-template.xlsx"
     return Response(
         content=data,
@@ -180,6 +186,7 @@ def export_simio(
             load_factor=request.loadFactor,
             empty_return_ratio=request.emptyReturnRatio,
             subjective_mode=mode,
+            flow_scope=request.flowScope,
         )
     except ValueError as exc:
         raise ApiError(422, "INVALID_PARAMETER", str(exc)) from exc
@@ -206,12 +213,15 @@ async def import_simio(
     scenario_id: str,
     file: UploadFile = File(...),
     dryRun: bool = Form(default=True),
+    flowScope: str | None = Form(default=None),
+    subjectiveMode: str | None = Form(default=None),
     settings: Settings = Depends(get_settings),
     store: LayoutStore = Depends(get_store),
 ) -> dict[str, Any]:
     """回传 Simio 结果：``dryRun=true`` 零写盘零入库预检；``dryRun=false`` 写回草稿并入 ``simio_runs``。"""
     locator = resolve_case(settings, case_id)
     ref = resolve_scenario(locator, scenario_id)
+    mode = subjective_mode_or_400(subjectiveMode)
     if not dryRun:
         _require_writable(ref, "写入 Simio 仿真校准结果")
 
@@ -224,6 +234,8 @@ async def import_simio(
             dry_run=bool(dryRun),
             is_read_only=ref.is_read_only,
             store=store,
+            flow_scope=flowScope,
+            subjective_mode=mode,
         )
     except SimioBridgeError as exc:
         raise _simio_error(exc) from exc

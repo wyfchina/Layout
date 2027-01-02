@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import LEGACY_FLOW_SCOPE, with_flow_scope  # 阶段 7A-1 历史轨显式口径
 
 from engine.parsers.case_loader import CasePackage, ScenarioPackage, load_case
 from engine.solvers.gurobi_solver import probe_gurobi
@@ -53,7 +54,8 @@ LEGAL_CORRIDOR: dict[str, Any] = {
 
 @pytest.fixture(scope="module")
 def case() -> CasePackage:
-    return load_case(CASE_DIR)
+    # 阶段 7A-1 历史轨：显式 legacy_all_sum（内存副本，不改磁盘与冻结资产）
+    return with_flow_scope(load_case(CASE_DIR), LEGACY_FLOW_SCOPE)
 
 
 @pytest.fixture(scope="module")
@@ -287,7 +289,12 @@ def test_legal_shortcut_corridor_is_selected_and_beats_relocation_only(
 def test_fault_injection_forces_economics_to_none(
     case: CasePackage, s02_solver_opt: dict[str, Any]
 ) -> None:
-    """``s03_fault_injection`` 起点含不可达流线，必须强制 ``annualOpexSaving`` / ``paybackYears`` 为 None。"""
+    """``s03_fault_injection`` 起点含不可达流线，必须强制 ``annualOpexSaving`` / ``paybackYears`` 为 None。
+
+    阶段 7A-1 第二次复审第 2 项改动说明（**显式记录，非静默改断言**）：
+    全部候选不可推荐时推荐前沿必须为空，诊断结果保留在 ``allBudgetPoints``；
+    因此本用例由「前沿非空」改为「前沿为空 + all_points 保留诊断且经济性为 None」。
+    """
     s03 = case.scenario("s03_fault_injection")
     slots = generate_candidate_slots(case, s03, movable_role_ids=MOVABLE)
     solver_opt = build_solver_opt(
@@ -302,8 +309,10 @@ def test_fault_injection_forces_economics_to_none(
     )
     assert result.status == "completed"
     assert result.baseline["kpiCounts"]["unreachableFlows"] == 1
-    assert result.frontier, "故障注入情景仍应产出前沿点"
-    for point in result.frontier:
+    assert result.frontier == [], "全部候选不可推荐时推荐前沿必须为空"
+    assert result.all_points, "诊断结果仍应保留在 allBudgetPoints"
+    for point in result.all_points:
+        assert point.is_eligible_for_recommendation is False
         assert point.annual_opex_saving is None
         assert point.payback_years is None
 

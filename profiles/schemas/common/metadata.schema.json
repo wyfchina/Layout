@@ -180,7 +180,15 @@
         "heatmapViewSha256": { "oneOf": [{ "$ref": "#/$defs/Sha256Hex" }, { "type": "null" }] },
         "solverViewSha256": { "oneOf": [{ "$ref": "#/$defs/Sha256Hex" }, { "type": "null" }] },
         "desViewSha256": { "oneOf": [{ "$ref": "#/$defs/Sha256Hex" }, { "type": "null" }] },
-        "blender3dViewSha256": { "oneOf": [{ "$ref": "#/$defs/Sha256Hex" }, { "type": "null" }] }
+        "blender3dViewSha256": { "oneOf": [{ "$ref": "#/$defs/Sha256Hex" }, { "type": "null" }] },
+        "effectiveConfigSha256": {
+          "description": "阶段 7A-1：本次计算生效配置快照（policyVersion、周期参数、换算表、重叠事实、生效物流来源、主观模式、有效目标与权重、调用级覆盖）的稳定键序 SHA-256",
+          "oneOf": [{ "$ref": "#/$defs/Sha256Hex" }, { "type": "null" }]
+        },
+        "demandOverrideSha256": {
+          "description": "阶段 7A-1：情景存在 views/demand_override.json 时的覆盖文件摘要；不存在为 null",
+          "oneOf": [{ "$ref": "#/$defs/Sha256Hex" }, { "type": "null" }]
+        }
       },
       "additionalProperties": false
     }

@@ -137,7 +137,7 @@ def solve_qap_gurobi(
     gurobipy = _import_gurobi()
     grb = gurobipy.GRB
     quicksum = gurobipy.quicksum
-    crossings_weight = float(model.weights.get("crossings", 0.0) or 0.0)
+    crossings_weight = float(model.objective_policy.crossings_weight)
     use_miqp = crossings_weight <= 0.0
     scale = 1.0 if use_miqp else float(OBJECTIVE_SCALE)
 
@@ -249,10 +249,12 @@ def solve_qap_gurobi(
                 _add(forward if is_forward else reverse, (index, edge_id), var)
 
         def _leg_cost(routing: Any, leg: FlowLeg) -> float:
-            cost = model.weights["tvdActual"] * routing.intensity * leg.distance_m
-            if routing.equipment is not None:
+            # 阶段 7A-1：与 CP-SAT / 代理目标 / 权威复核同一权重分解
+            cost = model.tvd_weight_for(routing) * routing.intensity * leg.distance_m
+            hours_weight = model.hours_weight_for(routing)
+            if hours_weight > 0 and routing.equipment is not None:
                 cost += (
-                    model.weights["handlingHours"]
+                    hours_weight
                     * routing.intensity
                     * mx.trip_time_seconds(leg.distance_m, routing.equipment)
                     / 3600.0
@@ -260,6 +262,9 @@ def solve_qap_gurobi(
             return cost
 
         for routing in model.routings:
+            if routing.flow.flow_type not in model.objective_dependent_flow_types:
+                # 阶段 7A-1 第四次复审规格 10：非目标依赖流线不得施加可达性硬禁止约束
+                continue
             if routing.always_unreachable:
                 # 任何指派下都不可达（端点未放置或通道图不连通）：既不计入目标，也不产生禁止约束
                 continue
@@ -299,7 +304,7 @@ def solve_qap_gurobi(
                 continue
             for option in model.options[role_id]:
                 if option.is_relocated:
-                    linear[x[option.key]] += model.weights["relocationPenalty"] * penalty
+                    linear[x[option.key]] += model.objective_policy.relocation_penalty_weight * penalty
 
         # 混行与逆流交叉冲突：按边存在性线性化（仅 MILP 分支；MIQP 分支权重为 0 不展开）
         if not use_miqp:
@@ -317,20 +322,20 @@ def solve_qap_gurobi(
                         class_buckets = (
                             [
                                 routing.index
-                                for routing in model.routings
+                                for routing in model.crossing_routings
                                 if routing.spec.transport_mode in mx.HEAVY_TRANSPORT_MODES
                             ],
                             [
                                 routing.index
-                                for routing in model.routings
+                                for routing in model.crossing_routings
                                 if routing.spec.transport_mode in mx.LIGHT_TRANSPORT_MODES
                             ],
                         )
                         buckets = (presence, presence)
                     else:
                         class_buckets = (
-                            [routing.index for routing in model.routings],
-                            [routing.index for routing in model.routings],
+                            [routing.index for routing in model.crossing_routings],
+                            [routing.index for routing in model.crossing_routings],
                         )
                         buckets = (forward, reverse)
                     flags: list[Any] = []

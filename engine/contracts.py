@@ -132,6 +132,9 @@ VIEW_HASH_FILES: dict[str, str | None] = {
     "blender3dViewSha256": "views/blender_3d.json",
 }
 
+#: 阶段 7A-1 情景级需求覆盖文件（相对情景目录；存在时计入 ``demandOverrideSha256``）
+DEMAND_OVERRIDE_REL = "views/demand_override.json"
+
 
 # ---------------------------------------------------------------------------
 # 数据结构
@@ -587,10 +590,20 @@ def sha256_file(path: Path) -> str:
     return sha256_bytes(Path(path).read_bytes())
 
 
-def compute_input_hashes(case_dir: Path, scenario_dir: Path | None = None) -> dict[str, str | None]:
-    """计算严格匹配 ``InputHashes`` 结构的 7 项分视图 SHA-256 摘要。
+def compute_input_hashes(
+    case_dir: Path,
+    scenario_dir: Path | None = None,
+    *,
+    effective_config_sha256: str | None = None,
+) -> dict[str, str | None]:
+    """计算严格匹配 ``InputHashes`` 结构的分视图 SHA-256 摘要（7 项既有 + 阶段 7A-1 两项）。
 
     ``scenario_dir`` 为 ``cases/<case>/scenarios/<scenario>`` 目录；为 ``None`` 时视图哈希均为 ``None``。
+
+    阶段 7A-1 新增：
+
+    - ``demandOverrideSha256``：情景存在 ``views/demand_override.json`` 时取其摘要，否则 ``None``；
+    - ``effectiveConfigSha256``：由调用方传入的生效配置快照摘要（无快照时为 ``None``）。
     """
     case_dir = Path(case_dir)
     result: dict[str, str | None] = {}
@@ -606,14 +619,36 @@ def compute_input_hashes(case_dir: Path, scenario_dir: Path | None = None) -> di
         else:
             path = case_dir / rel
         result[key] = sha256_file(path) if path.exists() else None
+
+    override_path = None if scenario_dir is None else Path(scenario_dir) / DEMAND_OVERRIDE_REL
+    result["demandOverrideSha256"] = (
+        sha256_file(override_path) if override_path is not None and override_path.exists() else None
+    )
+    result["effectiveConfigSha256"] = effective_config_sha256
     return result
 
 
 #: 分视图有效性范围（哪些输入哈希变化会使对应计算结果失效）
 VALIDITY_SCOPE: dict[str, tuple[str, ...]] = {
-    "routingAndTvd": ("anchorSha256", "layout2dViewSha256"),
-    "costAndFleet": ("anchorSha256", "assumptionsSha256", "layout2dViewSha256"),
-    "heatmapRender": ("anchorSha256", "heatmapViewSha256"),
+    "routingAndTvd": (
+        "anchorSha256",
+        "layout2dViewSha256",
+        "effectiveConfigSha256",
+        "demandOverrideSha256",
+    ),
+    "costAndFleet": (
+        "anchorSha256",
+        "assumptionsSha256",
+        "layout2dViewSha256",
+        "effectiveConfigSha256",
+        "demandOverrideSha256",
+    ),
+    "heatmapRender": (
+        "anchorSha256",
+        "heatmapViewSha256",
+        "effectiveConfigSha256",
+        "demandOverrideSha256",
+    ),
     "blenderExport": ("anchorSha256", "layout2dViewSha256", "blender3dViewSha256"),
 }
 

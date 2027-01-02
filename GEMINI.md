@@ -79,6 +79,7 @@ Layout/
 | 阶段 5A 分层 DXF 导出、拖拽即时算账与 From-To 矩阵设计 | `docs/stage5a-dxf-export-instant-economics-and-matrix-design.md` |
 | 阶段 5B 自动候选槽位、可行域、预算 Pareto 与备选走廊设计 | `docs/stage5b-auto-slots-feasibility-pareto-and-corridors-design.md` |
 | 阶段 6A 真实物流核算、计划实际对比与 Simio 仿真桥设计 | `docs/stage6a-realistic-logistics-and-simio-bridge-design.md` |
+| 阶段 7A 指标口径统一、评估周期一致与空白建案基础建模设计 | `docs/stage7a-metric-consistency-and-blank-case-modeling-design.md` |
 | JSON Schema 契约与关系注册表 | `profiles/`（索引见 [profiles/README.md](profiles/README.md)） |
 | 参考 PDF 原件（只读） | `docs/pdf/`（`Layout_iQ_User_Guide.pdf`、`Layout_iQ_Tutorial.pdf`） |
 | 验证证据与评测留档 | `docs/evidence/` |

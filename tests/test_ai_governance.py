@@ -29,6 +29,7 @@ from engine.ai_governance import (
 )
 from engine.ai_governance.snapshot import freeze, thaw
 from engine.contracts import compute_input_hashes
+from engine.solvers.evaluator import resolve_effective_config
 
 FIXED_COMPUTED_AT = "2026-12-25T06:30:00+08:00"
 BASELINE = "s01_baseline"
@@ -166,7 +167,14 @@ def test_gate_clears_after_all_mandatory_acknowledged(benchmark_case, improved_s
 
 
 def test_bound_hash_mismatch_marks_review_stale(benchmark_case, improved_scenario, improved_review) -> None:
-    current = compute_input_hashes(benchmark_case.case_dir, improved_scenario.scenario_dir)
+    # 阶段 7A-1 迁移登记：当前摘要须含生效配置摘要（与审查记录同口径），
+    # 否则按「当前情景未提供生效配置摘要，无法核验」保守展示为 stale
+    config = resolve_effective_config(benchmark_case, improved_scenario)
+    current = compute_input_hashes(
+        benchmark_case.case_dir,
+        improved_scenario.scenario_dir,
+        effective_config_sha256=config["effectiveConfigSha256"],
+    )
     assert is_stale(improved_review, current) is False
     assert present(improved_review, current)["gateStatus"] == "pending"
 

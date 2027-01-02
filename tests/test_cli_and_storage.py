@@ -88,7 +88,17 @@ def test_cli_calculate_writes_receipt_and_sqlite(tmp_path: Path, benchmark_dir: 
 
 def test_cli_compare_exports_json_and_html(tmp_path: Path, benchmark_dir: Path):
     out_dir = tmp_path / "report"
-    proc = _run_cli("compare", "--case", str(benchmark_dir), "--out", str(out_dir), "--no-store")
+    # 阶段 7A-1 迁移登记：CLI 显式选择历史轨口径（默认 ambiguous_pr_ft 下不输出经济结论）
+    proc = _run_cli(
+        "compare",
+        "--case",
+        str(benchmark_dir),
+        "--out",
+        str(out_dir),
+        "--no-store",
+        "--flow-scope",
+        "legacy_all_sum",
+    )
     assert proc.returncode == 0, proc.stderr
     json_path = out_dir / "comparison.json"
     html_path = out_dir / "comparison.html"
@@ -120,7 +130,17 @@ def test_cli_compare_exports_json_and_html(tmp_path: Path, benchmark_dir: Path):
 def test_html_body_uses_chinese_names_and_hides_internal_ids(tmp_path: Path, benchmark_dir: Path):
     """HTML 正文只出现中文业务名称与中文标签，原始 ID / 枚举 / 哈希收进工程视角折叠块。"""
     out_dir = tmp_path / "report"
-    proc = _run_cli("compare", "--case", str(benchmark_dir), "--out", str(out_dir), "--no-store")
+    # 阶段 7A-1 迁移登记：CLI 显式选择历史轨口径（默认 ambiguous_pr_ft 下不输出经济结论）
+    proc = _run_cli(
+        "compare",
+        "--case",
+        str(benchmark_dir),
+        "--out",
+        str(out_dir),
+        "--no-store",
+        "--flow-scope",
+        "legacy_all_sum",
+    )
     assert proc.returncode == 0, proc.stderr
     html = (out_dir / "comparison.html").read_text(encoding="utf-8")
     blocks = re.findall(r"<details>.*?</details>", html, flags=re.S)

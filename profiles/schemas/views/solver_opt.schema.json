@@ -58,11 +58,22 @@
       "minItems": 1,
       "items": { "type": "number", "enum": [0, 90, 180, 270] }
     },
+    "physicalDistanceScope": {
+      "description": "物理距离统计口径：auto=按有效物流来源自动解析；pr_only/ft_only=显式单源；physical_pr_ft=已确认互不重叠后合并；legacy_all_sum=历史兼容复现（PR+FT+SU 混加，仅限回归复现）",
+      "type": "string",
+      "enum": ["auto", "pr_only", "ft_only", "physical_pr_ft", "legacy_all_sum"],
+      "default": "auto"
+    },
     "objectiveWeights": {
       "type": "object",
       "required": ["tvdActual", "handlingHours", "crossings", "relocationPenalty"],
       "properties": {
         "tvdActual": { "type": "number", "minimum": 0 },
+        "subjectivePreference": {
+          "description": "主观关系评分权重（只作用于 SU 流线；缺省或 0 时纯主观案例自动采用 1.0 并记录 defaultSubjectiveWeightApplied）",
+          "type": "number",
+          "minimum": 0
+        },
         "handlingHours": { "type": "number", "minimum": 0 },
         "crossings": { "type": "number", "minimum": 0 },
         "relocationPenalty": { "type": "number", "minimum": 0 }

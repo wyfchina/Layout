@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from engine.parsers.case_loader import CasePackage
+from engine.solvers import metric_policy as mp
 from engine.solvers.evaluator import EvaluationResult, FlowEvaluation
 
 
@@ -172,6 +173,19 @@ SCENARIO_TYPE_LABELS = {
     "baseline": "现状基线",
     "candidate": "候选方案",
     "fault_injection": "故障注入（负例）",
+}
+#: 物流统计来源（物理范围）→ 中文业务说明（阶段 7A-1 第三次复审规范建议 3：正文不出现技术枚举）
+LOGISTICS_SCOPE_LABELS = {
+    "pr_only": "仅工艺路线（PR）",
+    "ft_only": "仅起止趟次（FT）",
+    "physical_pr_ft": "工艺路线 + 起止趟次（已确认互不重叠）",
+    "legacy_all_sum": "历史兼容全量合计",
+    "subjective_only": "仅主观关系（SU，不含物理搬运）",
+}
+#: 可比状态 → 中文业务说明（不含无条件的「可给出排名与经济结论」文案，由下方按实际可用性动态组合）
+COMPARABILITY_LABELS = {
+    "comparable": "周期与物流统计来源一致",
+    "incompatible_period_or_scope": "不可比（周期或物流统计来源不一致，不得给出经济结论）",
 }
 
 
@@ -364,6 +378,58 @@ def render_html(
     baseline_id = comparison.get("baselineScenarioId")
     by_id = {r.scenario_id: r for r in results}
 
+    # 阶段 7A-1：单位一律取自评价周期（禁止固定「米/日」），排名按生效指标，经济学口径按可用性门控
+    period_key = str(case_meta.get("evaluationPeriod") or "")
+    period_meta = mp.PERIOD_META.get(period_key, {})
+    dist_unit = period_meta.get("distanceUnit", "m/周期")
+    hours_unit = period_meta.get("hoursUnit", "h/周期")
+    active_metric = comparison.get("activeMetricKey")
+    rank_by_metric = comparison.get("compareRankPctByMetric") or {}
+    requires_user_choice = bool(comparison.get("requiresUserChoice"))
+    comparability = comparison.get("comparabilityStatus")
+    incomparable_reasons = list(comparison.get("incomparableReasons") or [])
+    metric_labels = {
+        "tvdActualPr": "工艺路线实际总距（PR）",
+        "tvdActualFt": "起止趟次实际总距（FT）",
+        "tvdActualSu": "主观关系实际总距（SU）",
+        "tvdActualPhysical": "物理搬运总距（PR+FT，已确认互不重叠）",
+        "objectiveScore": "综合目标得分",
+    }
+    # 阶段 7A-1 第五次复审规范 4：全组无有效物流数据时，排名栏不得再引导「选择物流统计口径」，
+    # 应提示先补充搬运或关系数据（只有多来源待选时才引导选择口径）。
+    no_valid_data = bool(rows) and all(
+        str((r.get("metricSummary") or {}).get("physicalAggregateStatus") or "") in ("no_valid_data", "")
+        for r in rows
+    )
+
+    def _availability(row: dict[str, Any], key: str) -> tuple[bool, str | None]:
+        summary = row.get("metricSummary") or {}
+        entry = (summary.get("metricAvailability") or {}).get(key)
+        if isinstance(entry, dict):
+            return bool(entry.get("available", True)), entry.get("reason")
+        return True, None
+
+    def _availability_entry(row: dict[str, Any], key: str) -> dict[str, Any]:
+        summary = row.get("metricSummary") or {}
+        entry = (summary.get("metricAvailability") or {}).get(key)
+        return entry if isinstance(entry, dict) else {}
+
+    def _unavailable_text(row: dict[str, Any], key: str) -> str:
+        """主表「不可用」文案（阶段 7A-1 第六次复审补验 1）。
+
+        区分「无有效数据」（来源不存在）与「部分结果」（来源存在但数据不完整），并附简明原因；
+        主表**绝不**印出断路后的局部总距、局部通道效率或空案例的 0.0000。
+        """
+        entry = _availability_entry(row, key)
+        reason = str(entry.get("reason") or "").strip().rstrip("。")
+        if not entry.get("sourcePresent", True):
+            kind = "无有效数据"
+        elif not entry.get("dataComplete", True):
+            kind = "部分结果"
+        else:
+            kind = "不可用"
+        return f"不可用（{kind}{'：' + reason if reason else ''}）"
+
     out: list[str] = []
     out.append("<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">")
     out.append(f"<title>{_e(case_meta.get('caseName', case.case_id))} · 多方案计算对比报告</title>")
@@ -374,7 +440,9 @@ def render_html(
         f"<span>案例编号：<code>{_e(case.case_id)}</code></span>"
         f"<span>引擎版本：{_e(results[0].receipt['engineVersion'] if results else '')}</span>"
         f"<span>生成时间：{_e(generated_at)}</span>"
-        f"<span>评价周期：{_e(case_meta.get('evaluationPeriod', '—'))}（每周期 {_fmt_num(period_hours, 1)} h，每年 {_fmt_int(case_meta.get('periodsPerYear'))} 个周期）</span>"
+        f"<span>评价周期：{_e(period_meta.get('name', '—'))}"
+        f"（每周期 {_fmt_num(period_hours, 1)} 小时，"
+        f"每年 {_fmt_int(case_meta.get('periodsPerYear'))} 个周期）</span>"
         "</div>"
     )
 
@@ -413,72 +481,346 @@ def render_html(
             cells.append(f"<td class=\"num\">{text}</td>")
         out.append(f"<tr><td>{_e(label)}</td><td>{_e(unit)}</td>{''.join(cells)}</tr>")
 
+    def kpi_row_gated(
+        label: str, unit: str, avail_key: str, getter, digits: int = 2, formatter=None
+    ) -> None:
+        """按指标可用性渲染（阶段 7A-1 第六次复审补验 1）：可用才出数，不可用标原因。"""
+        cells = []
+        for r in rows:
+            if not _availability(r, avail_key)[0]:
+                cells.append(f"<td class=\"num\">{_e(_unavailable_text(r, avail_key))}</td>")
+                continue
+            value = getter(r)
+            if value is None:
+                text = "—"
+            elif formatter is not None:
+                text = formatter(value)
+            else:
+                text = f"{value:,.{digits}f}"
+            cells.append(f"<td class=\"num\">{text}</td>")
+        out.append(f"<tr><td>{_e(label)}</td><td>{_e(unit)}</td>{''.join(cells)}</tr>")
+
     as_int = lambda v: f"{int(v):,d}"  # noqa: E731
     as_text = lambda v: _e(v)  # noqa: E731
     as_bool = lambda v: (  # noqa: E731
         '<span class="badge b-ok">是</span>' if v else '<span class="badge b-bad">否</span>'
     )
 
-    kpi_row("工艺路线直线总距", "m/日", lambda r: r["metrics"]["tvdEuclidPr"], digits=4)
-    kpi_row("工艺路线实际总距", "m/日", lambda r: r["metrics"]["tvdActualPr"], digits=4)
-    kpi_row("通道效率（工艺路线）", "%", lambda r: r["metrics"]["aisleEffectivenessPrPct"])
-    kpi_row("排名得分（工艺路线实际总距）", "%", lambda r: r["compareRankPrPct"])
+    # 阶段 7A-1 第六次复审规范 2：排名栏标题四态——有生效指标 / 无有效数据 / 口径不可比 /
+    # 仅在真正需要用户二选一时才提示「待选择物流统计口径」。
+    if active_metric:
+        rank_metric_title = metric_labels.get(str(active_metric)) or str(active_metric)
+    elif no_valid_data:
+        rank_metric_title = "无有效物流数据"
+    elif comparability != "comparable":
+        rank_metric_title = "口径不可比，需统一比较口径"
+    elif requires_user_choice:
+        rank_metric_title = "待选择物流统计口径"
+    else:
+        rank_metric_title = "无（不推荐）"
+
+    # 阶段 7A-1 第六次复审补验 1：分来源指标逐项按可用性渲染（PR / FT / SU 各自门控），
+    # 不可用时主表只出「不可用（原因）」，部分结果移到下方诊断区。
+    kpi_row_gated("工艺路线直线总距", dist_unit, "tvdActualPr", lambda r: r["metrics"]["tvdEuclidPr"], digits=4)
+    kpi_row_gated("工艺路线实际总距", dist_unit, "tvdActualPr", lambda r: r["metrics"]["tvdActualPr"], digits=4)
+    kpi_row_gated("通道效率（工艺路线）", "%", "tvdActualPr", lambda r: r["metrics"]["aisleEffectivenessPrPct"])
+    kpi_row(
+        f"排名得分（{rank_metric_title}）",
+        "%",
+        lambda r: (rank_by_metric.get(str(active_metric)) or {}).get(r["scenarioId"])
+        if active_metric
+        else None,
+    )
     kpi_row("是否参与排名", "—", lambda r: r.get("isEligibleForRanking"), formatter=as_bool)
     kpi_row(
+        "不参与排名原因",
+        "—",
+        lambda r: "；".join(r.get("ineligibleReasons") or []) or "—",
+        formatter=as_text,
+    )
+    kpi_row_gated(
         "起止频次直线总距 / 实际总距",
-        "m/日",
+        dist_unit,
+        "tvdActualFt",
         lambda r: f"{r['metrics']['tvdEuclidFt']:,.4f} / {r['metrics']['tvdActualFt']:,.4f}",
         formatter=as_text,
     )
-    kpi_row("通道效率（起止频次）", "%", lambda r: r["metrics"]["aisleEffectivenessFtPct"])
-    kpi_row(
+    kpi_row_gated("通道效率（起止频次）", "%", "tvdActualFt", lambda r: r["metrics"]["aisleEffectivenessFtPct"])
+    kpi_row_gated(
         "主观关系直线总距 / 实际总距",
         "权重·m",
+        "tvdActualSu",
         lambda r: f"{r['metrics']['tvdEuclidSu']:,.4f} / {r['metrics']['tvdActualSu']:,.4f}",
         formatter=as_text,
     )
-    kpi_row("通道效率（主观关系）", "%", lambda r: r["metrics"]["aisleEffectivenessSuPct"])
+    kpi_row_gated("通道效率（主观关系）", "%", "tvdActualSu", lambda r: r["metrics"]["aisleEffectivenessSuPct"])
     for eid, eqp in equipments.items():
         if not any(eid in r["metrics"]["handlingHoursByEquipment"] for r in rows):
             continue
-        kpi_row(f"{eqp.get('displayName', eid)} 总搬运工时", "h/日", lambda r, eid=eid: r["metrics"]["handlingHoursByEquipment"].get(eid), digits=6)
-        kpi_row(f"{eqp.get('displayName', eid)} 理论需求台数", "台", lambda r, eid=eid: r["metrics"]["requiredFleetByEquipment"].get(eid), formatter=as_int)
+        kpi_row(
+            f"{eqp.get('displayName', eid)} 总搬运工时",
+            hours_unit,
+            lambda r, eid=eid: (
+                r["metrics"]["handlingHoursByEquipment"].get(eid)
+                if _availability(r, "handlingHoursByEquipment")[0]
+                else None
+            ),
+            digits=6,
+        )
+        kpi_row(
+            f"{eqp.get('displayName', eid)} 理论需求台数",
+            "台",
+            lambda r, eid=eid: (
+                r["metrics"]["requiredFleetByEquipment"].get(eid)
+                if _availability(r, "requiredFleetByEquipment")[0]
+                else None
+            ),
+            formatter=as_int,
+        )
         kpi_row(
             f"{eqp.get('displayName', eid)} 负荷率",
             "%",
             lambda r, eid=eid, eqp=eqp: (
                 r["metrics"]["handlingHoursByEquipment"].get(eid, 0.0) / (eqp.get("fleetAvailableQty", 1) * period_hours) * 100.0
-                if eqp.get("fleetAvailableQty", 1)
+                if eqp.get("fleetAvailableQty", 1) and _availability(r, "handlingHoursByEquipment")[0]
                 else None
             ),
         )
-    kpi_row("年化搬运运行成本", "元/年", lambda r: r["metrics"]["annualOpex"])
+    kpi_row(
+        "年化搬运运行成本",
+        "元/年",
+        lambda r: r["metrics"]["annualOpex"] if _availability(r, "annualOpex")[0] else None,
+    )
+    kpi_row(
+        "经济性不可用原因",
+        "—",
+        lambda r: _availability(r, "annualOpex")[1] or "—",
+        formatter=as_text,
+    )
     kpi_row("相对基线年节约", "元/年", lambda r: r["deltaVsBaseline"]["annualOpexSaving"] if r["deltaVsBaseline"] else None)
     kpi_row("简单投资回收期（按假设搬迁费）", "年", lambda r: r["paybackYears"])
     kpi_row("硬约束阻断", "条", lambda r: r["kpiCounts"]["hardGateViolations"], formatter=as_int)
     kpi_row("预警提示", "条", lambda r: r["kpiCounts"]["warningViolations"], formatter=as_int)
     kpi_row("不可达断路流线", "条", lambda r: r["kpiCounts"]["unreachableFlows"], formatter=as_int)
+    # 阶段 7A-1 第三次复审规范建议 3：来源在正文用中文业务说明，机器值留在审计明细
+    # 阶段 7A-1 第六次复审规范 2：无 resolvedScope 时按情景自身 physicalAggregateStatus 映射，
+    # 空案例提示补充数据，只有真正需要二选一时才写「待选」。
+    def _scope_text(r: dict[str, Any]) -> str:
+        summary = r.get("metricSummary") or {}
+        scope = summary.get("resolvedScope")
+        if scope:
+            return _label(LOGISTICS_SCOPE_LABELS, scope, "未确定")
+        status = str(summary.get("physicalAggregateStatus") or "")
+        if status == mp.STATUS_NO_VALID_DATA:
+            return "无有效数据（请补充搬运或关系数据）"
+        if status == mp.STATUS_AMBIGUOUS_PR_FT:
+            return "待选（PR/FT 未确认互不重叠）"
+        return "待选（尚未确定物流统计来源）"
+
+    kpi_row("生效物流统计来源", "—", _scope_text, formatter=as_text)
     out.append("</table>")
 
-    # 排名与回收期口径说明
+    # 阶段 7A-1 第六次复审补验 1：部分结果（来源存在但数据不完整）的原始局部值移到带明确警示
+    # 标签的诊断区，绝不在主表伪装成完整总距；行标题刻意用「指标族」而非主表指标全名，
+    # 避免被当作主表数值误读。
+    partial_rows: list[str] = []
+    for r in rows:
+        metrics = r.get("metrics") or {}
+        for avail_key, family_zh, euclid_key, actual_key, eff_key in (
+            ("tvdActualPr", "工艺路线", "tvdEuclidPr", "tvdActualPr", "aisleEffectivenessPrPct"),
+            ("tvdActualFt", "起止趟次", "tvdEuclidFt", "tvdActualFt", "aisleEffectivenessFtPct"),
+            ("tvdActualSu", "主观关系", "tvdEuclidSu", "tvdActualSu", "aisleEffectivenessSuPct"),
+        ):
+            entry = _availability_entry(r, avail_key)
+            if not entry or not entry.get("sourcePresent") or entry.get("dataComplete"):
+                continue
+            partial_rows.append(
+                f"<tr><td>{_e(str(r.get('scenarioName', r['scenarioId'])))}</td>"
+                f"<td>{_e(family_zh)}</td>"
+                f"<td class=\"num\">{_fmt_num(metrics.get(euclid_key), 4)}</td>"
+                f"<td class=\"num\">{_fmt_num(metrics.get(actual_key), 4)}</td>"
+                f"<td class=\"num\">{_fmt_num(metrics.get(eff_key), 4)}</td>"
+                f"<td>{_e(str(entry.get('reason') or ''))}</td></tr>"
+            )
+    if partial_rows:
+        out.append(
+            "<h3>部分结果诊断（仅含可达 / 已折算流线，不可用于排名与经济结论）</h3>"
+            "<table><tr><th>情景</th><th>指标族</th><th class=\"num\">直线总距（部分）</th>"
+            "<th class=\"num\">实际总距（部分）</th><th class=\"num\">通道效率（部分，%）</th>"
+            "<th>不可用原因</th></tr>" + "".join(partial_rows) + "</table>"
+        )
+
+    # 排名与回收期口径说明（规范 1 & 规格 3：根据待选 / 换算缺失 / 断路等实况动态描述，绝不误报可给出经济结论）
+    has_conv_error_any = any(
+        bool((r.get("metricSummary") or {}).get("hasPeriodConversionError")) for r in rows
+    )
+    # 阶段 7A-1 第五次复审规范 1：换算「冲突」与「缺参」是两种业务状态，正文必须分开表述
+    has_conv_conflict_any = any(
+        str(item.get("errorCode") or "") == mp.CODE_PERIOD_CONVERSION_CONFLICT
+        for r in rows
+        for item in ((r.get("metricSummary") or {}).get("periodConversionErrors") or [])
+    )
+    all_econ_ready = (
+        comparability == "comparable"
+        and not requires_user_choice
+        and not has_conv_error_any
+        and all(_availability(r, "annualOpex")[0] for r in rows)
+    )
+    if comparability != "comparable":
+        comparability_text = _label(COMPARABILITY_LABELS, comparability, "—")
+    elif requires_user_choice:
+        comparability_text = "周期一致，但待选择物流统计口径，暂不输出排名与经济结论"
+    elif has_conv_conflict_any:
+        comparability_text = "周期与来源一致，但部分物料的周期换算设置相互冲突（经济结论暂不可用）"
+    elif has_conv_error_any:
+        comparability_text = "周期与来源一致，但部分物料缺少跨周期换算参数（经济结论暂不可用）"
+    elif not all_econ_ready:
+        comparability_text = "周期与来源一致，但部分方案指标不完整（经济结论受限）"
+    else:
+        comparability_text = "可比（可给出排名与经济结论）"
+
     ranking_rule = comparison.get("rankingRule")
     if ranking_rule:
         out.append(f"<p class=\"small\" style=\"margin:10px 0 0\">排名与回收期口径：{_e(ranking_rule)}</p>")
+    active_metric_text = metric_labels.get(str(active_metric)) or (
+        "无（无有效物流数据）" if no_valid_data else "无（不推荐）"
+    )
+    out.append(
+        f"<p class=\"small\" style=\"margin:10px 0 0\">生效排名指标：{_e(active_metric_text)}"
+        f"　可比性：{_e(comparability_text)}</p>"
+    )
+    if no_valid_data:
+        # 规范 4：无有效数据时提示补数据，而不是引导去「选择物流统计口径」
+        out.append(
+            "<p class=\"small\"><strong>无有效物流数据：</strong>"
+            "本次比较未取得任何有效搬运或关系数据，无法给出排名与经济结论。"
+            "请先补充工艺路线（PR）/ 起止趟次（FT）搬运数据或主观关系数据后重算。</p>"
+        )
+    elif requires_user_choice:
+        out.append(
+            "<p class=\"small\"><strong>待选择物流统计口径：</strong>"
+            "同时存在工艺路线（PR）与起止趟次（FT）且尚未确认互不重叠，"
+            "分来源明细已保留；合并工时、台数与年运行成本不可用于经济结论。</p>"
+        )
+    if incomparable_reasons:
+        out.append(
+            "<p class=\"small\"><strong>不可比原因：</strong>"
+            + "；".join(_e(str(item)) for item in incomparable_reasons)
+            + "。相对基线差值、年度节约与回收期一律不可用。</p>"
+        )
+        # 阶段 7A-1 第五次复审规范 2：正文用方案名称 + 中文来源说明差异，
+        # 机器口径值（scenarioId=pr_only 等）只保留在审计明细与结构化回执。
+        scope_parts = [
+            f"{_e(str(r.get('scenarioName', r['scenarioId'])))}："
+            f"{_e(_label(LOGISTICS_SCOPE_LABELS, (r.get('metricSummary') or {}).get('resolvedScope'), '未确定'))}"
+            for r in rows
+        ]
+        period_parts = []
+        for r in rows:
+            result = by_id.get(str(r["scenarioId"]))
+            snapshot = (getattr(result, "receipt", None) or {}).get("configSnapshot") or {}
+            period_key_of_row = str(snapshot.get("evaluationPeriod") or case_meta.get("evaluationPeriod") or "")
+            period_parts.append(
+                f"{_e(str(r.get('scenarioName', r['scenarioId'])))}："
+                f"{_e(mp.PERIOD_META.get(period_key_of_row, {}).get('name', '未登记'))}"
+            )
+        out.append(
+            "<p class=\"small\">各方案当前口径："
+            + "；".join(scope_parts)
+            + "。各方案评估周期："
+            + "；".join(period_parts)
+            + "。</p>"
+        )
+    recommended = comparison.get("recommendedScenarioIds") or []
+    if recommended:
+        names = [str(r.get("scenarioName", r["scenarioId"])) for r in rows if r["scenarioId"] in recommended]
+        tie_note = "（并列最优）" if comparison.get("isTie") else ""
+        out.append(
+            f"<p class=\"small\"><strong>推荐方案{tie_note}：</strong>" + "、".join(_e(n) for n in names) + "</p>"
+        )
+    else:
+        out.append("<p class=\"small\"><strong>推荐方案：</strong>无（当前无可推荐方案）。</p>")
+    for row in rows:
+        summary = row.get("metricSummary") or {}
+        for note in summary.get("notes") or []:
+            out.append(f"<p class=\"small\">{_e(str(row['scenarioName']))}：{_e(str(note))}</p>")
+        for item in summary.get("periodConversionErrors") or []:
+            missing_zh = mp.format_missing_period_keys_zh(item.get("missingKeys") or [])
+            raw_msg = str(item.get("message") or "存在跨周期物料缺少换算参数")
+            # 规范 1：默认业务正文不得直出 daysPerWeek 等英文键名
+            for raw_key, zh_label in mp.PERIOD_CONVERSION_KEY_LABELS.items():
+                raw_msg = raw_msg.replace(raw_key, zh_label)
+            if str(item.get("errorCode") or "") == mp.CODE_PERIOD_CONVERSION_CONFLICT:
+                # 阶段 7A-1 第五次复审规范 1：换算冲突不得报成「缺少参数」，也不得引导继续补填
+                out.append(
+                    f"<p class=\"small\"><strong>{_e(str(row['scenarioName']))} 周期换算设置冲突：</strong>"
+                    f"{_e(raw_msg)}"
+                    "受影响流线已跳过，相关搬运工时与年化成本暂不可用。"
+                    "请先统一上述设置（使各路径折算倍率一致）后重算。</p>"
+                )
+                continue
+            out.append(
+                f"<p class=\"small\"><strong>{_e(str(row['scenarioName']))} 周期换算缺失：</strong>"
+                f"{_e(raw_msg)}"
+                + (f"（缺少参数：{_e(missing_zh)}）" if missing_zh else "")
+                + "；受影响流线已跳过，相关搬运工时与年化成本暂不可用。请在「案例设置 → 周期换算参数」中补填后重算。</p>"
+            )
     ineligible = [r for r in rows if not r.get("isEligibleForRanking")]
     if ineligible:
         parts = []
+        detail_parts = []
         for r in ineligible:
-            reasons = []
-            if r["kpiCounts"]["hardGateViolations"]:
-                reasons.append(f"硬约束阻断 {r['kpiCounts']['hardGateViolations']} 条")
-            if r["kpiCounts"]["unreachableFlows"]:
-                reasons.append(f"不可达断路流线 {r['kpiCounts']['unreachableFlows']} 条")
-            parts.append(f"{_e(r['scenarioName'])}（{'、'.join(reasons)}）")
+            # 阶段 7A-1 第六次复审规范 1 + 规格 3：引用各方案行**真实** ineligibleReasons，
+            # 不再使用「存在不可达断路流线时一律置空」的笼统文案。
+            reasons = [
+                str(item).rstrip("。")
+                for item in (r.get("ineligibleReasons") or [])
+                if str(item).strip()
+            ]
+            if not reasons:
+                if r["kpiCounts"]["hardGateViolations"]:
+                    reasons.append(f"硬约束阻断 {r['kpiCounts']['hardGateViolations']} 条")
+                if r["kpiCounts"]["unreachableFlows"]:
+                    reasons.append(f"不可达断路流线 {r['kpiCounts']['unreachableFlows']} 条")
+            parts.append(
+                f"{_e(r['scenarioName'])}（{'、'.join(reasons)}）" if reasons else _e(r["scenarioName"])
+            )
+            # 分列哪类流线异常、哪些指标仍可用（无关来源的断路不连坐有效单源排名）
+            summary = r.get("metricSummary") or {}
+            by_category = summary.get("unreachableByCategory") or {}
+            abnormal = [
+                f"{_label(CATEGORY_LABELS, str(key), str(key))} {len(value)} 条"
+                for key, value in sorted(by_category.items())
+                if value
+            ]
+            still_ok = [
+                zh
+                for key, zh in (
+                    ("tvdActualPr", "工艺路线实际总距"),
+                    ("tvdActualFt", "起止趟次实际总距"),
+                    ("tvdActualSu", "主观关系实际总距"),
+                )
+                if _availability(r, key)[0]
+            ]
+            if abnormal or still_ok:
+                detail_parts.append(
+                    f"{_e(r['scenarioName'])}："
+                    + (f"异常流线类别 {'、'.join(abnormal)}" if abnormal else "无断路流线")
+                    + "；"
+                    + (f"仍可用指标 {'、'.join(still_ok)}" if still_ok else "无仍可用的分来源指标")
+                )
         out.append(
             "<p class=\"small\">不参与排名的情景："
             + "；".join(parts)
-            + "。存在不可达断路流线时，工时与年化运行成本口径不完整，回收期与年度节约一律置空。</p>"
+            + "。排名资格按当前生效排名指标所依赖的流线判定；某类流线断路只影响依赖它的指标与对应经济性，"
+            "不连坐无关来源的排名。</p>"
         )
+        if detail_parts:
+            out.append(
+                "<p class=\"small\">不参与排名情景的分来源实况："
+                + "；".join(detail_parts)
+                + "。</p>"
+            )
 
     # 相对基线变化行
     deltas = [r for r in rows if r["deltaVsBaseline"]]
@@ -494,6 +836,75 @@ def render_html(
             f"<p class=\"small\">搬迁投资与高峰系数取自 <code>assumptions.json</code>（未批准假设），"
             f"其中搬迁改造估算投资为 {_fmt_num(capex.get('value'))} 元，仅用于回收期静态测算。</p>"
         )
+
+    # 阶段 7A-1 第三次复审规范建议 3：周期 / 来源 / 可比状态的**机器值**统一收纳到审计明细，
+    # 正文只出现中文业务说明（结构化输出 comparison.json 仍保留全部机器值）。
+    out.append(
+        "<details><summary class=\"small\">审计明细：口径机器值（周期 / 来源 / 可比状态 / 策略版本）</summary>"
+        "<table><tr><th>字段</th><th>机器值</th></tr>"
+    )
+    for key, value in (
+        ("evaluationPeriod", case_meta.get("evaluationPeriod")),
+        ("activeMetricKey", active_metric),
+        ("comparabilityStatus", comparability),
+        ("policyVersion", comparison.get("policyVersion") or mp.POLICY_VERSION),
+        (
+            "rankingRequest",
+            json.dumps(comparison.get("rankingRequest"), ensure_ascii=False)
+            if comparison.get("rankingRequest") is not None
+            else None,
+        ),
+    ):
+        out.append(
+            f"<tr><td><code>{_e(key)}</code></td>"
+            f"<td><code>{_e(value if value is not None else 'null')}</code></td></tr>"
+        )
+    for r in rows:
+        scope = (r.get("metricSummary") or {}).get("resolvedScope")
+        out.append(
+            f"<tr><td><code>resolvedScope:{_e(r['scenarioId'])}</code></td>"
+            f"<td><code>{_e(scope if scope is not None else 'null')}</code></td></tr>"
+        )
+        # 阶段 7A-1 第五次复审规范 3：资格机器字段只出现在审计明细
+        out.append(
+            f"<tr><td><code>isEligibleForRanking:{_e(r['scenarioId'])}</code></td>"
+            f"<td><code>{_e('true' if r.get('isEligibleForRanking') else 'false')}</code></td></tr>"
+        )
+        missing_keys = sorted(
+            {
+                str(key)
+                for item in ((r.get("metricSummary") or {}).get("periodConversionErrors") or [])
+                for key in (item.get("missingKeys") or [])
+            }
+        )
+        if missing_keys:
+            out.append(
+                f"<tr><td><code>missingConversionKeys:{_e(r['scenarioId'])}</code></td>"
+                f"<td><code>{_e(','.join(missing_keys))}</code></td></tr>"
+            )
+        # 阶段 7A-1 第五次复审规范 1：换算冲突的机器值（errorCode / 周期枚举）留在审计明细
+        conflict_items = [
+            item
+            for item in ((r.get("metricSummary") or {}).get("periodConversionErrors") or [])
+            if str(item.get("errorCode") or "") == mp.CODE_PERIOD_CONVERSION_CONFLICT
+        ]
+        if conflict_items:
+            machine = [
+                {
+                    "errorCode": item.get("errorCode"),
+                    "fromPeriod": item.get("fromPeriod"),
+                    "toPeriod": item.get("toPeriod"),
+                    "flowCode": item.get("flowCode"),
+                    # 阶段 7A-1 第六次复审规范 4：逐条透出冲突候选路径 / 参数名与参数值 / 折算倍率
+                    "candidates": item.get("candidates") or [],
+                }
+                for item in conflict_items
+            ]
+            out.append(
+                f"<tr><td><code>periodConversionConflict:{_e(r['scenarioId'])}</code></td>"
+                f"<td><code>{_e(json.dumps(machine, ensure_ascii=False))}</code></td></tr>"
+            )
+    out.append("</table></details>")
     out.append("</div>")
 
     # ---------------- 分情景明细 ----------------
@@ -505,9 +916,11 @@ def render_html(
         layout = case.scenario(sid).layout
         flow_by_id = {f.flow_id: f for f in res.flows}
 
-        # 正文只出现中文业务名称：节点编号、流线编号与英文枚举统一替换
+        # 正文只出现中文业务名称：节点编号、流线编号、周期参数键名与英文枚举统一替换
         replacements: dict[str, str] = _node_replacements(layout)
         replacements.update(TRANSPORT_MODE_LABELS)
+        replacements.update(mp.PERIOD_CONVERSION_KEY_LABELS)
+        replacements.update({k: v["name"] for k, v in mp.PERIOD_META.items()})
         replacements.update({f.flow_code: f.display_name for f in res.flows})
         replacements["UNREACHABLE"] = "不可达"
 
@@ -556,6 +969,10 @@ def render_html(
             )
             for s in heatmap:
                 by_cat = s.get("byCategory", {})
+                delta_value = s.get("deltaTotalIntensity")
+                # 阶段 7A-1 第六次复审规格 2：不可比时显示「不可比」，绝不跨口径相减；
+                # 同源可比时仍显示真实 0.0000。
+                delta_text = "不可比" if delta_value is None else _fmt_num(delta_value, 4)
                 out.append(
                     f"<tr><td>{_e(s['roleName'])}</td>"
                     f"<td class=\"num\">{_fmt_num(s.get('outboundIntensity'), 4)}</td>"
@@ -564,13 +981,21 @@ def render_html(
                     f"<td class=\"num\">{_fmt_num(by_cat.get('PR'), 4)}</td>"
                     f"<td class=\"num\">{_fmt_num(by_cat.get('FT'), 4)}</td>"
                     f"<td class=\"num\">{_fmt_num(by_cat.get('SU'), 4)}</td>"
-                    f"<td class=\"num\">{_fmt_num(s.get('deltaTotalIntensity'), 4)}</td></tr>"
+                    f"<td class=\"num\">{delta_text}</td></tr>"
                 )
             out.append("</table>")
-            out.append(
-                "<p class=\"small\">强度口径：工艺路线与起止频次为周期车次，主观关系为归一化权重得分；"
-                "合计强度含主观关系权重，不宜与车次直接混读。</p>"
-            )
+            # 阶段 7A-1 第六次复审规格 4：脚注如实说明物理搬运强度不含主观关系；
+            # 仅历史复现轨（isLegacyReplay）才标注混加口径。
+            if bool((row.get("metricSummary") or {}).get("isLegacyReplay")):
+                out.append(
+                    "<p class=\"small\">强度口径：历史兼容复现轨（PR+FT+SU 混加），"
+                    "合计强度含主观关系权重，仅用于回归复现，不得作为当前有效结论。</p>"
+                )
+            else:
+                out.append(
+                    "<p class=\"small\">物理搬运强度（出站 / 入站 / 合计）仅汇总当前生效物理来源车次，"
+                    "不含主观关系评分；主观关系（SU）已单独列示。</p>"
+                )
 
         # 不可达清单（正文中文）
         if res.receipt["unreachableFlows"]:

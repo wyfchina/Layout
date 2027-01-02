@@ -119,6 +119,7 @@ def export_hexaly_excel(
         time_limit_sec=body.timeLimitSec if body is not None else None,
         max_no_improve_sec=body.maxNoImproveSec if body is not None else None,
         exported_at=now_iso(),
+        flow_scope=body.physicalDistanceScope if body is not None else None,
     )
     filename = f"{case_id}-{scenario_id}-hexaly.xlsx"
     return Response(
@@ -142,6 +143,7 @@ async def import_hexaly_excel(
     newScenarioId: str | None = Form(default=None),
     scenarioName: str | None = Form(default=None),
     solverOptOverride: str | None = Form(default=None),
+    physicalDistanceScope: str | None = Form(default=None),
     settings: Settings = Depends(get_settings),
 ) -> Response:
     """回传 ``.xlsx``：``dryRun=true`` 零写盘返回权威复核；``dryRun=false`` 落盘未批准草稿。
@@ -185,6 +187,7 @@ async def import_hexaly_excel(
             scenario_name=scenarioName,
             workspaces_dir=settings.workspaces_dir,
             computed_at=now_iso(),
+            flow_scope=physicalDistanceScope,
         )
     except HexalyImportError as exc:
         raise ApiError(exc.status_code, exc.code, exc.message, _issues_from(exc)) from exc

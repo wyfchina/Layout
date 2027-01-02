@@ -23,10 +23,16 @@ from typing import Any
 
 from engine.parsers.case_loader import CasePackage, ScenarioPackage
 from engine.solvers import geometry as geo
+from engine.solvers import metric_policy as mp
 from engine.solvers import metrics as mx
 from engine.solvers import routing as rt
 from engine.solvers import sensitivity as sn
-from engine.solvers.evaluator import ENGINE_VERSION, _resolve_port_point, evaluate_scenario
+from engine.solvers.evaluator import (
+    ENGINE_VERSION,
+    _resolve_port_point,
+    evaluate_scenario,
+    resolve_effective_config,
+)
 
 #: 数值输出统一保留的小数位（与既有热力图 / 通道负荷口径一致）
 ROUND_DIGITS = 6
@@ -152,15 +158,23 @@ def evaluate_realistic_logistics(
     empty_return_ratio_by_equipment: dict[str, float] | None = None,
     empty_speed_multiplier: float = 1.0,
     subjective_mode: str | None = None,
+    flow_scope: str | None = None,
 ) -> dict[str, Any]:
     """对单个情景执行真实搬运双口径核算，返回可直接序列化的业务字典。
 
     返回结构::
 
         {caseId, scenarioId, engineVersion, isHypothetical, inputHashes, assumptions,
-         baseline, realistic, delta, flows[], equipmentSummary[], edgeLoads[], warnings[]}
+         baseline, realistic, delta, flows[], equipmentSummary[], edgeLoads[], warnings[],
+         policyVersion, logisticsScope, excludedSubjectiveFlowCount}
 
     任何参数越界都抛 :class:`ValueError`（中文原因），由接口层转 422。
+
+    阶段 7A-1：真实物流属「需确定来源的动作」，统一调用
+    ``resolve_effective_logistics_sources(..., require_resolved_physical=True)``；
+    PR/FT 未定时抛 ``AMBIGUOUS_PR_FT_OVERLAP``（接口层转 422），绝不静默择一。
+    逐条流线排除主观关系（SU）并返回 ``excludedSubjectiveFlowCount``；SU 对物理
+    距离、工时、台数与年运行成本贡献恒为零。
     """
     anchors = case.anchors
     case_meta = case.case_meta
@@ -185,15 +199,38 @@ def evaluate_realistic_logistics(
     speed_multiplier = _validate_speed_multiplier(empty_speed_multiplier)
     mode = _validate_subjective_mode(subjective_mode)
 
-    # 1) 阶段 1 基准（同一主观评分模式），用于退化恒等式与差值
-    baseline_result = evaluate_scenario(case, scenario, subjective_mode=mode)
+    # 0) 阶段 7A-1：生效来源裁决（需确定来源的动作 → 未定即阻断）
+    config = resolve_effective_config(
+        case,
+        scenario,
+        subjective_mode=mode,
+        flow_scope=flow_scope,
+        require_resolved_physical=True,
+        require_complete_conversion=True,
+    )
+    sources = config["sources"]
+    allowed_types = set(sources.active_physical_flow_types)
+
+    # 1) 阶段 1 基准（同一主观评分模式 + 同一生效来源），用于退化恒等式与差值
+    baseline_result = evaluate_scenario(case, scenario, subjective_mode=mode, flow_scope=flow_scope)
 
     # 2) 复算流线状态以取回端口 ID（基准回执的 FlowEvaluation 不携带端口）
-    computed_flows, _aggregates, _flow_warnings = mx.compute_flow_states(
+    computed_flows, _aggregates, _flow_warnings, _applied, _errors = mx.compute_flow_states_detailed(
         anchors, case_meta, subjective_mode=mode
     )
-    if len(computed_flows) != len(baseline_result.flows):  # pragma: no cover - 防御性
-        raise RuntimeError("流线状态与基准回执的流线数量不一致，无法对齐真实口径。")
+    baseline_by_flow = {fe.flow_id: fe for fe in baseline_result.flows}
+    excluded_subjective = 0
+    scoped_pairs: list[tuple[mx.ComputedFlow, Any]] = []
+    for cf in computed_flows:
+        if cf.flow_type == "subjective_opinion":
+            excluded_subjective += 1
+            continue
+        if cf.flow_type not in allowed_types:
+            continue
+        fe = baseline_by_flow.get(cf.flow_id)
+        if fe is None:  # pragma: no cover - 防御性
+            continue
+        scoped_pairs.append((cf, fe))
 
     graph = rt.RoadGraph(layout)
     blocking = rt.blocking_obstacles(layout)
@@ -222,7 +259,7 @@ def evaluate_realistic_logistics(
     unreachable_loaded = 0
     unreachable_empty = 0
 
-    for cf, fe in zip(computed_flows, baseline_result.flows, strict=True):
+    for cf, fe in scoped_pairs:
         equipment_id = cf.equipment_profile_id
         eqp = equipments.get(equipment_id or "")
         if equipment_id:
@@ -428,8 +465,11 @@ def evaluate_realistic_logistics(
 
     # 5) 全局汇总与差值
     metrics = baseline_result.receipt["metrics"]
-    baseline_tvd = (
-        float(metrics["tvdActualPr"]) + float(metrics["tvdActualFt"]) + float(metrics["tvdActualSu"])
+    # 阶段 7A-1：基准总距按同一生效物理来源逐条累加，SU 不计入物理统计
+    baseline_tvd = sum(
+        float(cf.intensity) * float(fe.actual_distance_m)
+        for cf, fe in scoped_pairs
+        if fe.reachable and fe.actual_distance_m is not None
     )
     baseline_hours = {str(k): float(v) for k, v in metrics["handlingHoursByEquipment"].items()}
     baseline_opex = float(metrics["annualOpex"])
@@ -454,6 +494,15 @@ def evaluate_realistic_logistics(
         "engineVersion": ENGINE_VERSION,
         "isHypothetical": True,
         "inputHashes": dict(baseline_result.input_hashes),
+        "policyVersion": mp.POLICY_VERSION,
+        "logisticsScope": {
+            "resolvedScope": sources.resolved_scope,
+            "activePhysicalFlowTypes": list(sources.active_physical_flow_types),
+            "activeSources": dict(sources.active_sources),
+            "isLegacyReplay": sources.is_legacy_replay,
+            "requestedScopes": dict(sources.requested_scopes),
+        },
+        "excludedSubjectiveFlowCount": excluded_subjective,
         "assumptions": {
             "loadFactor": eta_global,
             "loadFactorByEquipment": dict(eta_by_equipment),

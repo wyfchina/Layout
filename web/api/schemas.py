@@ -10,9 +10,36 @@
 
 from __future__ import annotations
 
+import math
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+def _assert_finite_numbers(value: Any, *, label: str) -> None:
+    """递归校验数值叶子必须为**有限数**（``NaN`` / ``±Infinity`` 一律拒绝）。
+
+    阶段 7A-1 复审（针对第七轮返修）规格 3：非有限数（如 ``1e999`` 解析出的 ``Infinity``）会让
+    ``json.dumps`` 默认序列化产出**非标准** JSON（``Infinity`` / ``NaN``），破坏回执 Schema
+    合法性与配置摘要稳定性，因此在请求入口即拦截。非数值叶子（字符串 / 布尔 / ``null``）不校验。
+    """
+    if value is None or isinstance(value, bool):
+        return
+    if isinstance(value, (int, float)):
+        try:
+            number = float(value)
+        except OverflowError as exc:  # 超大整数无法转 float，等价于无穷大
+            raise ValueError(f"{label} 数值超出可表示范围（不得为无穷大）：{value}") from exc
+        if not math.isfinite(number):
+            raise ValueError(f"{label} 必须为有限数（不得为 NaN 或无穷大）：{value}")
+        return
+    if isinstance(value, dict):
+        for key, item in value.items():
+            _assert_finite_numbers(item, label=f"{label}[{key}]")
+        return
+    if isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            _assert_finite_numbers(item, label=f"{label}[{index}]")
 
 
 class ContractIssueModel(BaseModel):
@@ -79,6 +106,8 @@ class EvaluateRequest(BaseModel):
     layout2dDraft: dict[str, Any] | None = None
     subjectiveMode: str | None = None
     changedRoleIds: list[str] | None = None
+    # 阶段 7A-1 兼容扩展：可选物流统计口径
+    flowScope: str | None = None
 
 
 class CloneRequest(BaseModel):
@@ -99,6 +128,10 @@ class CompareRequest(BaseModel):
     scenarioIds: list[str] | None = None
     subjectiveMode: str | None = None
     persistReport: bool = False
+    #: 阶段 7A-1：可选排名指标（缺省 ``auto``，由口径策略模块解析）
+    rankingMetric: str | None = None
+    #: 阶段 7A-1：可选物流统计口径（缺省按案例 / 情景默认口径裁决）
+    flowScope: str | None = None
 
 
 class Point2DModel(BaseModel):
@@ -162,6 +195,8 @@ class DxfExportRequest(BaseModel):
     baselineScenarioId: str | None = None
     includeLayers: list[str] | None = None
     subjectiveMode: Literal["normalized", "legacy_unnormalized"] | None = None
+    # 阶段 7A-1 兼容扩展：可选物流统计口径（缺省按案例/情景默认解析，不强制 PR）
+    flowScope: str | None = None
 
 
 class FromToMatrixCell(BaseModel):
@@ -191,12 +226,27 @@ class OptimizeRequest(BaseModel):
     mipBackend: Literal["auto", "gurobi", "ortools"] = "auto"
     #: Gurobi 线程数（``0`` 表示允许全核并行；默认 ``1`` 保障结果可复现）
     gurobiThreads: int = Field(default=1, ge=0, le=64)
-    #: 阶段 5B-1：可选搬迁预算上限（金额，``>= 0``；缺省不启用）
-    maxRelocationBudget: float | None = Field(default=None, ge=0)
+    #: 阶段 5B-1：可选搬迁预算上限（金额，``>= 0``；缺省不启用；必须为有限数）
+    maxRelocationBudget: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     #: 阶段 5B-1：可选最多搬迁工位数（``>= 0``；缺省不启用）
     maxRelocatedCount: int | None = Field(default=None, ge=0)
     #: 阶段 5B-1：按工位搬迁费（未提供的工位回退 ``solver_opt.movableRoles[].relocationPenalty``）
     relocationCostByRole: dict[str, float] | None = None
+    #: 阶段 7A-1：可选物理距离口径（缺省按案例 / 情景默认口径裁决；来源未定即拦截）
+    physicalDistanceScope: str | None = None
+    #: 阶段 7A-1：可选目标权重覆盖（含 ``subjectivePreference``，只作用于 SU 流线）
+    objectiveWeights: dict[str, float] | None = None
+
+    @field_validator("objectiveWeights")
+    @classmethod
+    def _check_objective_weights(cls, value: dict[str, float] | None) -> dict[str, float] | None:
+        if value is None:
+            return None
+        for key, weight in value.items():
+            _assert_finite_numbers(weight, label=f"objectiveWeights[{key}]")
+            if float(weight) < 0:
+                raise ValueError(f"objectiveWeights[{key}] 不能为负数：{weight}")
+        return value
 
     @field_validator("relocationCostByRole")
     @classmethod
@@ -204,8 +254,18 @@ class OptimizeRequest(BaseModel):
         if value is None:
             return None
         for role_id, cost in value.items():
+            _assert_finite_numbers(cost, label=f"relocationCostByRole[{role_id}]")
             if float(cost) < 0:
                 raise ValueError(f"relocationCostByRole[{role_id}] 不能为负数：{cost}")
+        return value
+
+    @field_validator("solverOptOverride")
+    @classmethod
+    def _check_solver_opt_override(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        """求解参数覆盖里的数值叶子必须为有限数（防止绕过 ``objectiveWeights`` 字段校验）。"""
+        if value is None:
+            return None
+        _assert_finite_numbers(value, label="solverOptOverride")
         return value
 
 
@@ -278,14 +338,37 @@ class ParetoOptimizeRequest(BaseModel):
     subjectiveMode: str | None = None
     mipBackend: Literal["auto", "gurobi", "ortools"] = "auto"
     gurobiThreads: int = Field(default=1, ge=0, le=64)
-    budgetLevels: list[Annotated[float, Field(ge=0)]] | None = Field(
+    budgetLevels: list[Annotated[float, Field(ge=0, allow_inf_nan=False)]] | None = Field(
         default=None, min_length=1, max_length=8
     )
     maxOpenCorridors: int = Field(default=1, ge=0)
     candidateCorridors: list[CandidateCorridorInput] = Field(default_factory=list)
     relocationCostByRole: dict[str, float] | None = None
     maxRelocatedCount: int | None = Field(default=None, ge=0)
-    paretoMetric: Literal["tvdActualPr", "objectiveScore"] = "tvdActualPr"
+    #: 阶段 7A-1：Pareto 指标扩展为 6 项，缺省 ``auto`` 由口径策略模块解析
+    paretoMetric: Literal[
+        "auto",
+        "tvdActualPr",
+        "tvdActualFt",
+        "tvdActualSu",
+        "tvdActualPhysical",
+        "objectiveScore",
+    ] = "auto"
+    #: 阶段 7A-1：可选物理距离口径（缺省按案例 / 情景默认口径裁决）
+    physicalDistanceScope: str | None = None
+    #: 阶段 7A-1：可选目标权重覆盖（含 ``subjectivePreference``，只作用于 SU 流线）
+    objectiveWeights: dict[str, float] | None = None
+
+    @field_validator("objectiveWeights")
+    @classmethod
+    def _check_objective_weights(cls, value: dict[str, float] | None) -> dict[str, float] | None:
+        if value is None:
+            return None
+        for key, weight in value.items():
+            _assert_finite_numbers(weight, label=f"objectiveWeights[{key}]")
+            if float(weight) < 0:
+                raise ValueError(f"objectiveWeights[{key}] 不能为负数：{weight}")
+        return value
 
     @field_validator("relocationCostByRole")
     @classmethod
@@ -293,8 +376,18 @@ class ParetoOptimizeRequest(BaseModel):
         if value is None:
             return None
         for role_id, cost in value.items():
+            _assert_finite_numbers(cost, label=f"relocationCostByRole[{role_id}]")
             if float(cost) < 0:
                 raise ValueError(f"relocationCostByRole[{role_id}] 不能为负数：{cost}")
+        return value
+
+    @field_validator("solverOptOverride")
+    @classmethod
+    def _check_solver_opt_override(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        """求解参数覆盖里的数值叶子必须为有限数（防止绕过 ``objectiveWeights`` 字段校验）。"""
+        if value is None:
+            return None
+        _assert_finite_numbers(value, label="solverOptOverride")
         return value
 
 
@@ -306,6 +399,8 @@ class HexalyExportRequest(BaseModel):
     solverOptOverride: dict[str, Any] | None = None
     maxNoImproveSec: int | None = Field(default=None, ge=1, le=86400)
     timeLimitSec: int | None = Field(default=None, ge=1, le=86400)
+    #: 阶段 7A-1：可选物理距离口径（来源未定时阻断求解工作簿导出）
+    physicalDistanceScope: str | None = None
 
 
 class AdoptRequest(BaseModel):
@@ -338,6 +433,8 @@ class SensitivityRequest(BaseModel):
     closedEdgeIds: list[str] | None = None
     fleetDelta: list[FleetDeltaItem] | None = None
     subjectiveMode: str | None = None
+    #: 阶段 7A-1：可选物流统计口径（基线 / 扰动 / 通道负荷同源）
+    flowScope: str | None = None
 
 
 class CongestionRequest(BaseModel):
@@ -347,6 +444,8 @@ class CongestionRequest(BaseModel):
 
     peakFactorOverride: float | None = None
     subjectiveMode: str | None = None
+    #: 阶段 7A-1：可选物流统计口径（通道负荷与敏感性同源）
+    flowScope: str | None = None
 
 
 class GovernanceReviewRequest(BaseModel):
@@ -356,6 +455,8 @@ class GovernanceReviewRequest(BaseModel):
 
     mode: Literal["deterministic_only", "llm_assisted"] = "deterministic_only"
     subjectiveMode: str | None = None
+    #: 阶段 7A-1：可选物流统计口径（写入审查回执的生效配置快照）
+    flowScope: str | None = None
 
 
 class AcknowledgeRequest(BaseModel):
@@ -386,6 +487,8 @@ class RealisticLogisticsRequest(BaseModel):
     emptyReturnRatioByEquipment: dict[str, float] | None = None
     emptySpeedMultiplier: float = 1.0
     subjectiveMode: str | None = None
+    #: 阶段 7A-1：可选物流统计口径（逐条流线排除 SU，并返回排除计数）
+    flowScope: str | None = None
 
 
 class SimioExportRequest(BaseModel):
@@ -398,6 +501,8 @@ class SimioExportRequest(BaseModel):
     loadFactor: float = 1.0
     emptyReturnRatio: float = 0.0
     subjectiveMode: str | None = None
+    #: 阶段 7A-1：可选物流统计口径（Simio 搬运需求行与计划聚合同一选择）
+    flowScope: str | None = None
 
 
 class CreateCaseRequest(BaseModel):

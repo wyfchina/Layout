@@ -29,9 +29,15 @@ from typing import Any, Sequence
 from engine.contracts import validate_view
 from engine.parsers.case_loader import CasePackage, ScenarioPackage
 from engine.solvers import geometry as geo
+from engine.solvers import metric_policy as mp
 from engine.solvers import metrics as mx
 from engine.solvers import routing as rt
-from engine.solvers.evaluator import ENGINE_VERSION, EvaluationResult, evaluate_scenario
+from engine.solvers.evaluator import (
+    ENGINE_VERSION,
+    EvaluationResult,
+    evaluate_scenario,
+    resolve_effective_config,
+)
 from engine.solvers.optimizer import (
     DEFAULT_MAX_ITERATIONS,
     OptimizationCandidate,
@@ -44,8 +50,8 @@ MAX_CANDIDATE_CORRIDORS = 5
 MAX_BUDGET_LEVELS = 8
 #: 未传档位时的自动档位比例（始终包含 0.0 零投入基准）
 DEFAULT_BUDGET_RATIOS: tuple[float, ...] = (0.0, 0.25, 0.5, 0.75, 1.0)
-#: 可选 Pareto 指标
-PARETO_METRICS: tuple[str, ...] = ("tvdActualPr", "objectiveScore")
+#: 可选 Pareto 指标（阶段 7A-1 扩展为 6 项，缺省 ``auto`` 由口径策略模块解析）
+PARETO_METRICS: tuple[str, ...] = mp.PARETO_METRICS
 #: 走廊允许的运输方式（与 layout_2d Schema 的 TransportMode 枚举一致）
 TRANSPORT_MODES: tuple[str, ...] = (
     "manual_cart",
@@ -511,6 +517,19 @@ def apply_corridor_subset(
     return layout
 
 
+def _select_level_point(points: Sequence[ParetoPoint]) -> ParetoPoint | None:
+    """单个预算档位的代表点：**先筛资格再比较得分**。
+
+    阶段 7A-1 第二次复审第 2 项：断路或无有效需求的低分候选不得挤掉同预算档内的可达解；
+    该档无合格点时返回最低分点，仅作为诊断保留在 ``allBudgetPoints``，不得进入推荐前沿。
+    """
+    if not points:
+        return None
+    eligible = [point for point in points if point.is_eligible_for_recommendation]
+    pool = eligible if eligible else list(points)
+    return min(pool, key=lambda point: point.metric_value)
+
+
 # ---------------------------------------------------------------------------
 # Pareto 数据结构
 # ---------------------------------------------------------------------------
@@ -532,6 +551,9 @@ class ParetoPoint:
     annual_opex_saving: float | None
     payback_years: float | None
     investment_is_unapproved: bool = True
+    #: 阶段 7A-1 返修：目标依赖流线不可达的候选得分不可信，不得进入推荐前沿
+    is_eligible_for_recommendation: bool = True
+    ineligible_reasons: list[str] = field(default_factory=list)
     frontier_rank: int | None = None
     role_label: str | None = None
     role_label_secondary: str | None = None
@@ -554,6 +576,8 @@ class ParetoPoint:
                 "annualOpexSaving": self.annual_opex_saving,
                 "paybackYears": self.payback_years,
                 "investmentIsUnapproved": self.investment_is_unapproved,
+                "isEligibleForRecommendation": self.is_eligible_for_recommendation,
+                "ineligibleReasons": list(self.ineligible_reasons),
             }
         )
         return payload
@@ -648,18 +672,60 @@ def _corridor_subsets(
 
 
 def _metric_value(candidate: OptimizationCandidate, metric: str) -> float:
+    """按选定 Pareto 指标取值（与内层 ``sub_solver_opt`` 的生效来源一致）。"""
     if metric == "objectiveScore":
         return float(candidate.objective["score"])
-    return float(candidate.evaluation.receipt["metrics"]["tvdActualPr"])
+    metrics = candidate.evaluation.receipt["metrics"]
+    if metric == "tvdActualFt":
+        return float(metrics["tvdActualFt"])
+    if metric == "tvdActualSu":
+        return float(metrics["tvdActualSu"])
+    if metric == "tvdActualPhysical":
+        summary = candidate.evaluation.receipt.get("metricSummary") or {}
+        agg_status = str(summary.get("physicalAggregateStatus") or "")
+        resolved_scope = str(summary.get("resolvedScope") or "")
+        # 阶段 7A-1 第四次复审规格 11：只有真正未确认 PR/FT 互不重叠（或口径非合并/历史复现）时
+        # 才报重叠冲突；已确认独立但存在不可达流线（partial_unreachable）等不完整状态应返回
+        # 诊断参考值并交由推荐资格门禁拦截，绝不误报 PR/FT 重叠中断扫描。
+        if agg_status == "ambiguous_pr_ft" or (
+            resolved_scope not in (mp.SCOPE_PHYSICAL_PR_FT, mp.SCOPE_LEGACY_ALL_SUM)
+            and agg_status not in ("partial_unreachable", "incomplete_period_conversion", "no_valid_data")
+        ):
+            raise mp.MetricPolicyError(
+                mp.CODE_SCOPE_CONFLICT_PR_FT_OVERLAP,
+                "候选方案尚未确认 PR 与 FT 互不重叠，不能按合并物理总距比较。",
+                details={"physicalAggregateStatus": agg_status, "resolvedScope": resolved_scope},
+            )
+        return float(metrics["tvdActualPr"]) + float(metrics["tvdActualFt"])
+    return float(metrics["tvdActualPr"])
 
 
 def _economics(
     baseline: EvaluationResult, candidate: OptimizationCandidate, total_investment: float
 ) -> tuple[float | None, float | None]:
-    """相对起点基线的年节约与静态回收期（含不可达门控）。"""
-    base_complete = len(baseline.receipt["unreachableFlows"]) == 0
-    cand_complete = len(candidate.evaluation.receipt["unreachableFlows"]) == 0
-    if not (base_complete and cand_complete):
+    """相对起点基线的年节约与静态回收期（按物理口径数据完整性门控）。
+
+    阶段 7A-1 第三次复审规格 3：基线与候选必须**同源**——两者使用不同物流来源时
+    相减没有业务含义（原布局不变却报出 −85,479.17 元年损失即此类）。无法同源、
+    来源为纯主观或数据不完整时，年节约与回收期一律为空。
+    """
+    base_summary = baseline.receipt.get("metricSummary") or {}
+    cand_summary = candidate.evaluation.receipt.get("metricSummary") or {}
+
+    def _available(summary: dict[str, Any]) -> bool:
+        entry = (summary.get("metricAvailability") or {}).get("annualOpex")
+        if isinstance(entry, dict):
+            return bool(entry.get("available", True))
+        return True
+
+    base_scope = str(base_summary.get("resolvedScope") or "")
+    cand_scope = str(cand_summary.get("resolvedScope") or "")
+    if not base_scope or not cand_scope or base_scope != cand_scope:
+        return None, None
+    if base_scope == mp.SCOPE_SUBJECTIVE_ONLY:
+        # 纯主观口径下没有物理运行成本可比：经济差值与回收期必须为空
+        return None, None
+    if not (_available(base_summary) and _available(cand_summary)):
         return None, None
     base_opex = float(baseline.receipt["metrics"]["annualOpex"])
     cand_opex = float(candidate.evaluation.receipt["metrics"]["annualOpex"])
@@ -735,7 +801,8 @@ def optimize_pareto(
     candidate_corridors: Sequence[dict[str, Any]] = (),
     relocation_cost_by_role: dict[str, float] | None = None,
     max_relocated_count: int | None = None,
-    pareto_metric: str = "tvdActualPr",
+    pareto_metric: str = "auto",
+    flow_scope: str | None = None,
     cancel_event: threading.Event | None = None,
     subjective_mode: str | None = None,
     computed_at: str | None = None,
@@ -751,13 +818,48 @@ def optimize_pareto(
     - ``max_open_corridors``：最多同时开启的备选走廊条数（``>= 0``）；
     - ``candidate_corridors``：备选走廊原始描述（先经 :func:`validate_candidate_corridors` 校验）；
     - ``relocation_cost_by_role``：按工位搬迁费，未提供时回退 ``solver_opt.movableRoles[].relocationPenalty``；
-    - ``pareto_metric``：``"tvdActualPr"``（默认）或 ``"objectiveScore"``；
+    - ``pareto_metric``：阶段 7A-1 起为 ``auto``（默认）/ ``tvdActualPr`` / ``tvdActualFt`` /
+      ``tvdActualSu`` / ``tvdActualPhysical`` / ``objectiveScore``；每个预算档、每个走廊组合都
+      构造**独立** ``sub_solver_opt`` 真实透传给内层 ``optimize()``（不得只改外层取值与图表标签）；
+    - ``flow_scope``：可选物流统计口径；来源未定即抛 ``AMBIGUOUS_PR_FT_OVERLAP``（接口层转 422）；
     - 共享时间上限取 ``solver_opt["timeLimitSec"]``，单次子求解保底 ``>= 1.0 s``；
     - ``cancel_event``：每次子求解前检查，取消后停止扫描并标记 ``cancelled``。
     """
     started = time.perf_counter()
     if pareto_metric not in PARETO_METRICS:
         raise ValueError(f"pareto_metric 仅支持 {list(PARETO_METRICS)}，收到：{pareto_metric!r}")
+
+    # 阶段 7A-1 第五次复审规格 1：先确定**唯一有效请求**，再做预检、选择扫描指标与构造子任务。
+    # 顶层显式范围优先；顶层未声明时**保留嵌套显式声明**（同一意图不得因入口不同得到不同结果）。
+    raw_declared_scope = solver_opt.get("physicalDistanceScope")
+    nested_explicit = raw_declared_scope not in (None, mp.SCOPE_AUTO)
+    top_level_explicit = flow_scope not in (None, mp.SCOPE_AUTO)
+    requested_flow_scope = (
+        flow_scope
+        if top_level_explicit
+        else (str(raw_declared_scope) if nested_explicit else flow_scope)
+    )
+    effective_request_explicit = top_level_explicit or nested_explicit
+
+    # 阶段 7A-1 返修：**计算前**用与比较 / HTML / 寻优预检同一套解析过程确定来源：
+    # 显式单一物理指标蕴含唯一来源，矛盾请求直接拦截；纯 SU 目标不被物理来源歧义阻断。
+    outer_flow_scope = mp.resolve_request_scope_for_metric(pareto_metric, requested_flow_scope)
+    # 阶段 7A-1 第四次复审规范 2 & 规格 6：预检与 Pareto 外层共用同一份权重映射与目标解析
+    precheck_weights = mp.pareto_precheck_weights(solver_opt, pareto_metric)
+    effective_objective = mp.resolve_effective_objective(precheck_weights)
+    needs_physical_source = (
+        effective_objective.needs_physical_source or not effective_objective.requests_subjective
+    )
+    outer_config = resolve_effective_config(
+        case,
+        scenario,
+        subjective_mode=subjective_mode,
+        flow_scope=outer_flow_scope,
+        require_resolved_physical=needs_physical_source,
+        ranking_metric=pareto_metric if pareto_metric in mp.PHYSICAL_RANKING_METRICS else None,
+    )
+    outer_sources = outer_config["sources"]
+    resolved_metric = mp.resolve_pareto_metric(pareto_metric, outer_sources, precheck_weights)
     max_open = int(max_open_corridors)
     if max_open < 0:
         raise ValueError(f"max_open_corridors 不能为负数，收到：{max_open_corridors!r}")
@@ -776,19 +878,57 @@ def optimize_pareto(
     max_investment = float(sum(costs.values()) + sum(corridor_cap))
     levels = _resolve_budget_levels(budget_levels, max_investment)
 
+    # 阶段 7A-1 第四次复审规格 5：保留原始嵌套声明，不被顶层覆盖或子构造篡改
+    # 内层口径：单指标模式锁定来源并把工时 / 交叉 / 搬迁惩罚权重置零；
+    # 综合目标沿用用户有效权重与已解析范围
+    inner_solver_opt = mp.build_pareto_sub_solver_opt(solver_opt, resolved_metric)
+    inner_scope = inner_solver_opt.get("physicalDistanceScope")
+    # 顶层显式范围与嵌套声明冲突时**顶层优先**（与 ``optimize()`` 的请求级优先一致）；
+    # 顶层未声明时，嵌套显式声明即为唯一有效请求（第五次复审规格 1）
+    scope_conflict_note: str | None = None
+    if top_level_explicit:
+        inner_flow_scope = outer_flow_scope
+        if (
+            raw_declared_scope
+            and str(raw_declared_scope) != mp.SCOPE_AUTO
+            and str(raw_declared_scope) != str(outer_flow_scope)
+        ):
+            scope_conflict_note = (
+                f"顶层显式物流来源 {outer_flow_scope} 与嵌套配置声明 {raw_declared_scope} 冲突："
+                f"按顶层优先采用 {outer_flow_scope}。"
+            )
+    elif nested_explicit:
+        inner_flow_scope = outer_flow_scope
+    else:
+        inner_flow_scope = str(inner_scope) if inner_scope else outer_flow_scope
+    # 对外统计的生效内层口径：未显式指定或为 auto 时，回填最终解析来源（避免确认独立自动合并时为空）
+    effective_inner_scope = (
+        outer_sources.resolved_scope
+        if inner_flow_scope in (None, mp.SCOPE_AUTO)
+        else inner_flow_scope
+    )
+
     baseline = evaluate_scenario(
         case,
         scenario,
         subjective_mode=subjective_mode,
         computed_at=computed_at,
         engine_version=engine_version,
+        flow_scope=inner_flow_scope,
     )
-    base_crossing = mx.compute_crossings(baseline.flows, rt.build_edges(scenario.layout))
+    base_crossing = mx.compute_crossings(
+        baseline.flows,
+        rt.build_edges(scenario.layout),
+        active_flow_types=outer_sources.active_physical_flow_types,
+        legacy_include_subjective=outer_sources.is_legacy_replay,
+    )
 
     total_time_limit = float(solver_opt["timeLimitSec"])
     deadline = started + max(1.0, total_time_limit)
 
     warnings: list[str] = []
+    if scope_conflict_note:
+        warnings.append(scope_conflict_note)
     all_points: list[ParetoPoint] = []
     sub_stats: list[dict[str, Any]] = []
     cancelled = False
@@ -796,7 +936,7 @@ def optimize_pareto(
 
     for level in levels:
         subsets = _corridor_subsets(specs, max_open, level)
-        best_point: ParetoPoint | None = None
+        level_points: list[ParetoPoint] = []
         for subset in subsets:
             if cancel_event is not None and cancel_event.is_set():
                 cancelled = True
@@ -822,7 +962,11 @@ def optimize_pareto(
                 if subset
                 else scenario
             )
-            sub_solver_opt = dict(solver_opt)
+            # 每个预算档、每个走廊组合各自构造独立 sub_solver_opt（真实透传给内层 optimize）
+            sub_solver_opt = mp.build_pareto_sub_solver_opt(solver_opt, resolved_metric)
+            if effective_request_explicit:
+                # 唯一有效请求显式：内层真实透传的子参数不得回落到嵌套声明或指标默认来源
+                sub_solver_opt["physicalDistanceScope"] = outer_flow_scope
             sub_solver_opt["topN"] = 1
             sub_solver_opt["timeLimitSec"] = max(1, int(math.ceil(remaining)))
             sub_result = optimize(
@@ -830,6 +974,9 @@ def optimize_pareto(
                 sub_scenario,
                 sub_solver_opt,
                 baseline_result=baseline,
+                # 阶段 7A-1 第六次复审规格 1：含备选走廊的子任务以**原始未加廊布局**为共同参照，
+                # 显式声明 corridor_reference（跳过布局摘要比较），其余一致性仍严格核验。
+                baseline_reference_mode="corridor_reference" if subset else "cache",
                 cancel_event=cancel_event,
                 subjective_mode=subjective_mode,
                 computed_at=computed_at,
@@ -840,20 +987,66 @@ def optimize_pareto(
                 max_relocation_budget=max(0.0, level - corridor_cost),
                 max_relocated_count=max_relocated_count,
                 relocation_cost_by_role=costs,
-            )
-            sub_stats.append(
-                {
-                    "budgetLevel": level,
+                flow_scope=inner_flow_scope,
+                objective_context_extra={
+                    "paretoMetric": resolved_metric,
+                    "budgetLevel": float(level),
                     "corridorIds": [item.corridor_id for item in subset],
-                    "status": sub_result.status,
-                    "backend": sub_result.solver_stats.get("backend"),
-                    "elapsedSec": round(sub_result.elapsed_sec, 6),
-                }
+                    "corridorCost": corridor_cost,
+                    "relocationBudget": max(0.0, level - corridor_cost),
+                },
             )
+            sub_resolved_scope = sub_result.logistics_scope.get("resolvedScope")
+            sub_effective_inner = (
+                sub_resolved_scope
+                if inner_flow_scope in (None, mp.SCOPE_AUTO)
+                else inner_flow_scope
+            )
+            stats_entry: dict[str, Any] = {
+                "budgetLevel": level,
+                "corridorIds": [item.corridor_id for item in subset],
+                "status": sub_result.status,
+                "backend": sub_result.solver_stats.get("backend"),
+                "elapsedSec": round(sub_result.elapsed_sec, 6),
+                "paretoMetric": resolved_metric,
+                # 阶段 7A-1 第四次复审规格 5：清晰区分原始嵌套声明、顶层请求、子求解器实参与最终生效值
+                "declaredPhysicalDistanceScope": raw_declared_scope,
+                "requestedFlowScope": requested_flow_scope,
+                "innerPhysicalDistanceScope": inner_flow_scope,
+                "effectiveInnerPhysicalDistanceScope": sub_effective_inner,
+                "innerObjectiveWeights": dict(sub_solver_opt.get("objectiveWeights") or {}),
+                "relocationBudget": max(0.0, level - corridor_cost),
+                "resolvedScope": sub_resolved_scope,
+                "effectiveObjectiveMode": sub_result.objective_policy.get("effectiveObjectiveMode"),
+                "solveStatus": sub_result.solver_stats.get("solveStatus"),
+                "hasEligibleCandidate": sub_result.solver_stats.get("hasEligibleCandidate"),
+                "ineligibleCandidateCount": sub_result.solver_stats.get("ineligibleCandidateCount"),
+            }
             if not sub_result.candidates:
+                # 失败或无候选：必须记录原因，且不得留下「无最终复核分」的空白子任务
+                stats_entry["finalReviewScore"] = None
+                stats_entry["finalReviewMetricValue"] = None
+                stats_entry["receiptId"] = None
+                stats_entry["effectiveConfigSha256"] = None
+                stats_entry["failureReason"] = (
+                    "；".join(sub_result.warnings)
+                    or f"子任务状态 {sub_result.status}：未产生任何候选"
+                )
+                sub_stats.append(stats_entry)
                 continue
             candidate = sub_result.candidates[0]
-            value = _metric_value(candidate, pareto_metric)
+            receipt = candidate.evaluation.receipt
+            stats_entry["finalReviewScore"] = float(candidate.objective["score"])
+            stats_entry["receiptId"] = receipt.get("receiptId")
+            stats_entry["effectiveConfigSha256"] = (
+                (receipt.get("inputHashes") or {}).get("effectiveConfigSha256")
+                or receipt.get("effectiveConfigSha256")
+                or (receipt.get("configSnapshot") or {}).get("effectiveConfigSha256")
+            )
+            stats_entry["finalReviewMetricValue"] = _metric_value(candidate, resolved_metric)
+            stats_entry["ineligibleReasons"] = list(candidate.ineligible_reasons)
+            sub_stats.append(stats_entry)
+            value = stats_entry["finalReviewMetricValue"]
             relocation_investment = float(
                 sum(
                     costs[role_id]
@@ -868,7 +1061,7 @@ def optimize_pareto(
                 relocation_investment=relocation_investment,
                 corridor_investment=corridor_cost,
                 total_investment=total_investment,
-                metric_name=pareto_metric,
+                metric_name=resolved_metric,
                 metric_value=value,
                 relocated_role_ids=sorted(
                     role_id
@@ -879,11 +1072,13 @@ def optimize_pareto(
                 candidate=candidate,
                 annual_opex_saving=saving,
                 payback_years=payback,
+                is_eligible_for_recommendation=bool(candidate.is_eligible_for_recommendation),
+                ineligible_reasons=list(candidate.ineligible_reasons),
             )
-            if best_point is None or point.metric_value < best_point.metric_value - 1e-9:
-                best_point = point
-        if best_point is not None:
-            all_points.append(best_point)
+            level_points.append(point)
+        selected = _select_level_point(level_points)
+        if selected is not None:
+            all_points.append(selected)
         if cancelled or time_exhausted:
             break
 
@@ -896,9 +1091,18 @@ def optimize_pareto(
     ordered = sorted(
         all_points, key=lambda point: (round(point.total_investment, 2), round(point.metric_value, 6))
     )
+    eligible_ordered = [point for point in ordered if point.is_eligible_for_recommendation]
+    # 阶段 7A-1 第二次复审第 2 项：不可推荐候选（目标断路 / 无有效需求）一律不得进入推荐前沿；
+    # 无合格点时推荐前沿为空，诊断结果仍保留在 allBudgetPoints。
+    pool = eligible_ordered
+    if not eligible_ordered and ordered:
+        warnings.append(
+            "全部候选均不可推荐（目标依赖流线不可达或当前有效来源下无有效需求）："
+            "推荐前沿为空，诊断结果仅保留在 allBudgetPoints，不得作为推荐方案。"
+        )
     frontier: list[ParetoPoint] = []
     best_so_far: float | None = None
-    for point in ordered:
+    for point in pool:
         if best_so_far is None or point.metric_value < best_so_far - 1e-6:
             frontier.append(point)
             best_so_far = point.metric_value
@@ -907,7 +1111,8 @@ def optimize_pareto(
         point.candidate.rank = index
     _assign_role_labels(frontier)
 
-    status = "cancelled" if cancelled else ("completed" if frontier else "infeasible")
+    # 阶段 7A-1 第二次复审第 2 项：扫描完成但无合格点时仍为 completed（前沿为空、诊断留在 allBudgetPoints）
+    status = "cancelled" if cancelled else ("completed" if (frontier or all_points) else "infeasible")
     elapsed = time.perf_counter() - started
     return ParetoResult(
         case_id=case.case_id,
@@ -915,7 +1120,7 @@ def optimize_pareto(
         solver_method=str(solver_opt["solverMethod"]),
         status=status,
         elapsed_sec=elapsed,
-        pareto_metric=pareto_metric,
+        pareto_metric=resolved_metric,
         max_open_corridors=max_open,
         max_investment=max_investment,
         budget_levels=levels,
@@ -939,7 +1144,16 @@ def optimize_pareto(
         warnings=warnings,
         solver_stats={
             "jobKind": "pareto",
-            "paretoMetric": pareto_metric,
+            "paretoMetric": resolved_metric,
+            "requestedParetoMetric": pareto_metric,
+            "policyVersion": mp.POLICY_VERSION,
+            # 阶段 7A-1 第四次复审规格 5：顶层统计清晰分列原始嵌套声明、顶层请求、内层实参与最终生效来源
+            "requestedFlowScope": requested_flow_scope,
+            "innerPhysicalDistanceScope": inner_flow_scope,
+            "effectiveInnerPhysicalDistanceScope": effective_inner_scope,
+            "declaredPhysicalDistanceScope": raw_declared_scope,
+            "resolvedScope": outer_sources.resolved_scope,
+            "innerObjectiveWeights": dict(inner_solver_opt.get("objectiveWeights") or {}),
             "subSolves": sub_stats,
             "subSolveCount": len(sub_stats),
         },

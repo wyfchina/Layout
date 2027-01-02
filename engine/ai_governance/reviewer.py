@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Any, Mapping
 
 from engine.ai_governance import adversarial, compliance, diagnosis, knowledge, llm_adapter, numeric_guard
-from engine.ai_governance.snapshot import BOUND_HASH_KEYS, GovernanceSnapshot, build_snapshot
+from engine.ai_governance.snapshot import BOUND_HASH_KEYS, GovernanceSnapshot, build_snapshot, thaw
 from engine.parsers.case_loader import CasePackage, ScenarioPackage
 from engine.solvers.evaluator import ENGINE_VERSION, EvaluationResult, compare, evaluate_scenario
 
@@ -32,6 +32,11 @@ GATE_PENDING = "pending"
 GATE_CLEARED = "cleared"
 GATE_STALE = "stale"
 
+#: 阶段 7A-1 绑定摘要核验状态
+VERIFICATION_VERIFIED = "verified"
+VERIFICATION_STALE = "stale"
+VERIFICATION_UNVERIFIED_HISTORY = "unverified_history"
+
 
 def _now_iso() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
@@ -45,6 +50,7 @@ def _build_comparison(
     subjective_mode: str | None,
     computed_at: str | None,
     engine_version: str,
+    flow_scope: str | None = None,
 ) -> dict[str, Any] | None:
     """以基线情景为对照生成对比结论；被审情景本身是基线时不构成对比结论。"""
     baseline_id = next(
@@ -63,6 +69,7 @@ def _build_comparison(
         engine_version=engine_version,
         subjective_mode=subjective_mode,
         computed_at=computed_at,
+        flow_scope=flow_scope,
     )
     return compare([baseline_result, result], case)
 
@@ -77,8 +84,7 @@ def _deterministic_texts(module_result: Mapping[str, Any]) -> list[str]:
 
 def _default_review_id(receipt_id: str, bound_hashes: Mapping[str, Any], created_at: str) -> str:
     digest = hashlib.sha256(
-        f"{receipt_id}|{bound_hashes.get('anchorSha256')}|{bound_hashes.get('assumptionsSha256')}|"
-        f"{bound_hashes.get('layout2dViewSha256')}".encode("utf-8")
+        "|".join([receipt_id, *[str(bound_hashes.get(key)) for key in BOUND_HASH_KEYS]]).encode("utf-8")
     ).hexdigest()[:6]
     date_part = created_at[:10].replace("-", "") or "00000000"
     return f"rev-{date_part}-{digest}"
@@ -97,6 +103,7 @@ def run_review(
     payback_threshold_years: float = adversarial.DEFAULT_PAYBACK_THRESHOLD_YEARS,
     review_id: str | None = None,
     created_at: str | None = None,
+    flow_scope: str | None = None,
 ) -> dict[str, Any]:
     """执行四模块分权治理审查并返回可入库的审查回执。"""
     if mode not in llm_adapter.REVIEW_MODES:
@@ -108,6 +115,7 @@ def run_review(
         engine_version=engine_version,
         subjective_mode=subjective_mode,
         computed_at=computed_at,
+        flow_scope=flow_scope,
     )
     comparison_payload = (
         dict(comparison)
@@ -119,6 +127,7 @@ def run_review(
             subjective_mode=subjective_mode,
             computed_at=computed_at,
             engine_version=engine_version,
+            flow_scope=flow_scope,
         )
     )
     snapshot: GovernanceSnapshot = build_snapshot(
@@ -129,6 +138,7 @@ def run_review(
         subjective_mode=subjective_mode,
         computed_at=computed_at,
         engine_version=engine_version,
+        flow_scope=flow_scope,
     )
 
     modules: dict[str, Any] = {
@@ -189,6 +199,8 @@ def run_review(
         "gateStatus": gate_status({"modules": modules, "acknowledgments": {}}),
         "isStale": False,
         "boundHashes": bound_hashes,
+        "policyVersion": snapshot.receipt.get("policyVersion"),
+        "configSnapshot": thaw(snapshot.receipt.get("configSnapshot")),
         "modules": modules,
         "mandatoryFindingIds": mandatory_finding_ids({"modules": modules}),
         "acknowledgments": {},
@@ -273,18 +285,105 @@ def gate_status(review: Mapping[str, Any]) -> str:
     return GATE_PENDING if pending else GATE_CLEARED
 
 
-def is_stale(review: Mapping[str, Any], current_hashes: Mapping[str, Any]) -> bool:
-    """三项绑定摘要任一与当前情景不一致即判定历史签认过期。"""
+def _norm_hash(value: Any) -> str | None:
+    """合法 ``null`` 与空串同缺省语义。"""
+    if value is None:
+        return None
+    text = str(value)
+    return text or None
+
+
+def verification_state(review: Mapping[str, Any], current_hashes: Mapping[str, Any]) -> dict[str, Any]:
+    """判定绑定摘要核验状态（阶段 7A-1）。
+
+    - 全部依赖可核实且一致 → ``verified``（摘要一致**不等于**人工签认）；
+    - 任一已知依赖不一致（含需求覆盖文件从无到有 / 变化 / 删除）→ ``stale``；
+    - 历史缺必要摘要且无已知冲突 → ``unverified_history``（可看原结果，但不得作为
+      当前有效签认）。
+    """
     bound = review.get("boundHashes", {}) or {}
-    return any(bound.get(key) != current_hashes.get(key) for key in BOUND_HASH_KEYS)
+    conflicts: list[str] = []
+    unverified: list[str] = []
+
+    for key in BOUND_HASH_KEYS:
+        recorded = _norm_hash(bound.get(key))
+        current = _norm_hash(current_hashes.get(key))
+
+        if key == "effectiveConfigSha256":
+            if recorded is None:
+                unverified.append("历史记录缺少生效配置摘要（7A 之前写入），当前配置未核验。")
+            elif current is None:
+                unverified.append("当前情景未提供生效配置摘要，无法核验。")
+            elif recorded != current:
+                conflicts.append("生效配置摘要与当前情景不一致（周期参数、换算参数、有效来源、主观模式或有效权重已变化）。")
+            continue
+
+        if key == "demandOverrideSha256":
+            if recorded == current:
+                continue
+            if recorded is None and current is not None:
+                conflicts.append("需求覆盖文件从无到有，历史记录已失效。")
+            elif recorded is not None and current is None:
+                conflicts.append("需求覆盖文件已删除，历史记录已失效。")
+            else:
+                conflicts.append("需求覆盖文件内容已变化，历史记录已失效。")
+            continue
+
+        if recorded is None or current is None:
+            if recorded != current:
+                unverified.append(f"{key} 缺失，无法核验。")
+            continue
+        if recorded != current:
+            conflicts.append(f"{key} 与当前情景不一致。")
+
+    if conflicts:
+        status = VERIFICATION_STALE
+    elif unverified:
+        status = VERIFICATION_UNVERIFIED_HISTORY
+    else:
+        status = VERIFICATION_VERIFIED
+    return {
+        "verificationStatus": status,
+        "verificationReasons": conflicts + unverified,
+    }
+
+
+def is_stale(review: Mapping[str, Any], current_hashes: Mapping[str, Any]) -> bool:
+    """任一已知绑定摘要与当前情景不一致即判定历史签认过期。"""
+    return verification_state(review, current_hashes)["verificationStatus"] == VERIFICATION_STALE
+
+
+def can_acknowledge(review: Mapping[str, Any], current_hashes: Mapping[str, Any]) -> tuple[bool, str, str]:
+    """返回 ``(是否可签认, 阻断错误码, 中文原因)``。"""
+    state = verification_state(review, current_hashes)
+    status = state["verificationStatus"]
+    if status == VERIFICATION_VERIFIED:
+        return True, "", ""
+    reason = "；".join(state["verificationReasons"]) or "历史记录未核验。"
+    if status == VERIFICATION_STALE:
+        return False, "REVIEW_STALE", f"布局或生效配置已变更，历史签认已过期：{reason}"
+    return False, "REVIEW_UNVERIFIED", f"历史记录未核验，不能作为当前有效签认：{reason}"
 
 
 def present(review: Mapping[str, Any], current_hashes: Mapping[str, Any]) -> dict[str, Any]:
-    """返回附带动态 ``isStale`` 与展示态 ``gateStatus`` 的审查副本。"""
+    """返回附带核验状态、动态 ``isStale`` 与展示态 ``gateStatus`` 的审查副本。
+
+    保守阻断映射：``stale`` 与 ``unverified_history`` 一律展示为 ``gateStatus="stale"``，
+    使只识别三态的旧客户端同样不会把未核验历史记录当作当前有效签认。
+    """
     payload = dict(review)
-    stale = is_stale(review, current_hashes)
-    payload["isStale"] = stale
-    payload["gateStatus"] = GATE_STALE if stale else gate_status(review)
+    state = verification_state(review, current_hashes)
+    status = state["verificationStatus"]
+    payload["verificationStatus"] = status
+    payload["verificationReasons"] = state["verificationReasons"]
+    # 阶段 7A-1 第二次复审：只识别 ``isStale`` 的旧客户端必须对**未核验**记录同样阻断，
+    # 原因区分保留在 ``verificationStatus`` / ``verificationReasons``（不改变状态枚举）
+    payload["isStale"] = status != VERIFICATION_VERIFIED
+    payload["gateStatus"] = (
+        GATE_STALE if status in (VERIFICATION_STALE, VERIFICATION_UNVERIFIED_HISTORY) else gate_status(review)
+    )
+    # 阶段 7A-1 返修：未核验历史记录虽「只读保留」，但旧客户端必须按阻断处理
+    payload["isBlocked"] = status != VERIFICATION_VERIFIED
     return payload
 
 
@@ -303,6 +402,9 @@ def review_summary(review: Mapping[str, Any], current_hashes: Mapping[str, Any])
         "reviewMode": state["reviewMode"],
         "gateStatus": state["gateStatus"],
         "isStale": state["isStale"],
+        "isBlocked": state["isBlocked"],
+        "verificationStatus": state["verificationStatus"],
+        "verificationReasons": state["verificationReasons"],
         "boundHashes": state["boundHashes"],
         "mandatoryCount": len(mandatory),
         "acknowledgedCount": len(acknowledged),

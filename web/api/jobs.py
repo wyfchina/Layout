@@ -113,6 +113,10 @@ def job_view(job: dict[str, Any]) -> dict[str, Any]:
         "maxOpenCorridors": _pick("maxOpenCorridors"),
         "maxInvestment": _pick("maxInvestment"),
         "paretoMetric": _pick("paretoMetric"),
+        # 阶段 7A-1：口径策略版本、生效来源与目标分解（历史任务行为 None）
+        "policyVersion": result.get("policyVersion"),
+        "logisticsScope": result.get("logisticsScope"),
+        "objectivePolicy": result.get("objectivePolicy"),
     }
 
 
@@ -140,6 +144,7 @@ class JobManager:
         max_relocation_budget: float | None = None,
         max_relocated_count: int | None = None,
         relocation_cost_by_role: dict[str, float] | None = None,
+        flow_scope: str | None = None,
     ) -> JobState:
         """登记任务并立即返回（``queued``）；实际求解在后台线程执行。"""
         created = _now_iso()
@@ -158,6 +163,7 @@ class JobManager:
                 "maxRelocationBudget": max_relocation_budget,
                 "maxRelocatedCount": max_relocated_count,
                 "relocationCostByRole": relocation_cost_by_role,
+                "flowScope": flow_scope,
             },
             created_at=created,
             updated_at=created,
@@ -184,7 +190,8 @@ class JobManager:
         candidate_corridors: list[dict[str, Any]] | None = None,
         relocation_cost_by_role: dict[str, float] | None = None,
         max_relocated_count: int | None = None,
-        pareto_metric: str = "tvdActualPr",
+        pareto_metric: str = "auto",
+        flow_scope: str | None = None,
     ) -> JobState:
         """登记 Pareto / 备选走廊联合寻优任务（``jobKind = "pareto"``）。"""
         created = _now_iso()
@@ -206,6 +213,7 @@ class JobManager:
                 "relocationCostByRole": relocation_cost_by_role,
                 "maxRelocatedCount": max_relocated_count,
                 "paretoMetric": pareto_metric,
+                "flowScope": flow_scope,
             },
             created_at=created,
             updated_at=created,
@@ -276,7 +284,8 @@ class JobManager:
                     candidate_corridors=payload.get("candidateCorridors") or [],
                     relocation_cost_by_role=payload.get("relocationCostByRole"),
                     max_relocated_count=payload.get("maxRelocatedCount"),
-                    pareto_metric=str(payload.get("paretoMetric") or "tvdActualPr"),
+                    pareto_metric=str(payload.get("paretoMetric") or "auto"),
+                    flow_scope=payload.get("flowScope"),
                     cancel_event=state.cancel_event,
                     subjective_mode=subjective_mode,
                     mip_backend=str(payload.get("mipBackend", "auto")),
@@ -287,7 +296,9 @@ class JobManager:
                     if result.status == "cancelled":
                         state.status = "cancelled"
                         state.error_message = "任务已取消。"
-                    elif result.frontier:
+                    elif result.status == "completed":
+                        # 阶段 7A-1 第四次复审规格 12：扫描完成但无合格点（前沿为空、诊断保留在
+                        # allBudgetPoints）仍属 completed，不得误标为 failed / infeasible。
                         state.status = "completed"
                     else:
                         state.status = "failed"
@@ -304,13 +315,14 @@ class JobManager:
                     max_relocation_budget=payload.get("maxRelocationBudget"),
                     max_relocated_count=payload.get("maxRelocatedCount"),
                     relocation_cost_by_role=payload.get("relocationCostByRole"),
+                    flow_scope=payload.get("flowScope"),
                 )
                 with self._lock:
                     state.result_payload = result.to_dict()
                     if result.status == "cancelled":
                         state.status = "cancelled"
                         state.error_message = "任务已取消。"
-                    elif result.candidates:
+                    elif result.status == "completed":
                         state.status = "completed"
                     else:
                         state.status = "failed"

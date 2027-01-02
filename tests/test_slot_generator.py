@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import LEGACY_FLOW_SCOPE, with_flow_scope  # 阶段 7A-1 历史轨显式口径
 
 from engine.contracts import validate_view
 from engine.parsers.case_loader import CasePackage, ScenarioPackage, load_case
@@ -45,7 +46,8 @@ S02_SOLVER_OPT_PATH = CASE_DIR / "scenarios" / "s02_improved" / "views" / "solve
 
 @pytest.fixture(scope="module")
 def case() -> CasePackage:
-    return load_case(CASE_DIR)
+    # 阶段 7A-1 历史轨：显式 legacy_all_sum（内存副本，不改磁盘与冻结资产）
+    return with_flow_scope(load_case(CASE_DIR), LEGACY_FLOW_SCOPE)
 
 
 @pytest.fixture(scope="module")

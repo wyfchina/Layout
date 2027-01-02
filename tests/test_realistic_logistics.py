@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import LEGACY_FLOW_SCOPE, with_flow_scope  # 阶段 7A-1 历史轨显式口径
 
 from engine.parsers.case_loader import CasePackage, ScenarioPackage, load_case
 from engine.solvers.evaluator import evaluate_scenario
@@ -34,7 +35,8 @@ LOAD_FACTOR_VOLUME = 1050.0
 
 @pytest.fixture(scope="module")
 def case() -> CasePackage:
-    return load_case(BENCHMARK_CASE)
+    # 阶段 7A-1 历史轨：显式 legacy_all_sum（内存副本，不改磁盘与冻结资产）
+    return with_flow_scope(load_case(BENCHMARK_CASE), LEGACY_FLOW_SCOPE)
 
 
 @pytest.fixture(scope="module")
@@ -111,17 +113,24 @@ def test_from_to_trip_keeps_base_trips_unless_opted_in(
 def test_degenerate_identity_matches_stage1_baseline(
     case: CasePackage, scenario: ScenarioPackage
 ) -> None:
-    """η=1.0、不取整、γ=0.0 时与阶段 1 基准逐位一致（误差 < 1e-6）。"""
+    """η=1.0、不取整、γ=0.0 时与阶段 1 基准逐位一致（误差 < 1e-6）。
+
+    阶段 7A-1 迁移登记：真实物流从逐条流线排除主观关系（SU），物理总距不再含 SU；
+    原期望 ``PR+FT+SU``（s01=6189.0）→ 新期望 ``PR+FT``（s01=6090.0），
+    并断言 ``excludedSubjectiveFlowCount`` 与 ``logisticsScope``。
+    """
     baseline = evaluate_scenario(case, scenario)
     metrics = baseline.receipt["metrics"]
-    baseline_tvd = (
-        float(metrics["tvdActualPr"]) + float(metrics["tvdActualFt"]) + float(metrics["tvdActualSu"])
-    )
+    baseline_tvd = float(metrics["tvdActualPr"]) + float(metrics["tvdActualFt"])
 
     payload = evaluate_realistic_logistics(
         case, scenario, load_factor=1.0, ceil_trips=False, empty_return_ratio=0.0
     )
     assert payload["isHypothetical"] is True
+    assert payload["policyVersion"] == "7a.1"
+    assert payload["logisticsScope"]["isLegacyReplay"] is True
+    assert payload["excludedSubjectiveFlowCount"] >= 1
+    assert all(row["flowType"] != "subjective_opinion" for row in payload["flows"])
     assert payload["realistic"]["tvdTotalM"] == pytest.approx(baseline_tvd, abs=1e-6)
     assert payload["realistic"]["annualOpexTotal"] == pytest.approx(
         float(metrics["annualOpex"]), abs=1e-6
@@ -147,10 +156,10 @@ def test_empty_return_generates_reverse_trips(case: CasePackage, scenario: Scena
     payload = evaluate_realistic_logistics(
         case, scenario, load_factor=1.0, ceil_trips=False, empty_return_ratio=1.0
     )
-    subjective_rows = [row for row in payload["flows"] if row["flowType"] == "subjective_opinion"]
-    assert subjective_rows, "基准案例应至少含一条主观关系流"
-    for row in subjective_rows:
-        assert row["emptyTrips"] == pytest.approx(0.0, abs=1e-9)
+    # 阶段 7A-1 迁移登记：SU 恒不进入真实物流流线明细（原期望含主观流线行 → 新期望不含，
+    # 改由 excludedSubjectiveFlowCount 计数）
+    assert not [row for row in payload["flows"] if row["flowType"] == "subjective_opinion"]
+    assert payload["excludedSubjectiveFlowCount"] >= 1
 
     hauling_rows = [row for row in payload["flows"] if row["flowType"] != "subjective_opinion"]
     assert hauling_rows

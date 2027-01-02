@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from fastapi import APIRouter, Depends
@@ -14,12 +15,14 @@ from fastapi import APIRouter, Depends
 from engine.ai_governance import (
     BOUND_HASH_KEYS,
     acknowledge,
-    is_stale,
+    can_acknowledge,
     present,
     review_summary,
     run_review,
 )
 from engine.contracts import compute_input_hashes
+from engine.solvers.evaluator import resolve_effective_config
+from engine.solvers.metric_policy import MetricPolicyError
 from engine.storage.sqlite_store import LayoutStore
 from web.api.deps import (
     ApiError,
@@ -39,8 +42,36 @@ router = APIRouter(prefix="/api/cases", tags=["governance"])
 reviews_router = APIRouter(prefix="/api/governance/reviews", tags=["governance"])
 
 
-def _current_hashes(ref: ScenarioRef) -> dict[str, Any]:
-    return compute_input_hashes(ref.package.case_dir, ref.scenario.scenario_dir)
+def _current_hashes(ref: ScenarioRef, review: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """当前绑定摘要（含阶段 7A-1 生效配置摘要）。
+
+    给出 ``review`` 时按其记录的调用级覆盖（``configSnapshot.callOverrides``）复算，
+    使「同一配置 + 当前输入」与历史记录逐位可比；历史记录无该字段时按当前默认口径
+    解析。当前输入无法解析出生效来源时（``MetricPolicyError``）不抛错，返回缺省生效
+    配置摘要，由核验判定给出「未核验」原因，避免整体拦截历史案例的展示。
+    """
+    overrides: Mapping[str, Any] = {}
+    if review is not None:
+        snapshot = review.get("configSnapshot") or {}
+        overrides = snapshot.get("callOverrides") or {}
+
+    config_sha256: str | None = None
+    try:
+        config = resolve_effective_config(
+            ref.package,
+            ref.scenario,
+            subjective_mode=overrides.get("subjectiveMode"),
+            flow_scope=overrides.get("flowScope"),
+        )
+        config_sha256 = config["effectiveConfigSha256"]
+    except MetricPolicyError:
+        config_sha256 = None
+
+    return compute_input_hashes(
+        ref.package.case_dir,
+        ref.scenario.scenario_dir,
+        effective_config_sha256=config_sha256,
+    )
 
 
 @router.post("/{case_id}/scenarios/{scenario_id}/governance/review", status_code=201)
@@ -63,12 +94,13 @@ def create_governance_review(
             mode=body.mode,
             subjective_mode=mode,
             created_at=now_iso(),
+            flow_scope=body.flowScope,
         )
     except ValueError as exc:
         raise ApiError(400, "INVALID_PARAMETER", str(exc)) from exc
 
     store.save_governance_review(review)
-    return present(review, _current_hashes(ref))
+    return present(review, _current_hashes(ref, review))
 
 
 @router.get("/{case_id}/scenarios/{scenario_id}/governance/reviews")
@@ -81,14 +113,16 @@ def list_governance_reviews(
     """按时间倒序返回审查摘要，并对比当前哈希实时标注 ``isStale``。"""
     locator = resolve_case(settings, case_id)
     ref = resolve_scenario(locator, scenario_id)
-    current = _current_hashes(ref)
+    default_current = _current_hashes(ref)
 
     rows = store.list_governance_reviews(case_id, scenario_id)
     return {
         "caseId": case_id,
         "scenarioId": scenario_id,
-        "currentHashes": {key: current.get(key) for key in BOUND_HASH_KEYS},
-        "reviews": [review_summary(row["payload"], current) for row in rows],
+        "currentHashes": {key: default_current.get(key) for key in BOUND_HASH_KEYS},
+        "reviews": [
+            review_summary(row["payload"], _current_hashes(ref, row["payload"])) for row in rows
+        ],
     }
 
 
@@ -109,7 +143,7 @@ def get_governance_review(
 
     locator = resolve_case(settings, row["caseId"])
     ref = resolve_scenario(locator, row["scenarioId"])
-    return present(row["payload"], _current_hashes(ref))
+    return present(row["payload"], _current_hashes(ref, row["payload"]))
 
 
 @reviews_router.post("/{review_id}/acknowledge")
@@ -128,12 +162,13 @@ def acknowledge_finding(
     review = row["payload"]
     locator = resolve_case(settings, row["caseId"])
     ref = resolve_scenario(locator, row["scenarioId"])
-    current = _current_hashes(ref)
-    if is_stale(review, current):
+    current = _current_hashes(ref, review)
+    allowed, error_code, reason = can_acknowledge(review, current)
+    if not allowed:
         raise ApiError(
             409,
-            "REVIEW_STALE",
-            "布局已变更，历史签认已过期，请重新发起治理审查后再签认。",
+            error_code,
+            reason or "布局已变更，历史签认已过期，请重新发起治理审查后再签认。",
         )
 
     try:

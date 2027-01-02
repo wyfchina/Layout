@@ -31,11 +31,17 @@ from dataclasses import dataclass, field
 from typing import Any, Sequence
 
 from engine.contracts import compute_input_hashes, sha256_bytes
-from engine.parsers.case_loader import CasePackage, ScenarioPackage
+from engine.parsers.case_loader import CasePackage, ScenarioPackage, resolve_effective_demand
 from engine.solvers import geometry as geo
+from engine.solvers import metric_policy as mp
 from engine.solvers import metrics as mx
 from engine.solvers import routing as rt
-from engine.solvers.evaluator import ENGINE_VERSION, EvaluationResult, evaluate_scenario
+from engine.solvers.evaluator import (
+    ENGINE_VERSION,
+    EvaluationResult,
+    assert_complete_period_conversion,
+    evaluate_scenario,
+)
 
 AREA_EPS = 1e-6
 DIST_EPS = 1e-9
@@ -52,6 +58,14 @@ DEFAULT_MAX_ITERATIONS = 300
 TABU_TENURE = 7
 
 OptionKey = tuple[str, str, float]
+
+
+class GurobiBackendUnavailableError(RuntimeError):
+    """显式要求 ``mip_backend="gurobi"`` 但该后端不可用 / 运行期失败。
+
+    显式指定后端时**不得**静默回退到 CP-SAT 并把替代求解器的结果记作该后端通过；
+    ``mip_backend="auto"`` 仍允许平稳回退并在 ``solver_stats`` 记录回退原因。
+    """
 
 
 # ---------------------------------------------------------------------------
@@ -107,6 +121,8 @@ class FlowRouting:
     equipment: dict[str, Any] | None
     waypoints: list[str]
     intensity: float
+    #: 阶段 7A-1：物理流线（PR/FT）与主观关系（SU）分列，权重与交叉冲突按此区分
+    is_physical: bool = True
     constant: FlowLeg | None = None
     by_from: dict[OptionKey, FlowLeg] | None = None
     by_to: dict[OptionKey, FlowLeg] | None = None
@@ -163,6 +179,10 @@ class OptimizationCandidate:
     objective: dict[str, Any]
     delta_vs_baseline: dict[str, Any]
     proxy_score: float | None = None
+    #: 阶段 7A-1 返修：目标依赖流线不可达的候选得分不可信，不得作为推荐方案
+    is_eligible_for_recommendation: bool = True
+    ineligible_reasons: list[str] = field(default_factory=list)
+    unreachable_objective_flows: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         receipt = self.evaluation.receipt
@@ -179,6 +199,9 @@ class OptimizationCandidate:
             "crossingSummary": self.crossing["summary"],
             "objective": self.objective,
             "deltaVsBaseline": self.delta_vs_baseline,
+            "isEligibleForRecommendation": self.is_eligible_for_recommendation,
+            "ineligibleReasons": list(self.ineligible_reasons),
+            "unreachableObjectiveFlows": list(self.unreachable_objective_flows),
             "kpiCounts": _kpi_counts(self.evaluation),
             "warnings": list(self.evaluation.warnings),
         }
@@ -199,6 +222,10 @@ class OptimizationResult:
     baseline: dict[str, Any] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     solver_stats: dict[str, Any] = field(default_factory=dict)
+    #: 阶段 7A-1：口径策略版本、生效来源与目标分解策略
+    policy_version: str = mp.POLICY_VERSION
+    logistics_scope: dict[str, Any] = field(default_factory=dict)
+    objective_policy: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -209,6 +236,9 @@ class OptimizationResult:
             "topN": self.top_n,
             "status": self.status,
             "elapsedSec": round(self.elapsed_sec, 6),
+            "policyVersion": self.policy_version,
+            "logisticsScope": dict(self.logistics_scope),
+            "objectivePolicy": dict(self.objective_policy),
             "baseline": self.baseline,
             "candidates": [c.to_dict() for c in self.candidates],
             "warnings": list(self.warnings),
@@ -271,17 +301,76 @@ class AssignmentModel:
         max_relocation_budget: float | None = None,
         max_relocated_count: int | None = None,
         relocation_cost_by_role: dict[str, float] | None = None,
+        flow_scope: str | None = None,
     ):
         self.case = case
         self.scenario = scenario
         self.solver_opt = solver_opt
-        self.anchors = case.anchors
+        self.anchors = resolve_effective_demand(case, scenario)
         self.case_meta = case.case_meta
         self.layout = scenario.layout
         self.graph = rt.RoadGraph(self.layout)
         self.blocking = rt.blocking_obstacles(self.layout)
 
-        self.weights = {k: float(v) for k, v in dict(solver_opt["objectiveWeights"]).items()}
+        # 阶段 7A-1：寻优属「需确定来源的动作」——需要物理来源时来源未定即在建模前抛结构化
+        # 错误，由接口层转 422；代理目标、模型系数、启发式评分与权威复核共用同一来源与权重。
+        # 纯主观目标不依赖物理来源：物理来源歧义与缺换算都不得阻断它。
+        self.sources = mp.resolve_effective_logistics_sources(
+            self.anchors,
+            self.case_meta,
+            scenario_scope=str(solver_opt.get("physicalDistanceScope") or "") or None,
+            request_scope=flow_scope,
+            require_resolved_physical=False,
+        )
+        requested_weights = dict(solver_opt.get("objectiveWeights") or {})
+        # 阶段 7A-1 第三次复审规范建议 2：生效目标及其依赖只解析一次，供目标分解、
+        # 物理依赖判定与资格判断共用（接口预检与 Pareto 外层经同一入口）。
+        self.effective_objective = mp.resolve_effective_objective(requested_weights)
+        # 阶段 7A-1 第二次复审第 7 项：目标分解必须按**生效目标口径**（纯主观目标不得因物理来源
+        # 存在而被标成 mixed），与对外记录的 ``objective_scope`` 保持一致。
+        policy_scope = self.sources.resolved_scope
+        if not self.sources.is_legacy_replay and not self.effective_objective.needs_physical_source:
+            policy_scope = mp.SCOPE_SUBJECTIVE_ONLY
+        self.objective_policy = mp.resolve_objective_policy(
+            resolved_scope=policy_scope,
+            active_physical_flow_types=self.sources.active_physical_flow_types,
+            requested_weights=requested_weights,
+            is_legacy_replay=self.sources.is_legacy_replay,
+            subjective_available=bool(self.sources.active_sources.get(mp.SUBJECTIVE_OPINION)),
+            sources_reason_code=self.sources.reason_code,
+            requested_scope=self.sources.requested_scopes.get("effectiveRequested"),
+        )
+        subjective_requested = self.effective_objective.requests_subjective
+        #: 生效目标是否依赖物理流线（纯主观目标不需要完整物理口径，也不需要确定物理来源）
+        # 阶段 7A-1 第二次复审第 7 项：按**请求权重**判定，避免策略层静默把物理权重改成 0 后
+        # 继续求解（混合目标必须明确或拒绝）。
+        self.objective_needs_physical = bool(
+            self.sources.is_legacy_replay
+            or self.effective_objective.needs_physical_source
+        )
+        # 物理权重被请求但当前没有可解析的物理来源：必须**显式记录**（不得静默丢弃）。
+        # 来源歧义（PR/FT 未确认）时由下方 AMBIGUOUS_PR_FT_OVERLAP 直接拒绝；
+        # 完全没有物理流线时保留候选，但明确标注物理权重未生效。
+        self.physical_weight_dropped = bool(
+            self.objective_needs_physical
+            and not self.sources.active_physical_flow_types
+            and not self.sources.is_legacy_replay
+        )
+        if self.objective_needs_physical:
+            assert_complete_period_conversion(
+                case, scenario, subjective_mode=subjective_mode, action="自动排布寻优"
+            )
+        if self.sources.requires_user_choice and (
+            self.objective_needs_physical or not subjective_requested
+        ):
+            raise mp.MetricPolicyError(
+                mp.CODE_AMBIGUOUS_PR_FT_OVERLAP,
+                "同时存在工艺路线与起止趟次且尚未确认互不重叠：请显式选择仅 PR / 仅 FT，"
+                "或在案例设置中确认两者互不重叠后再执行自动排布。",
+                details=self.sources.to_dict(),
+            )
+        #: 生效权重（含 ``subjectivePreference``）；历史键名保持不变
+        self.weights = self.objective_policy.effective_weights()
         self.rotations = [float(r) for r in solver_opt["allowedRotationsDeg"]]
         self.slots = {str(s["slotId"]): s for s in solver_opt["candidateSlots"]}
         self.slot_order = [str(s["slotId"]) for s in solver_opt["candidateSlots"]]
@@ -314,12 +403,19 @@ class AssignmentModel:
         self.placements = {str(p["targetRef"]["id"]): p for p in self.layout.get("placements", [])}
         self.floor = geo.to_points(self.layout["floorBoundary"])
         self.obstacles = [geo.to_points(o["polygon"]) for o in self.layout.get("obstacles", [])]
+        # 阶段 7A-1：硬约束规则统一走生效判定（缺省 isActive 视为启用；停用规则仍在台账）
+        self.all_spatial_rules = list(self.anchors.get("spatialConstraintRules", []))
         self.hard_rules = [
             rule
-            for rule in self.anchors.get("spatialConstraintRules", [])
+            for rule in mp.iter_effective_spatial_rules(self.anchors)
             if str(rule.get("severity")) == "hard_gate"
         ]
         self.warnings: list[str] = []
+        if getattr(self, "physical_weight_dropped", False):
+            self.warnings.append(
+                "目标请求了物理距离 / 工时 / 交叉权重，但当前没有可解析的物理物流来源："
+                "物理权重未生效（已显式记录，未静默丢弃）。"
+            )
 
         for role_id in self.movable_order:
             if role_id not in self.placements:
@@ -470,10 +566,24 @@ class AssignmentModel:
 
     def _build_routings(self, subjective_mode: str | None) -> list[FlowRouting]:
         equipments = {str(e["id"]): e for e in self.anchors.get("handlingEquipmentProfiles", [])}
-        computed_flows, _aggregates, warnings = mx.compute_flow_states(
+        computed_flows, _aggregates, warnings, _applied, _errors = mx.compute_flow_states_detailed(
             self.anchors, self.case_meta, subjective_mode=subjective_mode
         )
         self.warnings.extend(warnings)
+
+        allowed_physical = set(self.sources.active_physical_flow_types)
+        include_subjective = (
+            self.sources.is_legacy_replay or self.objective_policy.subjective_weight > 0
+        )
+        computed_flows = [
+            flow
+            for flow in computed_flows
+            if (
+                flow.flow_type in allowed_physical
+                if flow.flow_type != mp.SUBJECTIVE_OPINION
+                else include_subjective
+            )
+        ]
 
         cache: dict[tuple[Any, ...], FlowLeg] = {}
         routings: list[FlowRouting] = []
@@ -529,6 +639,7 @@ class AssignmentModel:
                 equipment=equipment,
                 waypoints=waypoints,
                 intensity=float(flow.intensity),
+                is_physical=flow.flow_type != mp.SUBJECTIVE_OPINION,
             )
 
             from_movable = flow.from_role_id in self.movable_penalties
@@ -572,22 +683,122 @@ class AssignmentModel:
 
     # -- 代理目标（与权威目标逐项同口径） ---------------------------------
 
+    def tvd_weight_for(self, routing: FlowRouting) -> float:
+        """物理距离项只算选定来源；``subjectivePreference`` 只作用主观关系（SU）。"""
+        policy = self.objective_policy
+        return policy.physical_weight if routing.is_physical else policy.subjective_weight
+
+    def hours_weight_for(self, routing: FlowRouting) -> float:
+        """工时项只作用于有效物理来源（SU 无搬运设备，不产生工时）。"""
+        if not routing.is_physical or routing.equipment is None:
+            return 0.0
+        return self.objective_policy.handling_hours_weight
+
+    @property
+    def crossing_routings(self) -> list[FlowRouting]:
+        """交叉冲突按同一物理流集合统计（历史复现口径含 SU）。"""
+        if self.sources.is_legacy_replay:
+            return list(self.routings)
+        return [routing for routing in self.routings if routing.is_physical]
+
+    @property
+    def objective_scope(self) -> str | None:
+        """对外记录的生效口径：纯主观目标记 ``subjective_only``（不得记成 ``mixed``）。"""
+        if not self.objective_needs_physical and self.objective_policy.subjective_weight > 0:
+            return mp.SCOPE_SUBJECTIVE_ONLY
+        return self.sources.resolved_scope
+
+    @property
+    def evaluation_flow_scope(self) -> str | None:
+        """基线 / 候选权威复核使用的来源。
+
+        阶段 7A-1 第四次复审规格 2：
+        - 若用户或配置**显式指定了具体物理来源**（如 ``ft_only``），即使该来源为空，
+          也必须原样返回该显式来源，严禁返回 ``None`` 导致 ``evaluate_scenario``
+          退回 ``auto`` 模式误按 PR 核算成本；
+        - 仅在来源歧义未确认（``requires_user_choice``）时返回 ``None``。
+        """
+        sources = self.sources
+        if getattr(sources, "requires_user_choice", False):
+            return None
+        effective_requested = sources.requested_scopes.get("effectiveRequested")
+        if effective_requested in (
+            mp.SCOPE_PR_ONLY,
+            mp.SCOPE_FT_ONLY,
+            mp.SCOPE_PHYSICAL_PR_FT,
+            mp.SCOPE_LEGACY_ALL_SUM,
+        ):
+            return str(effective_requested)
+        resolved = sources.resolved_scope
+        return resolved if resolved in mp.REQUESTABLE_SCOPES else None
+
+    @property
+    def objective_dependent_flow_types(self) -> frozenset[str]:
+        """当前有效目标**依赖**的流线类型（不可达只阻断依赖它的目标，不跨口径连坐）。"""
+        policy = self.objective_policy
+        types: set[str] = set()
+        if self.sources.is_legacy_replay:
+            types.update(mp.PHYSICAL_FLOW_TYPES)
+            types.add(mp.SUBJECTIVE_OPINION)
+            return frozenset(types)
+        if policy.physical_weight > 0 or policy.handling_hours_weight > 0 or policy.crossings_weight > 0:
+            types.update(self.sources.active_physical_flow_types)
+        if policy.subjective_weight > 0:
+            types.add(mp.SUBJECTIVE_OPINION)
+        return frozenset(types)
+
+    def objective_dependent_unreachable(
+        self, assignment: dict[str, PlacementOption]
+    ) -> list[dict[str, Any]]:
+        """该指派下「目标依赖集合」中的不可达流线（含任何候选都无法连通者）。"""
+        dependent = self.objective_dependent_flow_types
+        items: list[dict[str, Any]] = []
+        for routing in self.routings:
+            if routing.flow.flow_type not in dependent:
+                continue
+            if routing.leg(assignment).reachable:
+                continue
+            items.append(
+                {
+                    "flowId": routing.flow.flow_id,
+                    "flowCode": routing.flow.flow_code,
+                    "flowType": routing.flow.flow_type,
+                    "alwaysUnreachable": bool(routing.always_unreachable),
+                }
+            )
+        return items
+
     def proxy_objective(self, assignment: dict[str, PlacementOption]) -> dict[str, Any]:
-        """按与权威回执完全一致的口径计算加权目标（仅用于搜索引导与排序）。"""
-        tvd_actual = 0.0
+        """按与权威回执完全一致的口径计算加权目标（仅用于搜索引导与排序）。
+
+        阶段 7A-1：物理距离与主观评分分列，``score`` 为统一目标分解的总分；
+        不可达流线按物理 / 主观分列，并标注目标是否因此不完整。
+        """
+        physical_tvd = 0.0
+        subjective_tvd = 0.0
         handling_hours = 0.0
         unreachable = 0
+        unreachable_physical = 0
+        unreachable_subjective = 0
         flows: list[_PseudoFlow] = []
         for routing in self.routings:
             leg = routing.leg(assignment)
             if not leg.reachable:
                 unreachable += 1
+                if routing.is_physical:
+                    unreachable_physical += 1
+                else:
+                    unreachable_subjective += 1
                 continue
-            tvd_actual += routing.intensity * leg.distance_m
-            if routing.equipment is not None:
-                handling_hours += (
-                    routing.intensity * mx.trip_time_seconds(leg.distance_m, routing.equipment) / 3600.0
-                )
+            contribution = routing.intensity * leg.distance_m
+            if routing.is_physical:
+                physical_tvd += contribution
+                if routing.equipment is not None:
+                    handling_hours += (
+                        routing.intensity * mx.trip_time_seconds(leg.distance_m, routing.equipment) / 3600.0
+                    )
+            else:
+                subjective_tvd += contribution
             flows.append(
                 _PseudoFlow(
                     flow_id=routing.flow.flow_id,
@@ -602,26 +813,52 @@ class AssignmentModel:
                 )
             )
         crossings = (
-            int(mx.compute_crossings(flows, self.graph.edges)["summary"]["totalConflicts"]) if flows else 0
+            int(
+                mx.compute_crossings(
+                    flows,
+                    self.graph.edges,
+                    active_flow_types=self.sources.active_physical_flow_types,
+                    legacy_include_subjective=self.sources.is_legacy_replay,
+                )["summary"]["totalConflicts"]
+            )
+            if flows
+            else 0
         )
         relocation = sum(
             self.movable_penalties[role_id]
             for role_id, option in assignment.items()
             if option.is_relocated
         )
+        policy = self.objective_policy
         score = (
-            self.weights["tvdActual"] * tvd_actual
-            + self.weights["handlingHours"] * handling_hours
-            + self.weights["crossings"] * crossings
-            + self.weights["relocationPenalty"] * relocation
+            policy.physical_weight * physical_tvd
+            + policy.subjective_weight * subjective_tvd
+            + policy.handling_hours_weight * handling_hours
+            + policy.crossings_weight * crossings
+            + policy.relocation_penalty_weight * relocation
         )
         return {
             "score": score,
-            "tvdActual": tvd_actual,
+            # 兼容键：历史混加口径（物理 + 主观），新代码请用分项
+            "tvdActual": physical_tvd + subjective_tvd,
+            "physicalDistance": physical_tvd,
+            "subjectivePreference": subjective_tvd,
             "handlingHours": handling_hours,
             "crossings": crossings,
             "relocationPenalty": relocation,
             "unreachableFlows": unreachable,
+            "unreachablePhysicalFlows": unreachable_physical,
+            "unreachableSubjectiveFlows": unreachable_subjective,
+            "objectiveIncomplete": bool(self.objective_dependent_unreachable(assignment)),
+            "objectiveBreakdown": mp.build_objective_breakdown(
+                physical_tvd=physical_tvd,
+                subjective_tvd=subjective_tvd,
+                handling_hours=handling_hours,
+                crossings=float(crossings),
+                relocation_penalty=float(relocation),
+                policy=policy,
+                period_unit=self.case_meta.get("evaluationPeriod"),
+            ),
         }
 
     def hard_violations(self, assignment: dict[str, PlacementOption]) -> int:
@@ -636,6 +873,8 @@ class AssignmentModel:
                 if frozenset({key_a, key_b}) in self.conflicts:
                     problems += 1
         for routing in self.routings:
+            if routing.flow.flow_type not in self.objective_dependent_flow_types:
+                continue
             if routing.always_unreachable:
                 continue
             if not routing.leg(assignment).reachable:
@@ -781,7 +1020,24 @@ def _solve_cp_sat(
             is_forward = _edge_direction(edge_endpoints, edge_id, leg.node_path, position)
             _add(forward if is_forward else reverse, (index, edge_id), var)
 
+    def _leg_cost(routing: FlowRouting, leg: FlowLeg) -> float:
+        """阶段 7A-1：物理距离项只算选定来源，主观项只作用 SU，工时只算物理流。"""
+        cost = model.tvd_weight_for(routing) * routing.intensity * leg.distance_m
+        hours_weight = model.hours_weight_for(routing)
+        if hours_weight > 0 and routing.equipment is not None:
+            cost += (
+                hours_weight
+                * routing.intensity
+                * mx.trip_time_seconds(leg.distance_m, routing.equipment)
+                / 3600.0
+            )
+        return cost
+
     for routing in model.routings:
+        if routing.flow.flow_type not in model.objective_dependent_flow_types:
+            # 阶段 7A-1 第四次复审规格 10：非目标依赖流线（如纯主观求解下仅用于经济估算的物理流）
+            # 不得施加路径可达性硬禁止约束，避免更换经济来源使纯主观可行解变成 infeasible。
+            continue
         if routing.always_unreachable:
             # 任何指派下都不可达（端点未放置或通道图不连通）：既不计入目标，也不产生禁止约束
             continue
@@ -789,14 +1045,7 @@ def _solve_cp_sat(
         if routing.constant is not None:
             leg = routing.constant
             if leg.reachable:
-                constant += model.weights["tvdActual"] * routing.intensity * leg.distance_m
-                if routing.equipment is not None:
-                    constant += (
-                        model.weights["handlingHours"]
-                        * routing.intensity
-                        * mx.trip_time_seconds(leg.distance_m, routing.equipment)
-                        / 3600.0
-                    )
+                constant += _leg_cost(routing, leg)
                 _register_leg(index, leg, None)
         elif routing.by_pair is not None:
             for (key_from, key_to), leg in routing.by_pair.items():
@@ -804,14 +1053,7 @@ def _solve_cp_sat(
                     cp.Add(x[key_from] + x[key_to] <= 1)
                     continue
                 var = y_var(key_from, key_to)
-                objective[var] += model.weights["tvdActual"] * routing.intensity * leg.distance_m
-                if routing.equipment is not None:
-                    objective[var] += (
-                        model.weights["handlingHours"]
-                        * routing.intensity
-                        * mx.trip_time_seconds(leg.distance_m, routing.equipment)
-                        / 3600.0
-                    )
+                objective[var] += _leg_cost(routing, leg)
                 _register_leg(index, leg, var)
         else:
             legs = routing.by_from if routing.by_from is not None else routing.by_to
@@ -820,14 +1062,7 @@ def _solve_cp_sat(
                 if not leg.reachable:
                     cp.Add(x[key] == 0)
                     continue
-                objective[x[key]] += model.weights["tvdActual"] * routing.intensity * leg.distance_m
-                if routing.equipment is not None:
-                    objective[x[key]] += (
-                        model.weights["handlingHours"]
-                        * routing.intensity
-                        * mx.trip_time_seconds(leg.distance_m, routing.equipment)
-                        / 3600.0
-                    )
+                objective[x[key]] += _leg_cost(routing, leg)
                 _register_leg(index, leg, x[key])
 
     # 搬迁惩罚：离开原位（位置或朝向变化）才计费
@@ -837,7 +1072,7 @@ def _solve_cp_sat(
             continue
         for option in model.options[role_id]:
             if option.is_relocated:
-                objective[x[option.key]] += model.weights["relocationPenalty"] * penalty
+                objective[x[option.key]] += model.objective_policy.relocation_penalty_weight * penalty
 
     # 混行与逆流交叉冲突：按边存在性线性化
     def _expr(const: float, coefs: dict[Any, float]) -> Any:
@@ -855,14 +1090,22 @@ def _solve_cp_sat(
         for conflict_kind in ("mixed", "counter"):
             if conflict_kind == "mixed":
                 class_buckets = (
-                    [routing.index for routing in model.routings if routing.spec.transport_mode in mx.HEAVY_TRANSPORT_MODES],
-                    [routing.index for routing in model.routings if routing.spec.transport_mode in mx.LIGHT_TRANSPORT_MODES],
+                    [
+                        routing.index
+                        for routing in model.crossing_routings
+                        if routing.spec.transport_mode in mx.HEAVY_TRANSPORT_MODES
+                    ],
+                    [
+                        routing.index
+                        for routing in model.crossing_routings
+                        if routing.spec.transport_mode in mx.LIGHT_TRANSPORT_MODES
+                    ],
                 )
                 buckets = (presence, presence)
             else:
                 class_buckets = (
-                    [routing.index for routing in model.routings],
-                    [routing.index for routing in model.routings],
+                    [routing.index for routing in model.crossing_routings],
+                    [routing.index for routing in model.crossing_routings],
                 )
                 buckets = (forward, reverse)
             flags: list[Any] = []
@@ -884,7 +1127,16 @@ def _solve_cp_sat(
             cp.Add(conflict <= flags[0])
             cp.Add(conflict <= flags[1])
             cp.Add(conflict >= flags[0] + flags[1] - 1)
-            objective[conflict] += model.weights["crossings"]
+            objective[conflict] += model.objective_policy.crossings_weight
+
+    # 阶段 7A-1：整数缩放误差单列（CP-SAT 只接受整数系数）
+    scaling_error = max(
+        (
+            abs(coef * OBJECTIVE_SCALE - round(coef * OBJECTIVE_SCALE)) / OBJECTIVE_SCALE
+            for coef in [*objective.values(), constant]
+        ),
+        default=0.0,
+    )
 
     cp.Minimize(
         sum(int(round(coef * OBJECTIVE_SCALE)) * var for var, coef in objective.items())
@@ -933,7 +1185,15 @@ def _solve_cp_sat(
         # no-good 排除割：禁止再次选出同一套指派
         cp.Add(sum(x[option.key] for option in assignment.values()) <= len(assignment) - 1)
 
-    return solutions, {"backend": "ortools_cp_sat", "rounds": stats}
+    return solutions, {
+        "backend": "ortools_cp_sat",
+        "rounds": stats,
+        "integerScaling": {
+            "scale": OBJECTIVE_SCALE,
+            "maxAbsCoefficientError": round(float(scaling_error), 9),
+        },
+        "solveStatus": "exact" if all(item.get("status") == "OPTIMAL" for item in stats) else "heuristic_or_partial",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1121,26 +1381,42 @@ def _pct(base: float, candidate: float) -> float | None:
     return (candidate - base) / base * 100.0
 
 
+def _metric_available(result: EvaluationResult, metric_key: str) -> bool:
+    """该指标在本次权威回执中是否**数据完整**（来源存在且无不可达 / 换算缺失）。"""
+    summary = result.receipt.get("metricSummary") or {}
+    entry = (summary.get("metricAvailability") or {}).get(metric_key)
+    if isinstance(entry, dict):
+        return bool(entry.get("available", True))
+    return len(result.receipt.get("unreachableFlows") or []) == 0
+
+
 def _delta_vs_baseline(
     baseline: EvaluationResult,
     baseline_crossings: int,
     candidate: EvaluationResult,
     candidate_crossings: int,
 ) -> dict[str, Any]:
+    """候选相对基线的差值。
+
+    阶段 7A-1 返修：经济性只按**物理口径数据完整**判定（纯主观 / 缺换算 / 部分不可达时
+    年节约与百分比一律为空）；分项距离差值同样要求该指标数据完整，避免把部分结果当结论。
+    """
     bm = baseline.receipt["metrics"]
     cm = candidate.receipt["metrics"]
-    base_complete = len(baseline.receipt["unreachableFlows"]) == 0
-    cand_complete = len(candidate.receipt["unreachableFlows"]) == 0
-    comparable = base_complete and cand_complete
+    pr_ok = _metric_available(baseline, "tvdActualPr") and _metric_available(candidate, "tvdActualPr")
+    ft_ok = _metric_available(baseline, "tvdActualFt") and _metric_available(candidate, "tvdActualFt")
+    comparable = _metric_available(baseline, "annualOpex") and _metric_available(candidate, "annualOpex")
     base_counts = _kpi_counts(baseline)
     cand_counts = _kpi_counts(candidate)
     return {
-        "tvdActualPrPct": _pct(bm["tvdActualPr"], cm["tvdActualPr"]),
-        "tvdEuclidPrPct": _pct(bm["tvdEuclidPr"], cm["tvdEuclidPr"]),
-        "tvdActualFtPct": _pct(bm["tvdActualFt"], cm["tvdActualFt"]),
+        "tvdActualPrPct": _pct(bm["tvdActualPr"], cm["tvdActualPr"]) if pr_ok else None,
+        "tvdEuclidPrPct": _pct(bm["tvdEuclidPr"], cm["tvdEuclidPr"]) if pr_ok else None,
+        "tvdActualFtPct": _pct(bm["tvdActualFt"], cm["tvdActualFt"]) if ft_ok else None,
         "aisleEffectivenessPrDeltaPct": (
             cm["aisleEffectivenessPrPct"] - bm["aisleEffectivenessPrPct"]
-            if cm["aisleEffectivenessPrPct"] is not None and bm["aisleEffectivenessPrPct"] is not None
+            if pr_ok
+            and cm["aisleEffectivenessPrPct"] is not None
+            and bm["aisleEffectivenessPrPct"] is not None
             else None
         ),
         "annualOpexSaving": (bm["annualOpex"] - cm["annualOpex"]) if comparable else None,
@@ -1148,35 +1424,140 @@ def _delta_vs_baseline(
         "crossingConflictsDelta": candidate_crossings - baseline_crossings,
         "hardGateViolationsDelta": cand_counts["hardGateViolations"] - base_counts["hardGateViolations"],
         "unreachableFlowsDelta": cand_counts["unreachableFlows"] - base_counts["unreachableFlows"],
+        "economicsAvailable": comparable,
     }
 
 
 def authoritative_objective(
     result: EvaluationResult,
     crossing: dict[str, Any],
-    weights: dict[str, float],
-    relocation_penalty: float,
+    weights: dict[str, float] | None = None,
+    relocation_penalty: float = 0.0,
+    *,
+    policy: mp.ObjectivePolicy | None = None,
+    sources: mp.EffectiveLogisticsSources | None = None,
 ) -> dict[str, Any]:
-    """按权威回执与交叉冲突重算加权目标（与求解器代理目标同口径）。"""
+    """按权威回执与交叉冲突重算加权目标（与求解器代理目标同口径）。
+
+    阶段 7A-1：物理距离项只算生效来源（``sources.active_physical_flow_types``），
+    主观项只作用 SU，工时取权威回执的有效物理工时，交叉冲突取同一物理流集合；
+    输出 ``objectiveBreakdown``（分项原值 / 单位 / 权重 / 加权贡献 / 占比 / 尺度提示）。
+
+    ``policy`` / ``sources`` 缺省时按历史混加口径计算（仅用于兼容旧调用方）。
+    """
     metrics = result.receipt["metrics"]
-    tvd_actual = float(metrics["tvdActualPr"]) + float(metrics["tvdActualFt"]) + float(metrics["tvdActualSu"])
+    pr = float(metrics["tvdActualPr"])
+    ft = float(metrics["tvdActualFt"])
+    su = float(metrics["tvdActualSu"])
     handling_hours = float(sum(metrics["handlingHoursByEquipment"].values()))
     crossings = int(crossing["summary"]["totalConflicts"])
-    score = (
-        weights["tvdActual"] * tvd_actual
-        + weights["handlingHours"] * handling_hours
-        + weights["crossings"] * crossings
-        + weights["relocationPenalty"] * relocation_penalty
+
+    if policy is None or sources is None:
+        legacy_weights = dict(weights or {})
+        tvd_actual = pr + ft + su
+        score = (
+            float(legacy_weights.get("tvdActual", 0.0)) * tvd_actual
+            + float(legacy_weights.get("handlingHours", 0.0)) * handling_hours
+            + float(legacy_weights.get("crossings", 0.0)) * crossings
+            + float(legacy_weights.get("relocationPenalty", 0.0)) * relocation_penalty
+        )
+        return {
+            "score": score,
+            "terms": {
+                "tvdActual": tvd_actual,
+                "handlingHours": handling_hours,
+                "crossings": crossings,
+                "relocationPenalty": relocation_penalty,
+            },
+            "weights": legacy_weights,
+            "effectiveObjectiveMode": mp.OBJECTIVE_MODE_LEGACY_ALL_SUM,
+            "isLegacyReplay": True,
+        }
+
+    active = set(sources.active_physical_flow_types)
+    physical_tvd = (pr if mp.PROCESS_ROUTING in active else 0.0) + (
+        ft if mp.FROM_TO_TRIP in active else 0.0
+    )
+    subjective_tvd = su if (policy.subjective_weight > 0 or policy.is_legacy_replay) else 0.0
+    breakdown = mp.build_objective_breakdown(
+        physical_tvd=physical_tvd,
+        subjective_tvd=subjective_tvd,
+        handling_hours=handling_hours,
+        crossings=float(crossings),
+        relocation_penalty=float(relocation_penalty),
+        policy=policy,
+        period_unit=(result.receipt.get("configSnapshot") or {}).get("evaluationPeriod"),
     )
     return {
-        "score": score,
+        "score": float(breakdown["totalScore"]),
         "terms": {
-            "tvdActual": tvd_actual,
+            # 兼容键：历史混加口径
+            "tvdActual": physical_tvd + subjective_tvd,
+            "physicalDistance": physical_tvd,
+            "subjectivePreference": subjective_tvd,
             "handlingHours": handling_hours,
             "crossings": crossings,
             "relocationPenalty": relocation_penalty,
         },
-        "weights": dict(weights),
+        "weights": policy.effective_weights(),
+        "requestedWeights": dict(policy.requested_weights),
+        "objectiveBreakdown": breakdown,
+        "effectiveObjectiveMode": policy.mode,
+        "defaultSubjectiveWeightApplied": policy.default_subjective_weight_applied,
+        "isLegacyReplay": policy.is_legacy_replay,
+        "policyVersion": mp.POLICY_VERSION,
+    }
+
+
+def _objective_context(
+    model: AssignmentModel,
+    *,
+    mip_backend: str,
+    max_relocation_budget: float | None,
+    max_relocated_count: int | None,
+    relocation_cost_by_role: dict[str, float] | None,
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """写入回执快照的**真实生效**目标 / 权重 / 默认值标识 / 覆盖参数。
+
+    使「修改目标权重后得分变化」必然改变 ``configSnapshot`` 与 ``effectiveConfigSha256``，
+    从而得到不同的回执编号，回执可按快照完整复现。
+    """
+    policy = model.objective_policy
+    overrides: dict[str, Any] = {
+        "mipBackend": str(mip_backend),
+        "solverMethod": str(model.solver_opt.get("solverMethod") or ""),
+    }
+    # 搬迁单价（``solver_opt.movableRoles[].relocationPenalty``）与按工位搬迁费覆盖都会改变
+    # 得分 / 预算可行域：必须**始终**进入生效配置快照，否则「得分变了、回执编号与配置摘要不变」。
+    overrides["objectiveRelocationPenaltyByRole"] = {
+        str(role_id): float(value)
+        for role_id, value in sorted(model.movable_penalties.items())
+    }
+    overrides["effectiveRelocationCostByRole"] = {
+        str(role_id): float(value)
+        for role_id, value in sorted(model.relocation_costs.items())
+    }
+    # 实际使用的求解视图内容摘要（调用级传入的 solver_opt 可能与磁盘视图不同）
+    overrides["solverOptSha256"] = sha256_bytes(
+        json.dumps(model.solver_opt, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    )
+    if max_relocation_budget is not None:
+        overrides["maxRelocationBudget"] = float(max_relocation_budget)
+    if max_relocated_count is not None:
+        overrides["maxRelocatedCount"] = int(max_relocated_count)
+    if relocation_cost_by_role:
+        overrides["relocationCostByRole"] = {
+            str(key): float(value) for key, value in sorted(relocation_cost_by_role.items())
+        }
+    if extra:
+        overrides.update({str(key): value for key, value in extra.items()})
+    return {
+        "requestedObjectiveWeights": dict(policy.requested_weights),
+        "effectiveObjectiveWeights": policy.effective_weights(),
+        "effectiveObjectiveMode": policy.mode,
+        "defaultSubjectiveWeightApplied": bool(policy.default_subjective_weight_applied),
+        "objectiveOverrides": overrides,
     }
 
 
@@ -1200,6 +1581,10 @@ def _solve_mip_or_cp_sat(
     if mip_backend not in ("auto", "gurobi", "ortools"):
         raise ValueError(f"mip_backend 仅支持 auto/gurobi/ortools，收到：{mip_backend!r}")
 
+    if cancel_event is not None and cancel_event.is_set():
+        # 取消优先于后端探测：已取消的任务不得因许可 / 后端不可用而抛错
+        return [], {"backend": "cancelled", "fallbackReason": "CANCELLED"}
+
     def _cp_sat() -> tuple[list[dict[str, PlacementOption]], dict[str, Any]]:
         return _solve_cp_sat(
             model, top_n=top_n, time_limit_sec=time_limit_sec, cancel_event=cancel_event
@@ -1215,6 +1600,11 @@ def _solve_mip_or_cp_sat(
 
     probe = gurobi_solver.probe_gurobi()
     if not probe.get("available"):
+        if mip_backend == "gurobi":
+            # 显式要求 Gurobi：不得把替代求解器的结果记作该后端通过
+            raise GurobiBackendUnavailableError(
+                f"显式要求 Gurobi 后端但当前不可用：{probe.get('reason') or 'GUROBI_UNAVAILABLE'}"
+            )
         solutions, stats = _cp_sat()
         return solutions, {
             **stats,
@@ -1231,6 +1621,10 @@ def _solve_mip_or_cp_sat(
             threads=gurobi_threads,
         )
     except Exception as exc:  # noqa: BLE001 - 商业求解器运行期异常不得中断平台寻优
+        if mip_backend == "gurobi":
+            raise GurobiBackendUnavailableError(
+                f"显式要求 Gurobi 后端但运行期失败：{type(exc).__name__}"
+            ) from exc
         solutions, stats = _cp_sat()
         return solutions, {
             **stats,
@@ -1239,12 +1633,145 @@ def _solve_mip_or_cp_sat(
         }
 
 
+#: 基线复用门禁核对的输入摘要键（``corridor_reference`` 模式跳过布局摘要，见下）
+BASELINE_INPUT_HASH_KEYS: tuple[str, ...] = (
+    "anchorSha256",
+    "assumptionsSha256",
+    "layout2dViewSha256",
+    "demandOverrideSha256",
+)
+
+#: 基线复用门禁核对的经济与日历快照键
+BASELINE_SNAPSHOT_KEYS: tuple[str, ...] = (
+    "evaluationPeriod",
+    "periodWorkHours",
+    "periodsPerYear",
+    "targetUtilization",
+    "periodConversion",
+    "prFtOverlapStatus",
+    "subjectiveMode",
+)
+
+#: 基线参照模式：``cache``=为省算力复用的**当前方案**缓存（全量核对）；
+#: ``corridor_reference``=多走廊方案有意共同对照的**原始未改建基线**（跳过布局摘要）。
+BASELINE_REFERENCE_MODES: tuple[str, ...] = ("cache", "corridor_reference")
+
+
+def _validate_baseline_result(
+    baseline_result: EvaluationResult,
+    *,
+    case: CasePackage,
+    scenario: ScenarioPackage,
+    model: "AssignmentModel",
+    subjective_mode: str | None,
+    mode: str = "cache",
+) -> tuple[bool, list[str]]:
+    """**唯一**的预计算基线复用门禁（阶段 7A-1 第六次复审规格 1）。
+
+    返回 ``(是否兼容, 不匹配原因列表)``；任何缺键或任一不匹配即判不兼容，调用方必须重算，
+    绝不复用——否则「零搬迁」也会凭过期输入算出虚假年节约（实测 +17,095.83 元/年）。
+
+    核对四组一致性：
+
+    1. 身份：``caseId`` / ``scenarioId``；
+    2. 输入摘要：``anchorSha256`` / ``assumptionsSha256`` / ``layout2dViewSha256`` /
+       ``demandOverrideSha256`` 与当前 ``(case, scenario)`` 实算摘要一致；
+    3. 策略与来源：``policyVersion`` / ``resolvedScope`` / ``activePhysicalFlowTypes`` /
+       ``isLegacyReplay`` 与当前 ``model.sources`` 一致；
+    4. 经济与日历快照：``evaluationPeriod`` / ``periodWorkHours`` / ``periodsPerYear`` /
+       ``targetUtilization`` / ``periodConversion`` / ``prFtOverlapStatus`` / ``subjectiveMode``
+       与当前 ``case.case_meta`` 及 ``subjective_mode`` 一致。
+
+    ``mode="corridor_reference"`` 仅由 :mod:`engine.solvers.pareto` 在**含备选走廊子任务**中
+    显式传入：跳过 ``layout2dViewSha256`` 比较（保留原始未加廊布局作为共同参照，不把带新走廊的
+    子布局当作自身基线），其余同样严格核验。
+    """
+    if mode not in BASELINE_REFERENCE_MODES:
+        raise ValueError(f"未知的基线参照模式：{mode!r}（允许：{BASELINE_REFERENCE_MODES}）")
+
+    reasons: list[str] = []
+    receipt = getattr(baseline_result, "receipt", None) or {}
+    summary = receipt.get("metricSummary") or {}
+    snapshot = receipt.get("configSnapshot") or {}
+
+    # ① 身份
+    cached_case = receipt.get("caseId")
+    if str(cached_case or "") != str(case.case_id):
+        reasons.append(f"案例不一致（基线={cached_case or '无'}，本次={case.case_id}）")
+    cached_scenario = receipt.get("scenarioId")
+    if str(cached_scenario or "") != str(scenario.scenario_id):
+        reasons.append(f"情景不一致（基线={cached_scenario or '无'}，本次={scenario.scenario_id}）")
+
+    # ② 输入摘要（走廊参照模式保留原始未加廊布局，不比较布局摘要）
+    cached_hashes = receipt.get("inputHashes") or {}
+    current_hashes = compute_input_hashes(case.case_dir, scenario.scenario_dir)
+    for key in BASELINE_INPUT_HASH_KEYS:
+        if mode == "corridor_reference" and key == "layout2dViewSha256":
+            continue
+        if key not in cached_hashes:
+            reasons.append(f"输入摘要缺键（{key}）")
+            continue
+        if str(cached_hashes.get(key) or "") != str(current_hashes.get(key) or ""):
+            reasons.append(
+                f"输入摘要不一致（{key}：基线={cached_hashes.get(key) or '无'}，"
+                f"本次={current_hashes.get(key) or '无'}）"
+            )
+
+    # ③ 策略与来源
+    cached_policy = receipt.get("policyVersion")
+    if str(cached_policy or "") != str(mp.POLICY_VERSION):
+        reasons.append(f"策略版本不一致（基线={cached_policy or '无'}，本次={mp.POLICY_VERSION}）")
+    if "resolvedScope" not in summary:
+        reasons.append("物流来源缺键（resolvedScope）")
+    elif str(summary.get("resolvedScope") or "") != str(model.sources.resolved_scope or ""):
+        reasons.append(
+            f"物流来源不一致（基线={summary.get('resolvedScope') or '无'}，"
+            f"本次={model.sources.resolved_scope or '无'}）"
+        )
+    if "activePhysicalFlowTypes" not in summary:
+        reasons.append("物流来源缺键（activePhysicalFlowTypes）")
+    elif list(summary.get("activePhysicalFlowTypes") or []) != list(
+        model.sources.active_physical_flow_types
+    ):
+        reasons.append(
+            "有效物理流类型不一致（基线="
+            f"{list(summary.get('activePhysicalFlowTypes') or [])}，"
+            f"本次={list(model.sources.active_physical_flow_types)}）"
+        )
+    if "isLegacyReplay" not in summary:
+        reasons.append("物流来源缺键（isLegacyReplay）")
+    elif bool(summary.get("isLegacyReplay")) != bool(model.sources.is_legacy_replay):
+        reasons.append(
+            f"历史复现标志不一致（基线={bool(summary.get('isLegacyReplay'))}，"
+            f"本次={bool(model.sources.is_legacy_replay)}）"
+        )
+
+    # ④ 经济与日历快照（与当前 case.case_meta + subjective_mode 逐项一致）
+    current_snapshot = mp.build_effective_config_snapshot(
+        case.case_meta,
+        model.sources.resolved_scope,
+        subjective_mode,
+        model.sources.is_legacy_replay,
+    )
+    for key in BASELINE_SNAPSHOT_KEYS:
+        if key not in snapshot:
+            reasons.append(f"配置快照缺键（{key}）")
+            continue
+        if snapshot.get(key) != current_snapshot.get(key):
+            reasons.append(
+                f"配置快照不一致（{key}：基线={snapshot.get(key)!r}，本次={current_snapshot.get(key)!r}）"
+            )
+
+    return (not reasons), reasons
+
+
 def optimize(
     case: CasePackage,
     scenario: ScenarioPackage,
     solver_opt: dict[str, Any],
     *,
     baseline_result: EvaluationResult | None = None,
+    baseline_reference_mode: str = "cache",
     cancel_event: threading.Event | None = None,
     subjective_mode: str | None = None,
     computed_at: str | None = None,
@@ -1255,6 +1782,8 @@ def optimize(
     max_relocation_budget: float | None = None,
     max_relocated_count: int | None = None,
     relocation_cost_by_role: dict[str, float] | None = None,
+    flow_scope: str | None = None,
+    objective_context_extra: dict[str, Any] | None = None,
 ) -> OptimizationResult:
     """运行显式布局寻优并返回经阶段 1 权威复核的 Top-N 候选。
 
@@ -1265,7 +1794,12 @@ def optimize(
     - ``gurobi_threads``：Gurobi 线程数（默认 ``1`` 保障复现，``0`` 允许全核并行）；
     - ``max_relocation_budget`` / ``max_relocated_count`` / ``relocation_cost_by_role``：阶段 5B-1
       可选搬迁预算上限（金额）、最多搬迁工位数与按工位搬迁费；**三者均以 ``None`` 门控，未传参时
-      模型与求解行为逐位不变**。
+      模型与求解行为逐位不变**；
+    - ``flow_scope``：阶段 7A-1 可选物流统计口径；来源未定即在建模前抛
+      ``AMBIGUOUS_PR_FT_OVERLAP``（接口层转 422），绝不静默择一；
+    - ``baseline_reference_mode``：阶段 7A-1 第六次复审规格 1——``"cache"``（默认）为省算力复用的
+      当前方案缓存，走 :func:`_validate_baseline_result` 全量核对；``"corridor_reference"`` 仅由
+      Pareto 在含备选走廊子任务中显式传入，跳过布局摘要比较（保留原始未加廊布局作为共同参照）。
     """
     started = time.perf_counter()
     method = str(solver_opt["solverMethod"])
@@ -1280,12 +1814,62 @@ def optimize(
         max_relocation_budget=max_relocation_budget,
         max_relocated_count=max_relocated_count,
         relocation_cost_by_role=relocation_cost_by_role,
+        flow_scope=flow_scope,
     )
 
-    baseline = baseline_result or evaluate_scenario(
-        case, scenario, subjective_mode=subjective_mode, computed_at=computed_at, engine_version=engine_version
+    objective_context = _objective_context(
+        model,
+        mip_backend=mip_backend,
+        max_relocation_budget=max_relocation_budget,
+        max_relocated_count=max_relocated_count,
+        relocation_cost_by_role=relocation_cost_by_role,
+        extra=objective_context_extra,
     )
-    baseline_crossing = mx.compute_crossings(baseline.flows, model.graph.edges)
+
+    # 阶段 7A-1 返修：基线、内层、候选与经济复核使用**同一**来源（模型已解析的口径），
+    # 避免「模型用 PR、候选评价仍报来源未定」。
+    eval_flow_scope = model.evaluation_flow_scope
+    baseline_source = "computed"
+    baseline_source_note: str | None = None
+    baseline_mismatch_reasons: list[str] = []
+    if baseline_result is not None:
+        # 阶段 7A-1 第六次复审规格 1：复用预计算基线前走**唯一**校验门禁（身份 / 输入摘要 /
+        # 策略与来源 / 经济与日历快照）；任何缺键或不匹配一律拒绝复用并按本次有效来源重算，
+        # 绝不把过期输入的差值当作同口径改善（否则零搬迁也会算出虚假年节约）。
+        compatible, mismatch_reasons = _validate_baseline_result(
+            baseline_result,
+            case=case,
+            scenario=scenario,
+            model=model,
+            subjective_mode=subjective_mode,
+            mode=baseline_reference_mode,
+        )
+        if compatible:
+            baseline = baseline_result
+            baseline_source = "cached"
+        else:
+            baseline_source = "recomputed"
+            baseline_mismatch_reasons = list(mismatch_reasons)
+            baseline_source_note = (
+                "预计算基线与本次案例 / 情景 / 输入摘要 / 生效口径 / 经济日历不一致，"
+                "已按本次有效来源重算：" + "；".join(mismatch_reasons) + "。"
+            )
+    if baseline_source != "cached":
+        baseline = evaluate_scenario(
+            case,
+            scenario,
+            subjective_mode=subjective_mode,
+            computed_at=computed_at,
+            engine_version=engine_version,
+            flow_scope=eval_flow_scope,
+            objective_context=objective_context,
+        )
+    baseline_crossing = mx.compute_crossings(
+        baseline.flows,
+        model.graph.edges,
+        active_flow_types=model.sources.active_physical_flow_types,
+        legacy_include_subjective=model.sources.is_legacy_replay,
+    )
     base_hashes = compute_input_hashes(case.case_dir, scenario.scenario_dir)
 
     if method in ("qap_cp_sat", "qap_mip"):
@@ -1312,6 +1896,9 @@ def optimize(
 
     candidates: list[OptimizationCandidate] = []
     for assignment in raw_solutions:
+        # 目标依赖集合中的不可达流线（含任何候选都无法连通者）使该候选的得分不可信：
+        # 断路方案不得因漏算获得低分而被推荐为最优。
+        objective_unreachable = model.objective_dependent_unreachable(assignment)
         layout = model.candidate_layout(assignment)
         hashes = dict(base_hashes)
         hashes["layout2dViewSha256"] = sha256_bytes(layout_hash_bytes(layout))
@@ -1329,12 +1916,67 @@ def optimize(
             subjective_mode=subjective_mode,
             computed_at=computed_at,
             input_hashes_override=hashes,
+            flow_scope=eval_flow_scope,
+            objective_context=objective_context,
         )
-        crossing = mx.compute_crossings(evaluation.flows, model.graph.edges)
+        crossing = mx.compute_crossings(
+            evaluation.flows,
+            model.graph.edges,
+            active_flow_types=model.sources.active_physical_flow_types,
+            legacy_include_subjective=model.sources.is_legacy_replay,
+        )
         relocation = sum(
             model.movable_penalties[role_id] for role_id, option in assignment.items() if option.is_relocated
         )
-        objective = authoritative_objective(evaluation, crossing, model.weights, relocation)
+        # 阶段 7A-1 第四次复审规格 1：候选推荐资格必须同时检查完整回执中的
+        # 硬性约束违约（含两个固定工位之间的安全净距/几何冲突）、目标依赖流线不可达
+        # 与生效目标所需来源有效性。仅 warning 级预警不阻断推荐。
+        ineligible_reasons: list[str] = []
+        hard_gate_violations = [
+            item for item in evaluation.violations if item.severity == "hard_gate"
+        ]
+        if hard_gate_violations:
+            ineligible_reasons.append(
+                f"候选方案存在 {len(hard_gate_violations)} 条硬性约束违约"
+                "（含固定工位安全净距或几何冲突），不得作为推荐方案。"
+            )
+        if objective_unreachable:
+            ineligible_reasons.append(
+                f"目标依赖的流线中存在 {len(objective_unreachable)} 条不可达流线，"
+                "得分不可信，不得作为推荐方案。"
+            )
+        candidate_summary = evaluation.receipt.get("metricSummary") or {}
+        policy = model.objective_policy
+        dependent_types = model.objective_dependent_flow_types
+        needs_physical_data = bool(dependent_types & set(mp.PHYSICAL_FLOW_TYPES))
+        if policy.mode == mp.OBJECTIVE_MODE_NO_VALID_DATA:
+            ineligible_reasons.append(
+                "生效目标所需的来源没有有效需求（仅 X 意见 / 目标所需来源不存在亦同）："
+                "不得以占位零值作为推荐方案。"
+            )
+        elif needs_physical_data:
+            # 只有目标确实依赖物理来源时，物理聚合与请求级来源的有效性才决定资格。
+            if str(candidate_summary.get("physicalAggregateStatus") or "") in ("no_valid_data", ""):
+                ineligible_reasons.append(
+                    "当前有效物流来源下没有有效需求（无有效需求 / 仅 X 意见 / 所选来源不存在）："
+                    "不得以占位零值作为推荐方案。"
+                )
+            model_sources = getattr(model, "sources", None)
+            if model_sources is not None and (
+                str(getattr(model_sources, "status", "")) == mp.STATUS_NO_VALID_DATA
+                or getattr(model_sources, "resolved_scope", None) is None
+            ):
+                ineligible_reasons.append(
+                    "本次请求的物流来源下没有有效需求（所选来源不存在 / 无有效需求 / 仅 X 意见）："
+                    "不得以占位零值作为推荐方案。"
+                )
+        objective = authoritative_objective(
+            evaluation,
+            crossing,
+            relocation_penalty=relocation,
+            policy=model.objective_policy,
+            sources=model.sources,
+        )
         candidates.append(
             OptimizationCandidate(
                 rank=0,
@@ -1350,16 +1992,35 @@ def optimize(
                     int(crossing["summary"]["totalConflicts"]),
                 ),
                 proxy_score=float(model.proxy_objective(assignment)["score"]),
+                is_eligible_for_recommendation=not ineligible_reasons,
+                ineligible_reasons=ineligible_reasons,
+                unreachable_objective_flows=objective_unreachable,
             )
         )
 
-    candidates.sort(key=lambda item: (item.objective["score"], _state_signature(item.assignment)))
+    # 不可信候选一律排在可信候选之后：断路方案不得因漏算获得低分而成为最优
+    candidates.sort(
+        key=lambda item: (
+            not item.is_eligible_for_recommendation,
+            item.objective["score"],
+            _state_signature(item.assignment),
+        )
+    )
     for index, candidate in enumerate(candidates, start=1):
         candidate.rank = index
 
     cancelled = cancel_event is not None and cancel_event.is_set()
     status = "cancelled" if cancelled else ("completed" if candidates else "infeasible")
     elapsed = time.perf_counter() - started
+
+    warnings = list(model.warnings)
+    ineligible_count = sum(1 for item in candidates if not item.is_eligible_for_recommendation)
+    if ineligible_count and ineligible_count == len(candidates):
+        warnings.append(
+            f"全部 {ineligible_count} 个候选均不满足推荐资格"
+            "（可能存在硬性约束违约、目标依赖流线不可达或所选来源无有效需求）："
+            "本次结果不得作为推荐方案。"
+        )
 
     return OptimizationResult(
         case_id=case.case_id,
@@ -1376,8 +2037,28 @@ def optimize(
             "kpiCounts": _kpi_counts(baseline),
             "crossingSummary": baseline_crossing["summary"],
         },
-        warnings=list(model.warnings),
-        solver_stats=stats,
+        warnings=warnings,
+        solver_stats={
+            **stats,
+            "ineligibleCandidateCount": ineligible_count,
+            "hasEligibleCandidate": bool(candidates) and ineligible_count < len(candidates),
+            # 阶段 7A-1 第五次复审规格 2：基线来源（cached / recomputed / computed）可审计
+            "baselineResultSource": baseline_source,
+            "baselineResultNote": baseline_source_note,
+            # 阶段 7A-1 第六次复审规格 1：唯一校验门禁的来源标记与逐条不匹配原因
+            "baselineSource": baseline_source,
+            "baselineReferenceMode": baseline_reference_mode,
+            "baselineMismatchReasons": baseline_mismatch_reasons,
+        },
+        policy_version=mp.POLICY_VERSION,
+        logistics_scope={
+            "resolvedScope": model.objective_scope,
+            "activePhysicalFlowTypes": list(model.sources.active_physical_flow_types),
+            "activeSources": dict(model.sources.active_sources),
+            "isLegacyReplay": model.sources.is_legacy_replay,
+            "requestedScopes": dict(model.sources.requested_scopes),
+        },
+        objective_policy=model.objective_policy.to_dict(),
     )
 
 

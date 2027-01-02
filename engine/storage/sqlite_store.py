@@ -23,6 +23,45 @@ from typing import Any
 # 用进程内互斥锁串行化切换，避免多连接同时切 WAL 直接撞 SQLITE_BUSY。
 _WAL_SWITCH_LOCK = threading.Lock()
 
+#: 治理签认「最新一条」的**唯一**排序定义（阶段 7A-1 第三次复审规范建议 4）：
+#: 只读导出与存储层共用同一排序条件，避免两处各自维护；同秒多次签认以 ``rowid`` 倒序兜底，
+#: 保证取到**最后写入**的那条。
+GOVERNANCE_LATEST_ORDER_BY = "ORDER BY created_at DESC, rowid DESC"
+
+
+def latest_governance_review_readonly(
+    db_path: str | Path, case_id: str, scenario_id: str
+) -> dict[str, Any] | None:
+    """只读连接取某情景**最新一条**治理审查负载（与 :meth:`LayoutStore.latest_governance_review` 同序）。
+
+    阶段 7A-1 第二次复审规范建议 #2：只读导出与存储层共享同一「最新签认」查询。
+    只读消费**不得触发建库或升级**：无库文件、无 ``governance_reviews`` 表均返回 ``None``；
+    同秒多次签认以 ``rowid`` 倒序兜底，保证取到最后写入的那条。
+    """
+    path = Path(db_path)
+    if not path.is_file():
+        return None
+    uri = path.resolve().as_uri() + "?mode=ro"
+    connection = sqlite3.connect(uri, uri=True)
+    try:
+        exists = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='governance_reviews'"
+        ).fetchone()
+        row = (
+            connection.execute(
+                "SELECT payload FROM governance_reviews WHERE case_id=? AND scenario_id=? "
+                f"{GOVERNANCE_LATEST_ORDER_BY} LIMIT 1",
+                (case_id, scenario_id),
+            ).fetchone()
+            if exists
+            else None
+        )
+    finally:
+        connection.close()
+    if not row:
+        return None
+    return json.loads(row[0])
+
 
 class LayoutStore:
     """Layout 本地项目数据库（默认 ``output/layout.db``）。"""
@@ -115,6 +154,37 @@ class LayoutStore:
             """
         )
         self._conn.commit()
+        self._ensure_7a_columns()
+
+    #: 阶段 7A-1 幂等补列（旧库升级；旧行默认空串，**禁止用当前配置倒填历史**）
+    _7A_COLUMNS: dict[str, tuple[str, ...]] = {
+        "receipts": ("effective_config_sha256", "demand_override_sha256"),
+        "governance_reviews": ("effective_config_sha256", "demand_override_sha256"),
+        "simio_runs": ("effective_config_sha256", "demand_override_sha256"),
+    }
+
+    def _ensure_7a_columns(self) -> None:
+        """对既有表幂等补齐阶段 7A-1 的两个摘要列（重复初始化正常，不改写历史行）。
+
+        并发初始化（多线程各自新建连接）时两个连接可能同时判定缺列并各自 ``ALTER TABLE``，
+        后者会抛 ``duplicate column name``；此处按「已存在即视为成功」收敛，保证幂等且不 500。
+        """
+        for table, columns in self._7A_COLUMNS.items():
+            for column in columns:
+                existing = {
+                    str(row["name"])
+                    for row in self._conn.execute(f"PRAGMA table_info({table})").fetchall()
+                }
+                if column in existing:
+                    continue
+                try:
+                    self._conn.execute(
+                        f"ALTER TABLE {table} ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
+                    )
+                except sqlite3.OperationalError as exc:  # 并发补列竞态：另一连接已补齐
+                    if "duplicate column" not in str(exc).lower():
+                        raise
+        self._conn.commit()
 
     def close(self) -> None:
         self._conn.close()
@@ -128,29 +198,66 @@ class LayoutStore:
     # -- 回执 -------------------------------------------------------------
 
     def save_receipt(self, receipt: dict[str, Any]) -> str:
-        """保存（或覆盖同 receiptId 的）计算回执，返回 receiptId。"""
-        hashes = receipt.get("inputHashes", {})
+        """保存计算回执，返回**实际入库**的 receiptId（正文编号与主键必须一致）。
+
+        阶段 7A-1 返修语义：
+
+        - 同编号且负载逐字节相同 → 幂等，直接返回原编号（旧载荷字节不变）；
+        - 同编号但内容不同 → **保留原记录**，为新负载生成独立编号（``<原编号>-2``、``-3``…），
+          并**先确定最终编号再序列化正文**，使 ``receipts.receipt_id`` 与正文 ``receiptId``
+          逐位一致（否则按正文编号反查会取回旧记录，回执无法复现）。
+
+        最终编号会同步写回传入的 ``receipt["receiptId"]``，使接口层与 CLI 返回的回执编号
+        与入库主键一致（调用方无须再自行改写）。
+        """
+        hashes = receipt.get("inputHashes", {}) or {}
+        receipt_id = str(receipt["receiptId"])
+        payload = json.dumps(receipt, ensure_ascii=False, sort_keys=True)
+
+        existing = self._conn.execute(
+            "SELECT payload FROM receipts WHERE receipt_id = ?", (receipt_id,)
+        ).fetchone()
+        if existing is not None:
+            if str(existing["payload"]) == payload:
+                return receipt_id  # 幂等：旧载荷字节保持不变
+            suffix = 2
+            while True:
+                candidate = f"{receipt_id}-{suffix}"
+                clash = self._conn.execute(
+                    "SELECT 1 FROM receipts WHERE receipt_id = ?", (candidate,)
+                ).fetchone()
+                if clash is None:
+                    receipt_id = candidate
+                    break
+                suffix += 1
+            # 先确定最终编号，再序列化正文：主键与正文编号必须一致
+            receipt["receiptId"] = receipt_id
+            payload = json.dumps(receipt, ensure_ascii=False, sort_keys=True)
+
         self._conn.execute(
             """
-            INSERT OR REPLACE INTO receipts
+            INSERT INTO receipts
                 (receipt_id, case_id, scenario_id, engine_version, computed_at,
-                 anchor_sha256, layout_sha256, payload, stored_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 anchor_sha256, layout_sha256, effective_config_sha256, demand_override_sha256,
+                 payload, stored_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                receipt["receiptId"],
+                receipt_id,
                 receipt["caseId"],
                 receipt["scenarioId"],
                 receipt["engineVersion"],
                 receipt["computedAt"],
                 str(hashes.get("anchorSha256", "")),
                 str(hashes.get("layout2dViewSha256", "")),
-                json.dumps(receipt, ensure_ascii=False, sort_keys=True),
+                str(hashes.get("effectiveConfigSha256") or ""),
+                str(hashes.get("demandOverrideSha256") or ""),
+                payload,
                 datetime.now(timezone.utc).isoformat(timespec="seconds"),
             ),
         )
         self._conn.commit()
-        return str(receipt["receiptId"])
+        return receipt_id
 
     def get_receipt(self, receipt_id: str) -> dict[str, Any] | None:
         row = self._conn.execute("SELECT payload FROM receipts WHERE receipt_id = ?", (receipt_id,)).fetchone()
@@ -160,7 +267,8 @@ class LayoutStore:
         """列出回执摘要（不含完整 metrics 负载），按计算时间倒序。"""
         sql = (
             "SELECT receipt_id, case_id, scenario_id, engine_version, computed_at, "
-            "anchor_sha256, layout_sha256, stored_at FROM receipts"
+            "anchor_sha256, layout_sha256, effective_config_sha256, demand_override_sha256, "
+            "stored_at FROM receipts"
         )
         clauses: list[str] = []
         params: list[Any] = []
@@ -309,6 +417,8 @@ class LayoutStore:
             "anchorSha256": row["anchor_sha256"],
             "assumptionsSha256": row["assumptions_sha256"],
             "layoutSha256": row["layout_sha256"],
+            "effectiveConfigSha256": row["effective_config_sha256"],
+            "demandOverrideSha256": row["demand_override_sha256"],
             "gateStatus": row["gate_status"],
             "reviewMode": row["review_mode"],
             "payload": json.loads(row["payload"]),
@@ -323,9 +433,9 @@ class LayoutStore:
             """
             INSERT OR REPLACE INTO governance_reviews
                 (review_id, case_id, scenario_id, receipt_id, anchor_sha256,
-                 assumptions_sha256, layout_sha256, gate_status, review_mode,
-                 payload, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 assumptions_sha256, layout_sha256, effective_config_sha256, demand_override_sha256,
+                 gate_status, review_mode, payload, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 str(review["reviewId"]),
@@ -335,6 +445,8 @@ class LayoutStore:
                 str(bound.get("anchorSha256") or ""),
                 str(bound.get("assumptionsSha256") or ""),
                 str(bound.get("layout2dViewSha256") or ""),
+                str(bound.get("effectiveConfigSha256") or ""),
+                str(bound.get("demandOverrideSha256") or ""),
                 str(review["gateStatus"]),
                 str(review["reviewMode"]),
                 json.dumps(review, ensure_ascii=False),
@@ -380,12 +492,16 @@ class LayoutStore:
     def list_governance_reviews(
         self, case_id: str, scenario_id: str, limit: int = 50
     ) -> list[dict[str, Any]]:
-        """按创建时间倒序列出某情景的治理审查记录。"""
+        """按创建时间倒序列出某情景的治理审查记录。
+
+        同秒创建的记录以 ``rowid`` 倒序兜底：``latest_governance_review`` 必须返回**最后写入**
+        的那条，否则同一秒内先后发起的两次审查会让正式报告取到较早的签认。
+        """
         rows = self._conn.execute(
-            """
+            f"""
             SELECT * FROM governance_reviews
             WHERE case_id = ? AND scenario_id = ?
-            ORDER BY created_at DESC, review_id ASC LIMIT ?
+            {GOVERNANCE_LATEST_ORDER_BY} LIMIT ?
             """,
             (case_id, scenario_id, int(limit)),
         ).fetchall()
@@ -408,6 +524,8 @@ class LayoutStore:
             "sourceTimestamp": row["source_timestamp"],
             "anchorSha256": row["anchor_sha256"],
             "layoutSha256": row["layout_sha256"],
+            "effectiveConfigSha256": row["effective_config_sha256"],
+            "demandOverrideSha256": row["demand_override_sha256"],
             "payload": json.loads(row["payload"]),
             "storedAt": row["stored_at"],
         }
@@ -415,16 +533,18 @@ class LayoutStore:
     def save_simio_run(self, row: dict[str, Any]) -> str:
         """保存（或覆盖同 runId 的）Simio 回传记录，返回 runId。
 
-        记录必须绑定当时的 ``anchorSha256`` 与 ``layout2dViewSha256``，供 ``#10`` 对比
-        实时判定 ``isStale``（任一变化即失效）。
+        记录必须绑定当时的 ``anchorSha256`` 与 ``layout2dViewSha256``（阶段 7A-1 起另含
+        ``effectiveConfigSha256`` / ``demandOverrideSha256``），供 ``#10`` 对比实时判定
+        ``isStale``（任一变化即失效）。
         """
         bound = row.get("boundHashes") or {}
         self._conn.execute(
             """
             INSERT OR REPLACE INTO simio_runs
                 (run_id, case_id, scenario_id, source_run_id, model_version,
-                 source_timestamp, anchor_sha256, layout_sha256, payload, stored_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 source_timestamp, anchor_sha256, layout_sha256, effective_config_sha256,
+                 demand_override_sha256, payload, stored_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 str(row["runId"]),
@@ -435,12 +555,43 @@ class LayoutStore:
                 row.get("sourceTimestamp"),
                 str(row.get("anchorSha256") or bound.get("anchorSha256") or ""),
                 str(row.get("layoutSha256") or bound.get("layout2dViewSha256") or ""),
+                # 阶段 7A-1：列为 NOT NULL DEFAULT ''，合法 null 落空串；
+                # 「回传包是否声明过该指纹」由 payload.boundHashes 承载（缺键 = 历史未核验）
+                str(row.get("effectiveConfigSha256") or bound.get("effectiveConfigSha256") or ""),
+                str(row.get("demandOverrideSha256") or bound.get("demandOverrideSha256") or ""),
                 json.dumps(row.get("payload") or {}, ensure_ascii=False),
                 str(row["storedAt"]),
             ),
         )
         self._conn.commit()
         return str(row["runId"])
+
+    def get_simio_run(self, run_id: str) -> dict[str, Any] | None:
+        """按 ``runId`` 回读单条 Simio 回传记录。"""
+        row = self._conn.execute(
+            "SELECT * FROM simio_runs WHERE run_id = ?", (str(run_id),)
+        ).fetchone()
+        return self._simio_row(row) if row else None
+
+    def find_simio_run_by_fingerprint(
+        self, case_id: str, scenario_id: str, verification_fingerprint: str
+    ) -> dict[str, Any] | None:
+        """按核验上下文指纹查找既有等价 Simio 记录（普通重试跨日/A→B→A 幂等返回原记录）。"""
+        if not verification_fingerprint:
+            return None
+        rows = self._conn.execute(
+            """
+            SELECT * FROM simio_runs
+            WHERE case_id = ? AND scenario_id = ?
+            ORDER BY stored_at ASC, rowid ASC
+            """,
+            (case_id, scenario_id),
+        ).fetchall()
+        for row in rows:
+            parsed = self._simio_row(row)
+            if str((parsed.get("payload") or {}).get("verificationFingerprint") or "") == verification_fingerprint:
+                return parsed
+        return None
 
     def latest_simio_run(self, case_id: str, scenario_id: str) -> dict[str, Any] | None:
         row = self._conn.execute(
@@ -462,6 +613,16 @@ class LayoutStore:
             params.append(scenario_id)
         sql += " ORDER BY stored_at DESC, rowid DESC"
         return [self._simio_row(row) for row in self._conn.execute(sql, params).fetchall()]
+
+    def delete_simio_run(self, run_id: str) -> int:
+        """撤销一条 Simio 回传记录（阶段 7A-1 第五次复审规格 7：失败操作不得占用成功记录）。
+
+        跨存储逻辑更新失败回滚时调用：磁盘已回到旧状态，数据库中本次已提交的行必须一并撤销，
+        否则重试会命中重复记录而实际仍是旧版本。返回删除行数。
+        """
+        cursor = self._conn.execute("DELETE FROM simio_runs WHERE run_id = ?", (str(run_id),))
+        self._conn.commit()
+        return int(cursor.rowcount or 0)
 
     # -- 情景级联清理 -----------------------------------------------------
 

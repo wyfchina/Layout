@@ -168,7 +168,10 @@ def test_case_detail_and_validate(client: TestClient) -> None:
 
 
 def test_scenario_read_matches_golden_values(client: TestClient) -> None:
-    s01 = client.get(f"/api/cases/{CASE_ID}/scenarios/s01_baseline")
+    s01 = client.get(
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline",
+        params={"flowScope": "legacy_all_sum"},
+    )
     assert s01.status_code == 200
     body = s01.json()
     assert body["isReadOnly"] is True
@@ -188,10 +191,16 @@ def test_scenario_read_matches_golden_values(client: TestClient) -> None:
     assert door["tripsByTransportMode"] == {"manual_cart": pytest.approx(50.0)}
     assert "forklift" not in door["tripsByTransportMode"]
 
-    s02 = client.get(f"/api/cases/{CASE_ID}/scenarios/s02_improved").json()
+    s02 = client.get(
+        f"/api/cases/{CASE_ID}/scenarios/s02_improved",
+        params={"flowScope": "legacy_all_sum"},
+    ).json()
     assert s02["evaluation"]["receipt"]["metrics"]["tvdActualPr"] == pytest.approx(3160.0)
 
-    s03 = client.get(f"/api/cases/{CASE_ID}/scenarios/s03_fault_injection").json()
+    s03 = client.get(
+        f"/api/cases/{CASE_ID}/scenarios/s03_fault_injection",
+        params={"flowScope": "legacy_all_sum"},
+    ).json()
     unreachable = {item["flowRef"]["id"] for item in s03["evaluation"]["receipt"]["unreachableFlows"]}
     assert "flow-pr-07" in unreachable
     assert len(s03["evaluation"]["receipt"]["violations"]) == 3
@@ -439,7 +448,9 @@ def test_add_station_and_flow_elements(client: TestClient, settings: Settings) -
 
 
 def test_compare_passthrough_and_persist(client: TestClient, settings: Settings) -> None:
-    response = client.post(f"/api/cases/{CASE_ID}/compare", json={})
+    response = client.post(
+        f"/api/cases/{CASE_ID}/compare", json={"flowScope": "legacy_all_sum"}
+    )
     assert response.status_code == 200
     payload = response.json()
     assert "rankingRule" in payload
@@ -456,7 +467,11 @@ def test_compare_passthrough_and_persist(client: TestClient, settings: Settings)
 
     subset = client.post(
         f"/api/cases/{CASE_ID}/compare",
-        json={"scenarioIds": ["s01_baseline", "s02_improved"], "persistReport": True},
+        json={
+            "scenarioIds": ["s01_baseline", "s02_improved"],
+            "persistReport": True,
+            "flowScope": "legacy_all_sum",
+        },
     )
     assert subset.status_code == 200
     assert len(subset.json()["scenarios"]) == 2
@@ -735,7 +750,7 @@ def test_optimize_job_lifecycle_and_adopt(client: TestClient, settings: Settings
 
     submitted = client.post(
         f"/api/cases/{CASE_ID}/scenarios/s01_baseline/optimize",
-        json={"solverOptOverride": _solver_opt()},
+        json={"solverOptOverride": _solver_opt(), "physicalDistanceScope": "legacy_all_sum"},
     )
     assert submitted.status_code == 202, submitted.text
     accepted = submitted.json()
@@ -813,7 +828,10 @@ def test_optimize_job_lifecycle_and_adopt(client: TestClient, settings: Settings
 def test_optimize_cancel_queued_job(client: TestClient) -> None:
     submitted = client.post(
         f"/api/cases/{CASE_ID}/scenarios/s01_baseline/optimize",
-        json={"solverOptOverride": {**_solver_opt(), "timeLimitSec": 1}},
+        json={
+            "solverOptOverride": {**_solver_opt(), "timeLimitSec": 1},
+            "physicalDistanceScope": "legacy_all_sum",
+        },
     )
     assert submitted.status_code == 202
     job_id = submitted.json()["jobId"]
@@ -836,7 +854,7 @@ def test_sensitivity_and_congestion_endpoints(client: TestClient) -> None:
 
     sweep = client.post(
         f"/api/cases/{CASE_ID}/scenarios/s01_baseline/sensitivity",
-        json={"mode": "volume_sweep", "multipliers": [1.0, 2.5]},
+        json={"mode": "volume_sweep", "multipliers": [1.0, 2.5], "flowScope": "legacy_all_sum"},
     )
     assert sweep.status_code == 200, sweep.text
     payload = sweep.json()
@@ -846,7 +864,7 @@ def test_sensitivity_and_congestion_endpoints(client: TestClient) -> None:
 
     closure = client.post(
         f"/api/cases/{CASE_ID}/scenarios/s01_baseline/sensitivity",
-        json={"mode": "edge_closure", "closedEdgeIds": ["e-door"]},
+        json={"mode": "edge_closure", "closedEdgeIds": ["e-door"], "flowScope": "legacy_all_sum"},
     )
     assert closure.status_code == 200, closure.text
     assert closure.json()["tvdActualDelta"]["total"] == pytest.approx(1200.0)
@@ -854,7 +872,11 @@ def test_sensitivity_and_congestion_endpoints(client: TestClient) -> None:
 
     fleet = client.post(
         f"/api/cases/{CASE_ID}/scenarios/s01_baseline/sensitivity",
-        json={"mode": "fleet_reduction", "fleetDelta": [{"equipmentId": "eqp-forklift-2t", "deltaQty": -2}]},
+        json={
+            "mode": "fleet_reduction",
+            "fleetDelta": [{"equipmentId": "eqp-forklift-2t", "deltaQty": -2}],
+            "flowScope": "legacy_all_sum",
+        },
     )
     assert fleet.status_code == 200, fleet.text
     row = next(item for item in fleet.json()["rows"] if item["equipmentId"] == "eqp-forklift-2t")
@@ -876,7 +898,7 @@ def test_sensitivity_and_congestion_endpoints(client: TestClient) -> None:
 
     congestion = client.post(
         f"/api/cases/{CASE_ID}/scenarios/s02_improved/congestion",
-        json={},
+        json={"flowScope": "legacy_all_sum"},
     )
     assert congestion.status_code == 200, congestion.text
     body = congestion.json()
@@ -898,7 +920,7 @@ def test_governance_review_acknowledge_and_export(client: TestClient) -> None:
 
     created = client.post(
         f"/api/cases/{CASE_ID}/scenarios/s02_improved/governance/review",
-        json={},
+        json={"flowScope": "legacy_all_sum"},
     )
     assert created.status_code == 201, created.text
     review = created.json()
@@ -917,10 +939,13 @@ def test_governance_review_acknowledge_and_export(client: TestClient) -> None:
     listed = client.get(f"/api/cases/{CASE_ID}/scenarios/s02_improved/governance/reviews")
     assert listed.status_code == 200
     listing = listed.json()
+    # 阶段 7A-1 迁移登记：currentHashes 由 3 键扩为 5 键（新增两个生效配置 / 需求覆盖摘要）
     assert set(listing["currentHashes"]) == {
         "anchorSha256",
         "assumptionsSha256",
         "layout2dViewSha256",
+        "effectiveConfigSha256",
+        "demandOverrideSha256",
     }
     assert len(listing["reviews"]) == 1
     assert listing["reviews"][0]["isStale"] is False
@@ -999,7 +1024,9 @@ def test_governance_review_acknowledge_and_export(client: TestClient) -> None:
     assert resumed.json()["gateStatus"] == "cleared"
     assert len(resumed.json()["acknowledgments"]) == len(mandatory)
 
-    exported = client.get(f"/api/cases/{CASE_ID}/export/html")
+    exported = client.get(
+        f"/api/cases/{CASE_ID}/export/html", params={"flowScope": "legacy_all_sum"}
+    )
     assert exported.status_code == 200
     html = exported.text
     assert "治理门控状态" in html
@@ -1199,7 +1226,10 @@ def test_stage5a1_dxf_export_and_from_to_routes(client: TestClient, settings: Se
     readonly = client.put(f"/api/cases/{CASE_ID}/scenarios/s02_improved/elements/from-to-matrix", json={"defaultEquipmentId": "eqp-forklift-2t", "cells": []})
     assert readonly.status_code == 403
     _clone(client)
-    review = client.post(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}/governance/review", json={})
+    review = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}/governance/review",
+        json={"flowScope": "legacy_all_sum"},
+    )
     assert review.status_code == 201
     payload = review.json()
     for finding in payload["mandatoryFindingIds"]:
@@ -1209,7 +1239,9 @@ def test_stage5a1_dxf_export_and_from_to_routes(client: TestClient, settings: Se
         )
         assert ack.status_code == 200
     url = f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}/export/dxf"
-    assert "治理门控：已签认放行" in client.post(url, json={"preset": "relocation"}).content.decode()
+    assert "治理门控：已签认放行" in client.post(
+        url, json={"preset": "relocation", "flowScope": "legacy_all_sum"}
+    ).content.decode()
     db_before = settings.db_path.read_bytes()
     anchors_path = settings.workspaces_dir / CASE_ID / "anchors.json"
     before = anchors_path.read_bytes()
@@ -1224,7 +1256,9 @@ def test_stage5a1_dxf_export_and_from_to_routes(client: TestClient, settings: Se
     assert anchors_path.read_bytes() != before
     reviews = client.get(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}/governance/reviews").json()["reviews"]
     assert reviews[0]["gateStatus"] == "stale"
-    assert "治理门控：已过期" in client.post(url, json={}).content.decode()
+    assert "治理门控：已过期" in client.post(
+        url, json={"flowScope": "legacy_all_sum"}
+    ).content.decode()
     invalid = {"dryRun": False, "defaultEquipmentId": "eqp-forklift-2t", "cells": [{"fromRoleId": "missing-role", "toRoleId": "role-qa-01", "tripCountPerPeriod": -1}]}
     current = anchors_path.read_bytes()
     rejected = client.put(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_ID}/elements/from-to-matrix", json=invalid)
@@ -1686,7 +1720,12 @@ def test_hexaly_export_endpoint_streams_workbook(client: TestClient) -> None:
 
     exported = client.post(
         f"/api/cases/{CASE_ID}/scenarios/s01_baseline/export/hexaly-excel",
-        json={"solverOptOverride": _solver_opt(), "timeLimitSec": 90, "maxNoImproveSec": 45},
+        json={
+            "solverOptOverride": _solver_opt(),
+            "timeLimitSec": 90,
+            "maxNoImproveSec": 45,
+            "physicalDistanceScope": "legacy_all_sum",
+        },
     )
     assert exported.status_code == 200, exported.text
     assert exported.headers["content-type"].startswith(XLSX_MIME)
@@ -1712,14 +1751,17 @@ def test_hexaly_import_endpoint_roundtrip_and_guards(
     before = _benchmark_hashes()
     import_url = f"/api/cases/{CASE_ID}/scenarios/s02_improved/import/hexaly-excel"
 
-    exported = client.post(f"/api/cases/{CASE_ID}/scenarios/s02_improved/export/hexaly-excel")
+    exported = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/s02_improved/export/hexaly-excel",
+        json={"physicalDistanceScope": "legacy_all_sum"},
+    )
     assert exported.status_code == 200, exported.text
     solved = _set_hexaly_decisions(exported.content, HEXALY_OPTIMAL_IDX)
 
     dry = client.post(
         import_url,
         files={"file": ("solved.xlsx", solved, XLSX_MIME)},
-        data={"dryRun": "true"},
+        data={"dryRun": "true", "physicalDistanceScope": "legacy_all_sum"},
     )
     assert dry.status_code == 200, dry.text
     body = dry.json()
@@ -1732,7 +1774,7 @@ def test_hexaly_import_endpoint_roundtrip_and_guards(
     bad_extension = client.post(
         import_url,
         files={"file": ("solved.xlsm", solved, XLSX_MIME)},
-        data={"dryRun": "true"},
+        data={"dryRun": "true", "physicalDistanceScope": "legacy_all_sum"},
     )
     assert bad_extension.status_code == 400
     assert bad_extension.json()["errorCode"] == "INVALID_EXTENSION"
@@ -1740,7 +1782,7 @@ def test_hexaly_import_endpoint_roundtrip_and_guards(
     oversize = client.post(
         import_url,
         files={"file": ("huge.xlsx", b"x" * (10 * 1024 * 1024 + 1), XLSX_MIME)},
-        data={"dryRun": "true"},
+        data={"dryRun": "true", "physicalDistanceScope": "legacy_all_sum"},
     )
     assert oversize.status_code == 413
     assert oversize.json()["errorCode"] == "FILE_TOO_LARGE"
@@ -1754,7 +1796,7 @@ def test_hexaly_import_endpoint_roundtrip_and_guards(
                 XLSX_MIME,
             )
         },
-        data={"dryRun": "true"},
+        data={"dryRun": "true", "physicalDistanceScope": "legacy_all_sum"},
     )
     assert invalid_option.status_code == 422
     assert invalid_option.json()["errorCode"] == "OPTION_INDEX_INVALID"
@@ -1762,7 +1804,7 @@ def test_hexaly_import_endpoint_roundtrip_and_guards(
     missing_solver_opt = client.post(
         f"/api/cases/{CASE_ID}/scenarios/s01_baseline/import/hexaly-excel",
         files={"file": ("solved.xlsx", solved, XLSX_MIME)},
-        data={"dryRun": "true"},
+        data={"dryRun": "true", "physicalDistanceScope": "legacy_all_sum"},
     )
     assert missing_solver_opt.status_code == 422
     assert missing_solver_opt.json()["errorCode"] == "SOLVER_OPT_MISSING"
@@ -1770,7 +1812,12 @@ def test_hexaly_import_endpoint_roundtrip_and_guards(
     committed = client.post(
         import_url,
         files={"file": ("solved.xlsx", solved, XLSX_MIME)},
-        data={"dryRun": "false", "newScenarioId": "hexaly-api-01", "scenarioName": "回传草稿"},
+        data={
+            "dryRun": "false",
+            "newScenarioId": "hexaly-api-01",
+            "scenarioName": "回传草稿",
+            "physicalDistanceScope": "legacy_all_sum",
+        },
     )
     assert committed.status_code == 201, committed.text
     created = committed.json()
@@ -1786,7 +1833,11 @@ def test_hexaly_import_endpoint_roundtrip_and_guards(
     duplicate = client.post(
         import_url,
         files={"file": ("solved.xlsx", solved, XLSX_MIME)},
-        data={"dryRun": "false", "newScenarioId": "hexaly-api-01"},
+        data={
+            "dryRun": "false",
+            "newScenarioId": "hexaly-api-01",
+            "physicalDistanceScope": "legacy_all_sum",
+        },
     )
     assert duplicate.status_code == 409
     assert duplicate.json()["errorCode"] == "SCENARIO_ALREADY_EXISTS"
@@ -1798,7 +1849,7 @@ def test_hexaly_import_endpoint_roundtrip_and_guards(
 def test_optimize_accepts_mip_backend_options(client: TestClient, settings: Settings) -> None:
     submitted = client.post(
         f"/api/cases/{CASE_ID}/scenarios/s02_improved/optimize",
-        json={"mipBackend": "gurobi", "gurobiThreads": 2},
+        json={"mipBackend": "gurobi", "gurobiThreads": 2, "physicalDistanceScope": "legacy_all_sum"},
     )
     assert submitted.status_code == 202, submitted.text
     job_id = submitted.json()["jobId"]
@@ -1832,7 +1883,7 @@ def test_hexaly_import_accepts_solver_opt_override_for_scenario_without_view(
 
     exported = client.post(
         f"/api/cases/{CASE_ID}/scenarios/s01_baseline/export/hexaly-excel",
-        json={"solverOptOverride": _solver_opt()},
+        json={"solverOptOverride": _solver_opt(), "physicalDistanceScope": "legacy_all_sum"},
     )
     assert exported.status_code == 200, exported.text
     solved = _set_hexaly_decisions(exported.content, HEXALY_OPTIMAL_IDX)
@@ -1841,7 +1892,11 @@ def test_hexaly_import_accepts_solver_opt_override_for_scenario_without_view(
     dry = client.post(
         import_url,
         files={"file": ("solved.xlsx", solved, XLSX_MIME)},
-        data={"dryRun": "true", "solverOptOverride": override},
+        data={
+            "dryRun": "true",
+            "solverOptOverride": override,
+            "physicalDistanceScope": "legacy_all_sum",
+        },
     )
     assert dry.status_code == 200, dry.text
     body = dry.json()
@@ -1858,6 +1913,7 @@ def test_hexaly_import_accepts_solver_opt_override_for_scenario_without_view(
             "newScenarioId": "hexaly-api-s01",
             "scenarioName": "s01 回传草稿",
             "solverOptOverride": override,
+            "physicalDistanceScope": "legacy_all_sum",
         },
     )
     assert committed.status_code == 201, committed.text
@@ -2421,7 +2477,7 @@ def test_optimize_with_zero_relocation_budget(client: TestClient) -> None:
     """``#18`` 透传 ``maxRelocationBudget=0``：返回零搬迁原位解，未传参时行为不变。"""
     submitted = client.post(
         f"/api/cases/{CASE_ID}/scenarios/s02_improved/optimize",
-        json={"maxRelocationBudget": 0},
+        json={"maxRelocationBudget": 0, "physicalDistanceScope": "legacy_all_sum"},
     )
     assert submitted.status_code == 202, submitted.text
     job = _wait_for_job(client, submitted.json()["jobId"])
@@ -2483,6 +2539,7 @@ def test_pareto_optimize_lifecycle_and_adopt(client: TestClient, settings: Setti
             "budgetLevels": [0.0, 50000.0],
             "maxOpenCorridors": 1,
             "candidateCorridors": [LEGAL_CORRIDOR],
+            "physicalDistanceScope": "legacy_all_sum",
         },
     )
     assert submitted.status_code == 202, submitted.text
@@ -2579,6 +2636,7 @@ def test_pareto_accepts_custom_label_on_new_coordinate_endpoint(
             "budgetLevels": [0.0, 50000.0],
             "maxOpenCorridors": 2,
             "candidateCorridors": [BYPASS_WEST_CORRIDOR, BYPASS_EAST_CORRIDOR],
+            "physicalDistanceScope": "legacy_all_sum",
         },
     )
     assert submitted.status_code == 202, submitted.text
@@ -2670,6 +2728,7 @@ def test_stage6a1_realistic_logistics_endpoint(client: TestClient, settings: Set
             "ceilTrips": True,
             "emptyReturnRatio": 0.5,
             "emptySpeedMultiplier": 1.1,
+            "flowScope": "legacy_all_sum",
         },
     )
     assert response.status_code == 200, response.text
@@ -2677,10 +2736,16 @@ def test_stage6a1_realistic_logistics_endpoint(client: TestClient, settings: Set
     assert payload["caseId"] == CASE_ID
     assert payload["scenarioId"] == "s01_baseline"
     assert payload["isHypothetical"] is True
-    assert payload["baseline"]["tvdTotalM"] == pytest.approx(6189.0)
-    assert payload["realistic"]["tvdLoadedM"] == pytest.approx(8246.0)
+    # 阶段 7A-1 迁移登记：真实物流从逐条流线排除主观关系（SU），物理距离不再含 SU（99 m）
+    # 原期望 6189.0 / 8246.0 / 12319.5 → 新期望 6090.0 / 8147.0 / 12220.5；
+    # 空驶距离、差值（SU 在基准与候选中同额抵消）、成本与台数利用率均不变。
+    assert payload["policyVersion"] == "7a.1"
+    assert payload["excludedSubjectiveFlowCount"] >= 1
+    assert all(row["flowType"] != "subjective_opinion" for row in payload["flows"])
+    assert payload["baseline"]["tvdTotalM"] == pytest.approx(6090.0)
+    assert payload["realistic"]["tvdLoadedM"] == pytest.approx(8147.0)
     assert payload["realistic"]["tvdEmptyM"] == pytest.approx(4073.5)
-    assert payload["realistic"]["tvdTotalM"] == pytest.approx(12319.5)
+    assert payload["realistic"]["tvdTotalM"] == pytest.approx(12220.5)
     assert payload["delta"]["tvdDeltaM"] == pytest.approx(6130.5)
     assert payload["delta"]["annualOpexDelta"] == pytest.approx(47457.007576, abs=1e-3)
     assert payload["delta"]["opexComparable"] is True
@@ -2695,7 +2760,7 @@ def test_stage6a1_realistic_logistics_endpoint(client: TestClient, settings: Set
     assert flow["emptyTrips"] == pytest.approx(13.5)
 
     # 默认参数（空请求体）等价于理论满载口径，退化为阶段 1 恒等式
-    degenerate = client.post(url)
+    degenerate = client.post(url, json={"flowScope": "legacy_all_sum"})
     assert degenerate.status_code == 200, degenerate.text
     assert degenerate.json()["delta"]["tvdDeltaM"] == pytest.approx(0.0)
 
@@ -2712,14 +2777,21 @@ def test_stage6a1_realistic_logistics_endpoint(client: TestClient, settings: Set
 def test_stage6a1_actual_template_and_compare(client: TestClient, settings: Settings) -> None:
     """``#49`` 下载模板 → ``#48`` 回传诊断 200；超 5 MB 转 413、非法扩展名转 400。"""
     before = _benchmark_hashes()
-    template = client.get(f"/api/cases/{CASE_ID}/logistics/actual-template")
+    template = client.get(
+        f"/api/cases/{CASE_ID}/logistics/actual-template",
+        params={"flowScope": "legacy_all_sum"},
+    )
     assert template.status_code == 200, template.text
     assert template.headers["content-type"].startswith(XLSX_MIME)
     assert "attachment" in template.headers["content-disposition"]
     assert len(template.content) > 1000
 
     url = f"/api/cases/{CASE_ID}/scenarios/s01_baseline/logistics/actual-compare"
-    response = client.post(url, files={"file": ("actual.xlsx", template.content, XLSX_MIME)})
+    response = client.post(
+        url,
+        files={"file": ("actual.xlsx", template.content, XLSX_MIME)},
+        data={"flowScope": "legacy_all_sum"},
+    )
     assert response.status_code == 200, response.text
     payload = response.json()
     assert payload["fileName"] == "actual.xlsx"
@@ -2773,7 +2845,7 @@ def test_stage6a1_simio_export_zero_write(client: TestClient, settings: Settings
     before = _benchmark_hashes()
     url = f"/api/cases/{CASE_ID}/scenarios/s01_baseline/export/simio"
 
-    as_json = client.post(url, json={"format": "json"})
+    as_json = client.post(url, json={"format": "json", "flowScope": "legacy_all_sum"})
     assert as_json.status_code == 200, as_json.text
     package = as_json.json()
     assert package["meta"]["caseId"] == CASE_ID
@@ -2783,6 +2855,7 @@ def test_stage6a1_simio_export_zero_write(client: TestClient, settings: Settings
     assert len(package["demands"]) == 12
     assert len(package["equipment"]) == 2
     assert package["desSimConfig"] is None
+    # 阶段 7A-1 迁移登记：inputHashes 由 7 键扩为 9 键（新增两个生效配置 / 需求覆盖摘要）
     assert set(package["inputHashes"]) == {
         "anchorSha256",
         "assumptionsSha256",
@@ -2791,9 +2864,20 @@ def test_stage6a1_simio_export_zero_write(client: TestClient, settings: Settings
         "solverViewSha256",
         "desViewSha256",
         "blender3dViewSha256",
+        "effectiveConfigSha256",
+        "demandOverrideSha256",
     }
+    assert package["policyVersion"] == "7a.1"
 
-    as_xlsx = client.post(url, json={"format": "xlsx", "includeRealistic": True, "loadFactor": 0.75})
+    as_xlsx = client.post(
+        url,
+        json={
+            "format": "xlsx",
+            "includeRealistic": True,
+            "loadFactor": 0.75,
+            "flowScope": "legacy_all_sum",
+        },
+    )
     assert as_xlsx.status_code == 200, as_xlsx.text
     assert as_xlsx.headers["content-type"].startswith(XLSX_MIME)
     workbook = load_workbook(io.BytesIO(as_xlsx.content))
@@ -2810,7 +2894,8 @@ def test_stage6a1_simio_import_two_phase_and_compare_stale(
     """``#51`` 两阶段写回 + ``#10`` ``simioByScenario``：只读 403 → 预检零写盘 → 落盘 → 校准生效 → 改布局后 ``isStale``。"""
     before = _benchmark_hashes()
     exported = client.post(
-        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/export/simio", json={"format": "json"}
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/export/simio",
+        json={"format": "json", "flowScope": "legacy_all_sum"},
     )
     assert exported.status_code == 200, exported.text
     raw = _simio_bytes(exported.json()["inputHashes"])
@@ -2825,7 +2910,8 @@ def test_stage6a1_simio_import_two_phase_and_compare_stale(
 
     # 未导入前 #10 不含任何 Simio 记录
     empty_compare = client.post(
-        f"/api/cases/{CASE_ID}/compare", json={"scenarioIds": ["s01_baseline"]}
+        f"/api/cases/{CASE_ID}/compare",
+        json={"scenarioIds": ["s01_baseline"], "flowScope": "legacy_all_sum"},
     )
     assert empty_compare.status_code == 200, empty_compare.text
     assert empty_compare.json()["simioByScenario"] == {}
@@ -2846,7 +2932,9 @@ def test_stage6a1_simio_import_two_phase_and_compare_stale(
     )
 
     preview = client.post(
-        url, files={"file": ("simio.json", raw, "application/json")}, data={"dryRun": "true"}
+        url,
+        files={"file": ("simio.json", raw, "application/json")},
+        data={"dryRun": "true", "flowScope": "legacy_all_sum"},
     )
     assert preview.status_code == 200, preview.text
     preview_payload = preview.json()
@@ -2864,7 +2952,9 @@ def test_stage6a1_simio_import_two_phase_and_compare_stale(
         store.close()
 
     committed = client.post(
-        url, files={"file": ("simio.json", raw, "application/json")}, data={"dryRun": "false"}
+        url,
+        files={"file": ("simio.json", raw, "application/json")},
+        data={"dryRun": "false", "flowScope": "legacy_all_sum"},
     )
     assert committed.status_code == 200, committed.text
     committed_payload = committed.json()
@@ -2872,14 +2962,17 @@ def test_stage6a1_simio_import_two_phase_and_compare_stale(
     assert committed_payload["runId"].startswith("simio-")
     assert des_sim_path.exists()
 
-    congestion = client.post(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_6A1_ID}/congestion", json={})
+    congestion = client.post(
+        f"/api/cases/{CASE_ID}/scenarios/{DRAFT_6A1_ID}/congestion",
+        json={"flowScope": "legacy_all_sum"},
+    )
     assert congestion.status_code == 200, congestion.text
     assert congestion.json()["hasDesSim"] is True
     assert congestion.json()["assumptions"]["isUnapprovedAssumption"] is False
 
     compare_response = client.post(
         f"/api/cases/{CASE_ID}/compare",
-        json={"scenarioIds": [DRAFT_6A1_ID, "s01_baseline"]},
+        json={"scenarioIds": [DRAFT_6A1_ID, "s01_baseline"], "flowScope": "legacy_all_sum"},
     )
     assert compare_response.status_code == 200, compare_response.text
     comparison = compare_response.json()
@@ -2888,7 +2981,14 @@ def test_stage6a1_simio_import_two_phase_and_compare_stale(
     assert record["sourceRunId"] == "simio-run-6a1"
     assert record["modelVersion"] == "Simio 15.2"
     assert record["dynamicMetrics"]["avgWip"] == pytest.approx(18.5)
-    assert set(record["boundHashes"]) == {"anchorSha256", "layout2dViewSha256"}
+    # 阶段 7A-1 迁移登记：boundHashes 由 2 键扩为 4 键（新增两个生效配置摘要）
+    assert set(record["boundHashes"]) == {
+        "anchorSha256",
+        "layout2dViewSha256",
+        "effectiveConfigSha256",
+        "demandOverrideSha256",
+    }
+    assert record["hasUnverifiedConfig"] is False
     assert record["isStale"] is False
     # 既有返回字段逐位不变：仍含阶段 1 对比口径的 9 个顶层键 + 新增扩展键
     assert {
@@ -2909,7 +3009,8 @@ def test_stage6a1_simio_import_two_phase_and_compare_stale(
     assert saved.status_code == 200, saved.text
 
     stale = client.post(
-        f"/api/cases/{CASE_ID}/compare", json={"scenarioIds": [DRAFT_6A1_ID]}
+        f"/api/cases/{CASE_ID}/compare",
+        json={"scenarioIds": [DRAFT_6A1_ID], "flowScope": "legacy_all_sum"},
     )
     assert stale.status_code == 200, stale.text
     assert stale.json()["simioByScenario"][DRAFT_6A1_ID]["isStale"] is True
@@ -2923,7 +3024,8 @@ def test_stage6a1_delete_scenario_clears_simio_runs(
     """``#41`` 删除草稿同步清理 ``simio_runs``：同名重建后 ``#10`` 不残留幽灵仿真记录。"""
     before = _benchmark_hashes()
     exported = client.post(
-        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/export/simio", json={"format": "json"}
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/export/simio",
+        json={"format": "json", "flowScope": "legacy_all_sum"},
     )
     assert exported.status_code == 200, exported.text
     raw = _simio_bytes(exported.json()["inputHashes"])
@@ -2939,7 +3041,7 @@ def test_stage6a1_delete_scenario_clears_simio_runs(
     committed = client.post(
         f"/api/cases/{CASE_ID}/scenarios/{DRAFT_6A1_ID}/import/simio",
         files={"file": ("simio.json", raw, "application/json")},
-        data={"dryRun": "false"},
+        data={"dryRun": "false", "flowScope": "legacy_all_sum"},
     )
     assert committed.status_code == 200, committed.text
     assert committed.json()["persisted"] is True
@@ -2968,7 +3070,8 @@ def test_stage6a1_delete_scenario_clears_simio_runs(
     recloned = client.post(f"/api/cases/{CASE_ID}/scenarios/s01_baseline/clone", json=clone_body)
     assert recloned.status_code == 201, recloned.text
     comparison = client.post(
-        f"/api/cases/{CASE_ID}/compare", json={"scenarioIds": [DRAFT_6A1_ID]}
+        f"/api/cases/{CASE_ID}/compare",
+        json={"scenarioIds": [DRAFT_6A1_ID], "flowScope": "legacy_all_sum"},
     )
     assert comparison.status_code == 200, comparison.text
     assert comparison.json()["simioByScenario"] == {}
@@ -2987,7 +3090,8 @@ def test_p102_old_simio_package_never_whitewashed_across_pages(
     """布局 A 旧仿真包重提给布局 B：``#10`` 与 ``#23`` 必须持续判定过期（绝不洗白）。"""
     before = _benchmark_hashes()
     exported = client.post(
-        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/export/simio", json={"format": "json"}
+        f"/api/cases/{CASE_ID}/scenarios/s01_baseline/export/simio",
+        json={"format": "json", "flowScope": "legacy_all_sum"},
     )
     assert exported.status_code == 200, exported.text
     raw = _simio_bytes(exported.json()["inputHashes"])
@@ -3006,13 +3110,15 @@ def test_p102_old_simio_package_never_whitewashed_across_pages(
     congestion_url = f"/api/cases/{CASE_ID}/scenarios/{DRAFT_6A1_ID}/congestion"
 
     # 未导入前：#23 顶层为 none，零写盘
-    empty_congestion = client.post(congestion_url, json={})
+    empty_congestion = client.post(congestion_url, json={"flowScope": "legacy_all_sum"})
     assert empty_congestion.status_code == 200, empty_congestion.text
     assert empty_congestion.json()["simioStale"] is False
     assert empty_congestion.json()["simioCalibrationStatus"] == "none"
 
     committed = client.post(
-        import_url, files={"file": ("simio.json", raw, "application/json")}, data={"dryRun": "false"}
+        import_url,
+        files={"file": ("simio.json", raw, "application/json")},
+        data={"dryRun": "false", "flowScope": "legacy_all_sum"},
     )
     assert committed.status_code == 200, committed.text
     assert committed.json()["persisted"] is True
@@ -3024,17 +3130,22 @@ def test_p102_old_simio_package_never_whitewashed_across_pages(
     saved = client.put(f"/api/cases/{CASE_ID}/scenarios/{DRAFT_6A1_ID}/views/layout_2d", json=moved)
     assert saved.status_code == 200, saved.text
 
-    stale_compare = client.post(f"/api/cases/{CASE_ID}/compare", json={"scenarioIds": [DRAFT_6A1_ID]})
+    stale_compare = client.post(
+        f"/api/cases/{CASE_ID}/compare",
+        json={"scenarioIds": [DRAFT_6A1_ID], "flowScope": "legacy_all_sum"},
+    )
     assert stale_compare.status_code == 200, stale_compare.text
     assert stale_compare.json()["simioByScenario"][DRAFT_6A1_ID]["isStale"] is True
-    stale_congestion = client.post(congestion_url, json={})
+    stale_congestion = client.post(congestion_url, json={"flowScope": "legacy_all_sum"})
     assert stale_congestion.status_code == 200, stale_congestion.text
     assert stale_congestion.json()["simioStale"] is True
     assert stale_congestion.json()["simioCalibrationStatus"] == "stale"
 
     # 把布局 A 的旧仿真包重新提交给布局 B：绑定指纹必须仍为来源 A
     recommitted = client.post(
-        import_url, files={"file": ("simio.json", raw, "application/json")}, data={"dryRun": "false"}
+        import_url,
+        files={"file": ("simio.json", raw, "application/json")},
+        data={"dryRun": "false", "flowScope": "legacy_all_sum"},
     )
     assert recommitted.status_code == 200, recommitted.text
     body = recommitted.json()
@@ -3047,7 +3158,10 @@ def test_p102_old_simio_package_never_whitewashed_across_pages(
         "layout2dViewSha256"
     ]
 
-    after_compare = client.post(f"/api/cases/{CASE_ID}/compare", json={"scenarioIds": [DRAFT_6A1_ID]})
+    after_compare = client.post(
+        f"/api/cases/{CASE_ID}/compare",
+        json={"scenarioIds": [DRAFT_6A1_ID], "flowScope": "legacy_all_sum"},
+    )
     assert after_compare.status_code == 200, after_compare.text
     after_record = after_compare.json()["simioByScenario"][DRAFT_6A1_ID]
     assert after_record["isStale"] is True
@@ -3055,7 +3169,7 @@ def test_p102_old_simio_package_never_whitewashed_across_pages(
         "layout2dViewSha256"
     ]
 
-    after_congestion = client.post(congestion_url, json={})
+    after_congestion = client.post(congestion_url, json={"flowScope": "legacy_all_sum"})
     assert after_congestion.status_code == 200, after_congestion.text
     assert after_congestion.json()["simioStale"] is True
     assert after_congestion.json()["simioCalibrationStatus"] == "stale"

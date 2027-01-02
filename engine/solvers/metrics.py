@@ -9,10 +9,109 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Protocol, Sequence
 
+from engine.solvers.metric_policy import (
+    FROM_TO_TRIP,
+    PHYSICAL_FLOW_TYPES,
+    PROCESS_ROUTING,
+    SUBJECTIVE_FLOW_TYPE,
+    MetricPolicyError,
+    resolve_period_conversion,
+)
+
 #: 主观关系评分默认等级映射（A=5, E=4, I=3, O=2, U=1, X=0）
 DEFAULT_CLOSENESS_SCORES: dict[str, float] = {"A": 5.0, "E": 4.0, "I": 3.0, "O": 2.0, "U": 1.0, "X": 0.0}
 
 VALID_SUBJECTIVE_MODES = ("normalized", "legacy_unnormalized")
+
+#: 流线类型 → 指标分组标识（PR / FT / SU）；换算错误按此归属判断依赖范围
+FLOW_CATEGORY_BY_TYPE: dict[str, str] = {
+    PROCESS_ROUTING: "PR",
+    FROM_TO_TRIP: "FT",
+    SUBJECTIVE_FLOW_TYPE: "SU",
+}
+
+
+@dataclass(frozen=True)
+class PeriodConversionApplied:
+    """一次实际生效的跨周期折算记录（物料按原周期只折算一次）。"""
+
+    material_id: str | None
+    flow_id: str | None
+    flow_code: str | None
+    from_period: str
+    to_period: str
+    factor: float
+    path: tuple[str, ...] = ()
+    params: tuple[str, ...] = ()
+    source: str = "periodConversion"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "materialId": self.material_id,
+            "flowId": self.flow_id,
+            "flowCode": self.flow_code,
+            "fromPeriod": self.from_period,
+            "toPeriod": self.to_period,
+            "factor": self.factor,
+            "path": list(self.path),
+            "params": list(self.params),
+            "source": self.source,
+        }
+
+
+@dataclass(frozen=True)
+class PeriodConversionError:
+    """一次跨周期折算缺失/冲突的结构化错误（受影响流线被跳过并标注不完整）。"""
+
+    material_id: str | None
+    flow_id: str | None
+    flow_code: str | None
+    from_period: str
+    to_period: str
+    error_code: str
+    missing_keys: tuple[str, ...]
+    message: str
+    #: 阶段 7A-1 第六次复审规范 4：换算冲突的具体候选路径（``path`` / ``params`` /
+    #: ``paramValues`` / ``factor`` / ``source``），供报告审计折叠块与 DXF 图签逐条查账；
+    #: 缺参错误为空元组（向后兼容，不入 ``required``）。
+    candidates: tuple[dict[str, Any], ...] = ()
+    #: 阶段 7A-1 第七次复审规格 1：出错流线的类型（``process_routing`` / ``from_to_trip`` /
+    #: ``subjective_opinion``）。换算错误门禁必须按**生效排名指标所依赖的类别**判断，
+    #: 不得因无关口径的换算异常连坐（默认 ``process_routing``，向后兼容）。
+    flow_type: str = PROCESS_ROUTING
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "materialId": self.material_id,
+            "flowId": self.flow_id,
+            "flowCode": self.flow_code,
+            "fromPeriod": self.from_period,
+            "toPeriod": self.to_period,
+            "errorCode": self.error_code,
+            "missingKeys": list(self.missing_keys),
+            "message": self.message,
+            "candidates": list(self.candidates),
+            "flowCategory": FLOW_CATEGORY_BY_TYPE.get(self.flow_type, ""),
+        }
+
+
+def _allowed_flow_types(
+    active_flow_types: Sequence[str] | None,
+    *,
+    legacy_include_subjective: bool = False,
+) -> frozenset[str]:
+    """物理统计只消费有效物理来源；``subjective_opinion`` 始终排除。
+
+    ``legacy_include_subjective=True`` 仅供 ``legacy_all_sum`` 历史兼容复现轨使用，
+    用于逐字节回放 pre-7A 的混加行为，正常业务路径禁止传入。
+    """
+    if active_flow_types is None:
+        allowed = set(PHYSICAL_FLOW_TYPES)
+    else:
+        allowed = {str(item) for item in active_flow_types if str(item) in PHYSICAL_FLOW_TYPES}
+    if legacy_include_subjective:
+        allowed.add(SUBJECTIVE_FLOW_TYPE)
+    return frozenset(allowed)
 
 
 @dataclass
@@ -107,22 +206,36 @@ def _anchor_ref(ref: dict[str, Any]) -> dict[str, str]:
     return {"kind": str(ref["kind"]), "id": str(ref["id"]), "revision": str(ref["revision"])}
 
 
-def compute_flow_states(
+def compute_flow_states_detailed(
     anchors: dict[str, Any],
     case_meta: dict[str, Any],
     *,
     subjective_mode: str | None = None,
-) -> tuple[list[ComputedFlow], list[AggregateFlow], list[str]]:
-    """按流线类型计算理论周期强度，并返回同键聚合后的边权。
+) -> tuple[
+    list[ComputedFlow],
+    list[AggregateFlow],
+    list[str],
+    list[PeriodConversionApplied],
+    list[PeriodConversionError],
+]:
+    """按流线类型计算理论周期强度，并返回同键聚合后的边权（含周期折算明细）。
 
     - 工艺路线流 ``process_routing``：``F = Q_p × flowFactor / unitLoad``（任一项 ≤0 则告警跳过）；
-    - 起止频次流 ``from_to_trip``：``F = tripCountPerPeriod``；
+      ``Q_p`` 先按物料 ``periodUnit`` 折算到案例 ``evaluationPeriod``（**每条流只折算一次**）；
+    - 起止频次流 ``from_to_trip``：``F = tripCountPerPeriod``（已按案例周期存储，**不再缩放**）；
     - 主观关系流 ``subjective_opinion``：按无向工位对聚合；
       归一化模式 ``F = Σ(Wp·Wk·S) / ΣWk``，历史对标模式 ``legacy_unnormalized`` 仅取分子。
+
+    跨周期折算只使用 ``case.yaml`` 明确、有限、为正的参数；缺参或冲突时**绝不静默按 1**，
+    受影响流线被跳过并写入结构化 ``period_conversion_errors``（保留明细、标注不完整）。
     """
     mode = subjective_mode or str(case_meta.get("subjectiveModeDefault", "normalized"))
     if mode not in VALID_SUBJECTIVE_MODES:
         raise ValueError(f"不支持的主观评分模式: {mode}")
+
+    case_period = str(case_meta.get("evaluationPeriod") or "")
+    period_conversion = case_meta.get("periodConversion")
+    periods_per_year = case_meta.get("periodsPerYear")
 
     materials = {m["id"]: m for m in anchors.get("materialDefinitions", [])}
     equipments = {e["id"]: e for e in anchors.get("handlingEquipmentProfiles", [])}
@@ -132,6 +245,8 @@ def compute_flow_states(
     flows: list[ComputedFlow] = []
     aggregates: list[AggregateFlow] = []
     aggregate_index: dict[tuple[str, ...], int] = {}
+    conversions_applied: list[PeriodConversionApplied] = []
+    conversion_errors: list[PeriodConversionError] = []
 
     # 主观关系流：按无向工位对聚合
     subjective_groups: dict[tuple[str, str], dict[str, Any]] = {}
@@ -150,9 +265,53 @@ def compute_flow_states(
         eqp_id = str(eqp_ref["id"]) if eqp_ref else None
 
         if flow_type == "process_routing":
-            material = materials.get(str(flow["materialRef"]["id"]))
+            material_id = str(flow["materialRef"]["id"])
+            material = materials.get(material_id)
             equip = equipments.get(eqp_id or "")
             q = float(material.get("plannedVolumePerPeriod", 0.0)) if material else 0.0
+            material_period = str(material.get("periodUnit") or case_period) if material else case_period
+            if material is not None and case_period and material_period and material_period != case_period:
+                try:
+                    conversion = resolve_period_conversion(
+                        material_period,
+                        case_period,
+                        period_conversion,
+                        periods_per_year,
+                        case_period_unit=case_period,
+                    )
+                    factor = float(conversion["factor"])
+                except MetricPolicyError as exc:
+                    conversion_errors.append(
+                        PeriodConversionError(
+                            material_id=material_id,
+                            flow_id=flow_id,
+                            flow_code=flow_code,
+                            from_period=material_period,
+                            to_period=case_period,
+                            error_code=exc.error_code,
+                            missing_keys=tuple(exc.details.get("missingKeys", ()) or ()),
+                            message=str(exc),
+                            # 阶段 7A-1 第六次复审规范 4：保留冲突候选路径 / 参数 / 倍率供审计查账
+                            candidates=tuple(exc.details.get("candidates", ()) or ()),
+                            # 阶段 7A-1 第七次复审规格 1：记录出错流线类型，供按依赖范围判断门禁
+                            flow_type=flow_type,
+                        )
+                    )
+                    continue  # 跳过问题流并标注不完整（绝不静默按 1 折算）
+                conversions_applied.append(
+                    PeriodConversionApplied(
+                        material_id=material_id,
+                        flow_id=flow_id,
+                        flow_code=flow_code,
+                        from_period=material_period,
+                        to_period=case_period,
+                        factor=float(factor),
+                        path=tuple(conversion["path"]),
+                        params=tuple(conversion["params"]),
+                        source=str(conversion["source"]),
+                    )
+                )
+                q = q * float(factor)
             alpha = float(flow.get("flowFactor", 0.0))
             unit_load_raw = flow.get("unitLoad")
             if unit_load_raw is None and equip is not None:
@@ -271,12 +430,33 @@ def compute_flow_states(
                 flow_ids=[flow_id],
             )
         )
+    return flows, aggregates, warnings, conversions_applied, conversion_errors
+
+
+def compute_flow_states(
+    anchors: dict[str, Any],
+    case_meta: dict[str, Any],
+    *,
+    subjective_mode: str | None = None,
+) -> tuple[list[ComputedFlow], list[AggregateFlow], list[str]]:
+    """兼容入口：返回 ``(flows, aggregates, warnings)``。
+
+    阶段 7A-1 的周期折算已在内部生效；结构化换算错误同时以中文写入 ``warnings``，
+    需要结构化明细的调用方请改用 :func:`compute_flow_states_detailed`。
+    """
+    flows, aggregates, warnings, _applied, errors = compute_flow_states_detailed(
+        anchors, case_meta, subjective_mode=subjective_mode
+    )
+    for error in errors:
+        warnings.append(
+            f"流线 {error.flow_code or error.flow_id} 周期折算失败（{error.from_period}→{error.to_period}）：{error.message}"
+        )
     return flows, aggregates, warnings
 
 
 def flow_category(flow_type: str) -> str:
     """流线类型 → 指标分组标识（PR / FT / SU）。"""
-    return {"process_routing": "PR", "from_to_trip": "FT", "subjective_opinion": "SU"}[flow_type]
+    return FLOW_CATEGORY_BY_TYPE[flow_type]
 
 
 def sum_by_category(flows: Iterable[tuple[str, float]], *, only_reachable: bool = True) -> dict[str, float]:
@@ -335,7 +515,11 @@ class EdgeLoad:
 
 @dataclass(frozen=True)
 class StationIntensity:
-    """单个工位（角色槽位）的出站/入站/总搬运强度。"""
+    """单个工位（角色槽位）的出站/入站/总搬运强度。
+
+    阶段 7A-1：``outbound/inbound/total`` 只统计**有效物理来源**（PR/FT），
+    主观关系评分单独记入 ``byCategory["SU"]`` 与 ``subjectiveIntensity``，两者不得相加。
+    """
 
     role_id: str
     role_name: str
@@ -343,6 +527,7 @@ class StationIntensity:
     inbound_intensity: float
     total_intensity: float
     by_category: dict[str, float]
+    subjective_intensity: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -352,17 +537,27 @@ class StationIntensity:
             "inboundIntensity": round(self.inbound_intensity, 6),
             "totalIntensity": round(self.total_intensity, 6),
             "byCategory": {k: round(v, 6) for k, v in self.by_category.items()},
+            "subjectiveIntensity": round(self.subjective_intensity, 6),
         }
 
 
-def compute_edge_loads(flows: Iterable[FlowLike], edges: Iterable[EdgeLike]) -> list[EdgeLoad]:
+def compute_edge_loads(
+    flows: Iterable[FlowLike],
+    edges: Iterable[EdgeLike],
+    *,
+    active_flow_types: Sequence[str] | None = None,
+    legacy_include_subjective: bool = False,
+) -> list[EdgeLoad]:
     """按通道边汇总周期车次负荷。
 
     - 仅统计**可达**流线：不可达流线没有实际路径，不归属任何通道边；
     - 通道边按声明顺序全部输出（含零负荷边），便于热力图铺满路网；
     - 同一流线多次经过同一条边时按经过次数累计车次；
-    - 强度口径与流线类型一致（PR/FT 为周期车次，SU 为归一化权重得分）。
+    - 阶段 7A-1：只消费 ``active_flow_types`` 指定的有效物理来源，且**始终排除**
+      ``subjective_opinion``（``legacy_include_subjective=True`` 仅供历史兼容复现轨）。
     """
+    allowed = _allowed_flow_types(active_flow_types, legacy_include_subjective=legacy_include_subjective)
+
     order: list[str] = []
     width: dict[str, float] = {}
     for edge in edges:
@@ -376,6 +571,8 @@ def compute_edge_loads(flows: Iterable[FlowLike], edges: Iterable[EdgeLike]) -> 
 
     for flow in flows:
         if not flow.reachable:
+            continue
+        if str(flow.flow_type) not in allowed:
             continue
         for eid in flow.edge_path:
             if eid not in total:
@@ -440,7 +637,13 @@ class CrossingConflict:
         return payload
 
 
-def compute_crossings(flows: Iterable[FlowLike], edges: Iterable[EdgeLike]) -> dict[str, Any]:
+def compute_crossings(
+    flows: Iterable[FlowLike],
+    edges: Iterable[EdgeLike],
+    *,
+    active_flow_types: Sequence[str] | None = None,
+    legacy_include_subjective: bool = False,
+) -> dict[str, Any]:
     """统计通道混行交叉（``mixed_traffic``）与同边逆流折返（``counter_flow``）冲突。
 
     - 仅统计**可达**流线：不可达流线没有实际路径，不归属任何通道边；
@@ -449,10 +652,14 @@ def compute_crossings(flows: Iterable[FlowLike], edges: Iterable[EdgeLike]) -> d
     - 混行判定：同一边上同时存在重型模式（``forklift`` / ``agv``）与轻型/人工模式
       （``manual_cart`` / ``pedestrian``）的可达流线；
     - 逆流判定：同一边上正向与反向周期车次均 > 0，对冲风险取 ``min(正向, 反向)``；
-    - 严重度：冲突车次 ≥ :data:`CROSSING_HIGH_SEVERITY_TRIPS` 判 ``high``，否则 ``medium``。
+    - 严重度：冲突车次 ≥ :data:`CROSSING_HIGH_SEVERITY_TRIPS` 判 ``high``，否则 ``medium``；
+    - 阶段 7A-1：只消费 ``active_flow_types`` 指定的有效物理来源，且**始终排除**
+      ``subjective_opinion``（``legacy_include_subjective=True`` 仅供历史兼容复现轨）。
 
     返回 ``{"crossingConflicts": [...], "summary": {...}}``，纯函数、不读写任何文件。
     """
+    allowed = _allowed_flow_types(active_flow_types, legacy_include_subjective=legacy_include_subjective)
+
     order: list[str] = []
     width: dict[str, float] = {}
     endpoints: dict[str, tuple[str | None, str | None]] = {}
@@ -477,6 +684,8 @@ def compute_crossings(flows: Iterable[FlowLike], edges: Iterable[EdgeLike]) -> d
 
     for flow in flows:
         if not flow.reachable:
+            continue
+        if str(flow.flow_type) not in allowed:
             continue
         edge_path = list(flow.edge_path)
         node_path = list(getattr(flow, "node_path", None) or [])
@@ -554,13 +763,23 @@ def compute_crossings(flows: Iterable[FlowLike], edges: Iterable[EdgeLike]) -> d
     }
 
 
-def compute_station_intensity(flows: Iterable[FlowLike], roles: Iterable[dict[str, Any]]) -> list[StationIntensity]:
+def compute_station_intensity(
+    flows: Iterable[FlowLike],
+    roles: Iterable[dict[str, Any]],
+    *,
+    active_flow_types: Sequence[str] | None = None,
+    legacy_include_subjective: bool = False,
+) -> list[StationIntensity]:
     """按工位汇总出站/入站/总搬运强度（热力图汇总）。
 
     - 工位按 ``manufacturingRoles`` 声明顺序全部输出（含零强度工位）；
     - 统计**全部**流线（含不可达流线）：工位搬运需求客观存在，通道未连通正是需要暴露的问题；
-    - ``byCategory`` 分列 PR/FT/SU 合计，避免把车次与主观权重得分直接混读。
+    - 阶段 7A-1：``outbound/inbound/total`` 只统计有效物理来源；``byCategory["SU"]`` 与
+      ``subjectiveIntensity`` 单独保留主观评分，**不得**与物理 ``totalIntensity`` 相加
+      （``legacy_include_subjective=True`` 仅供历史兼容复现轨复现 pre-7A 混加行为）。
     """
+    allowed = _allowed_flow_types(active_flow_types, legacy_include_subjective=legacy_include_subjective)
+
     order: list[str] = []
     names: dict[str, str] = {}
     for role in roles:
@@ -571,15 +790,26 @@ def compute_station_intensity(flows: Iterable[FlowLike], roles: Iterable[dict[st
 
     outbound = {rid: 0.0 for rid in order}
     inbound = {rid: 0.0 for rid in order}
+    subjective = {rid: 0.0 for rid in order}
     by_category = {rid: {"PR": 0.0, "FT": 0.0, "SU": 0.0} for rid in order}
 
     for flow in flows:
         category = flow_category(flow.flow_type)
+        if category == "SU":
+            for rid in (flow.from_role_id, flow.to_role_id):
+                if rid in by_category:
+                    by_category[rid]["SU"] += flow.intensity
+                    subjective[rid] += flow.intensity
+            if not legacy_include_subjective:
+                continue
+        elif str(flow.flow_type) not in allowed:
+            continue
         for rid, bucket in ((flow.from_role_id, outbound), (flow.to_role_id, inbound)):
             if rid not in bucket:
                 continue
             bucket[rid] += flow.intensity
-            by_category[rid][category] += flow.intensity
+            if category != "SU":
+                by_category[rid][category] += flow.intensity
 
     return [
         StationIntensity(
@@ -589,6 +819,7 @@ def compute_station_intensity(flows: Iterable[FlowLike], roles: Iterable[dict[st
             inbound_intensity=inbound[rid],
             total_intensity=outbound[rid] + inbound[rid],
             by_category=dict(by_category[rid]),
+            subjective_intensity=subjective[rid],
         )
         for rid in order
     ]

@@ -12,13 +12,20 @@
 from __future__ import annotations
 
 import shutil
+from dataclasses import replace
 from typing import Any
 
 import yaml
 from fastapi import APIRouter, Body, Depends
 
+from engine.adapters.simio_bridge import (
+    calibration_state_for_run,
+    copy_scenario_calibration_artifacts,
+    des_sim_calibration_state,
+)
 from engine.contracts import compute_input_hashes, validate_view
-from engine.solvers.evaluator import evaluate_scenario
+from engine.solvers import metric_policy as mp
+from engine.solvers.evaluator import evaluate_scenario, resolve_effective_config
 from engine.solvers.feasibility import compute_feasibility_map
 from engine.solvers.pareto import CorridorValidationError, validate_candidate_corridors
 from engine.solvers.sensitivity import congestion, run_sensitivity
@@ -60,6 +67,71 @@ from web.api.schemas import (
 
 router = APIRouter(prefix="/api/cases", tags=["optimize"])
 jobs_router = APIRouter(prefix="/api/jobs", tags=["jobs"])
+
+
+def _apply_objective_weights(
+    solver_opt: dict[str, Any], weights: dict[str, float] | None
+) -> dict[str, Any]:
+    """阶段 7A-1：把请求级目标权重覆盖合并进 ``solver_opt``（不修改入参对象）。"""
+    if not weights:
+        return solver_opt
+    merged = dict(solver_opt)
+    current = dict(merged.get("objectiveWeights") or {})
+    for key, value in weights.items():
+        current[str(key)] = float(value)
+    merged["objectiveWeights"] = current
+    return merged
+
+
+def _merged_flow_scope(solver_opt: dict[str, Any], body_scope: str | None) -> str | None:
+    """请求级来源缺省时回落到**合并后** ``solver_opt`` 的声明（预检与内层求解必须同参）。"""
+    if body_scope:
+        return body_scope
+    declared = solver_opt.get("physicalDistanceScope")
+    return str(declared) if declared else None
+
+
+def _precheck_physical_scope(
+    ref: Any,
+    mode: str | None,
+    flow_scope: str | None,
+    *,
+    metric: str | None = None,
+    requested_weights: dict[str, Any] | None = None,
+) -> str | None:
+    """阶段 7A-1：异步入队**前**按合并后的参数与目标预判口径异常。
+
+    预检与内层求解共用 :func:`metric_policy.resolve_request_scope_for_metric`：
+    指标蕴含唯一来源时与显式来源矛盾直接 422（``MetricPolicyError`` 由全局处理器转 422），
+    合法请求（只传指标、或只声明 ``solver_opt`` 级来源）不再被误拒。返回最终生效来源。
+
+    阶段 7A-1 第二次复审第 7 项：预检与内层求解对「是否需要物理来源」必须同判——
+    纯 SU 目标（只请求 ``subjectivePreference``）不依赖物理选源，不得被物理来源歧义拦截；
+    需要物理来源时仍按原流程要求来源已解析。
+    """
+    resolved_scope = mp.resolve_request_scope_for_metric(metric, flow_scope)
+    needs_physical = mp.objective_needs_physical_source(requested_weights)
+    subjective_requested = mp.objective_requests_subjective(requested_weights)
+    require_physical = needs_physical or not subjective_requested
+    config = resolve_effective_config(
+        ref.package,
+        ref.scenario,
+        subjective_mode=mode,
+        flow_scope=resolved_scope,
+        require_resolved_physical=require_physical,
+        require_complete_conversion=needs_physical,
+        ranking_metric=metric if metric in mp.PHYSICAL_RANKING_METRICS else None,
+    )
+    if metric is not None:
+        # 第四次复审规范 2 & 规格 6：入队前用与 Pareto 外层完全一致的 resolve_pareto_metric
+        # 核对所需来源是否真实存在，避免缺失 FT/PR 的请求返回 202 到后台才失败。
+        mp.resolve_pareto_metric(metric, config["sources"], requested_weights)
+    return resolved_scope
+
+
+def _pareto_precheck_weights(solver_opt: dict[str, Any], metric: str | None) -> dict[str, Any]:
+    """Pareto 预检用的生效权重（复用 ``metric_policy`` 唯一映射）。"""
+    return mp.pareto_precheck_weights(solver_opt, metric)
 
 
 def _job_row(settings: Settings, job_id: str) -> dict[str, Any]:
@@ -125,6 +197,19 @@ def submit_optimize(
                 "该情景未配置 views/solver_opt.json，请在请求体提供 solverOptOverride。",
             )
 
+    solver_opt = _apply_objective_weights(solver_opt, body.objectiveWeights)
+    if body.objectiveWeights:
+        issues = validate_view(
+            solver_opt, "solver_opt", ref.package.anchors, root_path="solverOptOverride"
+        )
+        if issues:
+            raise_contract_violation(issues, "目标权重覆盖后寻优参数未通过契约校验，未提交任务。")
+    # 阶段 7A-1 返修：预检与入队用**同一**份合并后来源（请求级 > solver_opt 级）
+    merged_scope = _merged_flow_scope(solver_opt, body.physicalDistanceScope)
+    effective_scope = _precheck_physical_scope(
+        ref, mode, merged_scope, requested_weights=solver_opt.get("objectiveWeights")
+    )
+
     manager = get_job_manager(settings.db_path)
     state = manager.submit(
         case_id=case_id,
@@ -137,6 +222,7 @@ def submit_optimize(
         max_relocation_budget=body.maxRelocationBudget,
         max_relocated_count=body.maxRelocatedCount,
         relocation_cost_by_role=body.relocationCostByRole,
+        flow_scope=effective_scope,
     )
     return {
         "jobId": state.job_id,
@@ -279,6 +365,24 @@ def submit_pareto_optimize(
             ],
         ) from exc
 
+    solver_opt = _apply_objective_weights(solver_opt, body.objectiveWeights)
+    if body.objectiveWeights:
+        issues = validate_view(
+            solver_opt, "solver_opt", ref.package.anchors, root_path="solverOptOverride"
+        )
+        if issues:
+            raise_contract_violation(issues, "目标权重覆盖后寻优参数未通过契约校验，未提交任务。")
+    # 阶段 7A-1 返修：paretoMetric 蕴含唯一来源，与显式来源矛盾必须入队前 422；
+    # 只传指标（歧义案例）不再被物理来源歧义误拒。
+    merged_scope = _merged_flow_scope(solver_opt, body.physicalDistanceScope)
+    effective_scope = _precheck_physical_scope(
+        ref,
+        mode,
+        merged_scope,
+        metric=body.paretoMetric,
+        requested_weights=_pareto_precheck_weights(solver_opt, body.paretoMetric),
+    )
+
     manager = get_job_manager(settings.db_path)
     state = manager.submit_pareto(
         case_id=case_id,
@@ -294,6 +398,7 @@ def submit_pareto_optimize(
         relocation_cost_by_role=body.relocationCostByRole,
         max_relocated_count=body.maxRelocatedCount,
         pareto_metric=body.paretoMetric,
+        flow_scope=effective_scope,
     )
     return {
         "jobId": state.job_id,
@@ -374,6 +479,12 @@ def adopt_candidate(
             continue
         shutil.copyfile(view_path, views_dir / view_path.name)
     write_json_atomic(views_dir / "layout_2d.json", layout)
+
+    # 阶段 7A-1 第三次复审规格 5 / 第五次复审规格 4：采纳候选同样**保留导入值的来源**并连同
+    # **阻断状态**一起继承（侧车 + pending 锁）；新布局 / 新口径下核验不通过即阻断，不得退回
+    # 「无记录」旧行为把过期校准值重新当作有效输入。复制口径统一走
+    # ``copy_scenario_calibration_artifacts``（与克隆路由共用，第六次复审维护建议 5）。
+    copy_scenario_calibration_artifacts(ref.scenario.scenario_dir, target_dir)
 
     opened_corridors = list(candidate.get("openedCorridors") or [])
     description = body.description
@@ -460,6 +571,7 @@ def run_scenario_sensitivity(
             fleet_delta=[item.model_dump() for item in body.fleetDelta] if body.fleetDelta else None,
             subjective_mode=mode,
             computed_at=now_iso(),
+            flow_scope=body.flowScope,
         )
     except ValueError as exc:
         raise ApiError(400, "INVALID_PARAMETER", str(exc)) from exc
@@ -482,17 +594,6 @@ def run_scenario_congestion(
     ref = resolve_scenario(locator, scenario_id)
     mode = subjective_mode_or_400(body.subjectiveMode)
 
-    try:
-        report = congestion(
-            ref.package,
-            ref.scenario,
-            peak_factor_override=body.peakFactorOverride,
-            subjective_mode=mode,
-            computed_at=now_iso(),
-        )
-    except ValueError as exc:
-        raise ApiError(400, "INVALID_PARAMETER", str(exc)) from exc
-
     simio_row: dict[str, Any] | None = None
     if settings.db_path.exists():
         store = LayoutStore(settings.db_path)
@@ -501,21 +602,109 @@ def run_scenario_congestion(
         finally:
             store.close()
 
-    if simio_row is None:
+    # 阶段 7A-1 第二次复审：**计算前**以来源实际声明的依赖核验当前校准记录；
+    # 缺项 / 冲突 / 后续失效的记录，其峰值系数、通道容量与班次日历不得用于本次计算。
+    # 阶段 7A-1 第五次复审规格 5 & 6：核验必须按本次**实际生效配置**（含主观模式）判定，
+    # 且 pending 锁等阻断来源不得被误报成「未使用仿真校准」的普通草稿。
+    sidecar_state = des_sim_calibration_state(
+        ref.package,
+        ref.scenario,
+        flow_scope=body.flowScope,
+        subjective_mode=mode,
+    )
+    has_unverified_config = False
+    verification_status = "none"
+    verification_reasons: list[str] = []
+    state_blocked = False
+    if sidecar_state["source"] in ("calibration_sidecar", "pending_lock"):
+        state_blocked = bool(sidecar_state["isBlocked"])
+        has_unverified_config = bool(sidecar_state["hasUnverifiedConfig"])
+        verification_status = str(sidecar_state["verificationStatus"])
+        verification_reasons = list(sidecar_state["reasons"])
+    elif simio_row is not None:
+        try:
+            effective = resolve_effective_config(
+                ref.package,
+                ref.scenario,
+                subjective_mode=mode,
+                flow_scope=body.flowScope,
+            )
+            effective_sha = str(effective.get("effectiveConfigSha256") or "")
+        except mp.MetricPolicyError:
+            effective_sha = ""
+        current_hashes = compute_input_hashes(
+            ref.package.case_dir,
+            ref.scenario.scenario_dir,
+            effective_config_sha256=effective_sha,
+        )
+        # 阶段 7A-1 返修：与导入、对比页共用**唯一**核验实现，不再各自解释参数
+        row_state = calibration_state_for_run(simio_row, current_hashes)
+        state_blocked = bool(row_state["isBlocked"])
+        has_unverified_config = bool(row_state["hasUnverifiedConfig"])
+        verification_status = str(row_state["verificationStatus"])
+        verification_reasons = list(row_state["reasons"])
+
+    had_des_sim = ref.scenario.views.get("des_sim") is not None
+    compute_scenario = ref.scenario
+    if state_blocked and had_des_sim:
+        # 阻断记录：本次计算回退到案例可证明有效的输入（不使用失效记录的峰值 / 容量 / 日历）
+        compute_scenario = replace(
+            ref.scenario,
+            views={k: v for k, v in ref.scenario.views.items() if k != "des_sim"},
+        )
+
+    try:
+        report = congestion(
+            ref.package,
+            compute_scenario,
+            peak_factor_override=body.peakFactorOverride,
+            subjective_mode=mode,
+            computed_at=now_iso(),
+            flow_scope=body.flowScope,
+        )
+    except ValueError as exc:
+        raise ApiError(400, "INVALID_PARAMETER", str(exc)) from exc
+
+    if state_blocked and had_des_sim:
+        report["hasDesSim"] = True
+        report["desSimUsed"] = False
+        report["warnings"] = list(report.get("warnings") or []) + [
+            "Simio 校准记录未通过核验（"
+            + verification_status
+            + "）："
+            + "；".join(verification_reasons)
+            + "。本次计算未采用该记录的峰值系数、通道容量与班次日历，已回退到案例可证明有效的输入。"
+        ]
+
+    if verification_status == "none":
         simio_stale = False
         calibration_status = "none"
     else:
-        current_hashes = compute_input_hashes(ref.package.case_dir, ref.scenario.scenario_dir)
-        bound = {
-            "anchorSha256": simio_row["anchorSha256"],
-            "layout2dViewSha256": simio_row["layoutSha256"],
-        }
-        simio_stale = any(
-            str(bound[key]) != str(current_hashes.get(key))
-            for key in ("anchorSha256", "layout2dViewSha256")
-        )
-        calibration_status = "stale" if simio_stale else "calibrated"
+        # 阶段 7A-1 第二次复审：未核验与已过期都给保守阻断信号（旧客户端只看 simioStale），
+        # 原因区分保留在 simioVerificationStatus / simioCalibrationReasons
+        simio_stale = state_blocked or verification_status != "verified"
+        calibration_status = {
+            "verified": "calibrated",
+            "stale": "stale",
+            "unverified": "unverified",
+        }[verification_status]
 
     report["simioStale"] = simio_stale
     report["simioCalibrationStatus"] = calibration_status
+    report["simioVerificationStatus"] = verification_status
+    report["simioHasUnverifiedConfig"] = has_unverified_config
+    report["simioCalibrationReasons"] = verification_reasons
+    if verification_status not in ("none", "verified"):
+        # 未核验 / 过期数据不得作为当前有效校准：旧客户端按 ``!= calibrated`` 阻断
+        report["simioIsBlocked"] = True
+        report["simioCalibrationNote"] = (
+            "历史配置未核验或已过期：Simio 记录缺少 / 冲突于生效配置与需求覆盖指纹，"
+            "可查看原结果，但不得作为当前有效签认或已校准依据。"
+        )
+        assumptions = report.get("assumptions")
+        if isinstance(assumptions, dict):
+            assumptions["isUnapprovedAssumption"] = True
+            assumptions["calibrationVerificationStatus"] = verification_status
+    else:
+        report["simioIsBlocked"] = False
     return report

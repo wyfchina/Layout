@@ -14,6 +14,46 @@
     "unreachableFlows",
     "violations"
   ],
+  "$defs": {
+    "PeriodConversionApplied": {
+      "type": "object",
+      "required": ["fromPeriod", "toPeriod", "factor"],
+      "properties": {
+        "materialId": { "type": ["string", "null"] },
+        "flowId": { "type": ["string", "null"] },
+        "flowCode": { "type": ["string", "null"] },
+        "fromPeriod": { "type": "string", "minLength": 1 },
+        "toPeriod": { "type": "string", "minLength": 1 },
+        "factor": { "type": "number", "exclusiveMinimum": 0 },
+        "path": { "type": "array", "items": { "type": "string" } },
+        "params": { "type": "array", "items": { "type": "string" } },
+        "source": { "type": "string" }
+      }
+    },
+    "PeriodConversionError": {
+      "type": "object",
+      "required": ["fromPeriod", "toPeriod", "errorCode", "message"],
+      "properties": {
+        "materialId": { "type": ["string", "null"] },
+        "flowId": { "type": ["string", "null"] },
+        "flowCode": { "type": ["string", "null"] },
+        "fromPeriod": { "type": "string", "minLength": 1 },
+        "toPeriod": { "type": "string", "minLength": 1 },
+        "errorCode": { "type": "string", "minLength": 1 },
+        "missingKeys": { "type": "array", "items": { "type": "string" } },
+        "message": { "type": "string" },
+        "candidates": {
+          "description": "阶段 7A-1 第六次复审规范 4：换算冲突的候选路径（path / params / paramValues / factor / source），供审计查账；可选，历史回执不含该键仍合法",
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "flowCategory": {
+          "description": "阶段 7A-1 第七次复审规格 1：出错流线所属指标分组（PR / FT / SU），供换算错误门禁按生效指标的依赖范围判断；可选，历史回执不含该键仍合法",
+          "type": "string"
+        }
+      }
+    }
+  },
   "properties": {
     "receiptId": { "type": "string", "minLength": 1 },
     "caseId": { "type": "string", "minLength": 1 },
@@ -21,6 +61,82 @@
     "engineVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
     "computedAt": { "type": "string", "format": "date-time" },
     "inputHashes": { "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/InputHashes" },
+    "policyVersion": {
+      "description": "阶段 7A-1 指标口径策略版本（写入回执编号摘要输入）",
+      "type": "string",
+      "minLength": 1
+    },
+    "configSnapshot": {
+      "description": "阶段 7A-1 本次计算的生效配置快照（周期参数、换算表与实际应用路径、重叠事实、生效物流来源、主观模式、有效目标与权重、调用级覆盖；不含生成时间与请求号）",
+      "type": "object",
+      "properties": {
+        "policyVersion": { "type": "string", "minLength": 1 },
+        "periodsPerYear": { "type": "number", "exclusiveMinimum": 0 },
+        "periodWorkHours": { "type": "number", "exclusiveMinimum": 0 },
+        "evaluationPeriod": { "type": "string", "minLength": 1 },
+        "targetUtilization": { "type": "number", "exclusiveMinimum": 0 },
+        "effectiveLogisticsScope": { "type": ["string", "null"] },
+        "subjectiveMode": { "type": ["string", "null"] },
+        "rankingMetric": { "type": ["string", "null"] },
+        "prFtOverlapStatus": { "type": ["string", "null"] },
+        "isLegacyReplay": { "type": "boolean" },
+        "defaultSubjectiveWeightApplied": { "type": "boolean" },
+        "effectiveObjectiveMode": { "type": ["string", "null"] },
+        "effectiveObjectiveWeights": { "type": "object", "additionalProperties": { "type": "number" } },
+        "requestedObjectiveWeights": { "type": "object" },
+        "activePhysicalFlowTypes": { "type": "array", "items": { "type": "string" } },
+        "activeSources": { "type": "object", "additionalProperties": { "type": "boolean" } },
+        "requestedScopes": { "type": "object", "additionalProperties": { "type": ["string", "null"] } },
+        "periodMeta": { "type": "object" },
+        "periodConversion": { "type": ["object", "null"] },
+        "periodConversionsApplied": { "type": "array", "items": { "$ref": "#/$defs/PeriodConversionApplied" } },
+        "callOverrides": { "type": "object" }
+      }
+    },
+    "metricSummary": {
+      "description": "阶段 7A-1 指标可用性与口径状态（physicalAggregateStatus、各项可用性与原因、resolvedScope、activeSources、换算错误与实际应用、有效范围不可达明细）",
+      "type": "object",
+      "properties": {
+        "policyVersion": { "type": "string", "minLength": 1 },
+        "physicalAggregateStatus": {
+          "description": "物理合并口径状态枚举（阶段 7A-1 第二次复审：不再接受非枚举值）",
+          "type": "string",
+          "enum": [
+            "ok",
+            "ambiguous_pr_ft",
+            "subjective_only",
+            "no_valid_data",
+            "incomplete_period_conversion",
+            "partial_unreachable"
+          ]
+        },
+        "resolvedScope": { "type": ["string", "null"] },
+        "activePhysicalFlowTypes": { "type": "array", "items": { "type": "string" } },
+        "activeSources": { "type": "object", "additionalProperties": { "type": "boolean" } },
+        "requiresUserChoice": { "type": "boolean" },
+        "isLegacyReplay": { "type": "boolean" },
+        "requestedScopes": { "type": "object", "additionalProperties": { "type": ["string", "null"] } },
+        "hasPeriodConversionError": { "type": "boolean" },
+        "periodConversionErrors": { "type": "array", "items": { "$ref": "#/$defs/PeriodConversionError" } },
+        "periodConversionsApplied": { "type": "array", "items": { "$ref": "#/$defs/PeriodConversionApplied" } },
+        "unreachableInActiveScope": { "type": "array" },
+        "unreachableByCategory": { "type": "object" },
+        "metricAvailability": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "available": { "type": "boolean" },
+              "reason": { "type": ["string", "null"] },
+              "sourcePresent": { "type": "boolean" },
+              "dataComplete": { "type": "boolean" }
+            }
+          }
+        },
+        "perSource": { "type": "object" },
+        "notes": { "type": "array", "items": { "type": "string" } }
+      }
+    },
     "metrics": {
       "type": "object",
       "required": [

@@ -18,6 +18,7 @@ from typing import Any
 import yaml
 from fastapi import APIRouter, Body, Depends, Query
 
+from engine.adapters.simio_bridge import copy_scenario_calibration_artifacts
 from engine.contracts import (
     ANCHOR_COLLECTION_BY_KIND,
     ContractIssue,
@@ -316,13 +317,17 @@ def get_scenario(
     case_id: str,
     scenario_id: str,
     subjectiveMode: str | None = Query(default=None),
+    flowScope: str | None = Query(default=None),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    """读取情景元数据、各存在视图 JSON 与完整评估结果（实时确定性计算，不写盘）。"""
+    """读取情景元数据、各存在视图 JSON 与完整评估结果（实时确定性计算，不写盘）。
+
+    阶段 7A-1 兼容扩展：可选 ``flowScope`` 查询参数（缺省按案例/情景默认口径解析）。
+    """
     locator = resolve_case(settings, case_id)
     ref = resolve_scenario(locator, scenario_id)
     mode = subjective_mode_or_400(subjectiveMode)
-    result = evaluate_scenario(ref.package, ref.scenario, subjective_mode=mode)
+    result = evaluate_scenario(ref.package, ref.scenario, subjective_mode=mode, flow_scope=flowScope)
     return {
         "caseId": case_id,
         "scenarioId": scenario_id,
@@ -354,7 +359,9 @@ def evaluate_draft(
             raise_contract_violation(issues, "草稿布局未通过契约校验，未执行试算。")
         scenario = scenario_with_layout(ref.scenario, draft)
 
-    result = evaluate_scenario(ref.package, scenario, subjective_mode=mode)
+    result = evaluate_scenario(
+        ref.package, scenario, subjective_mode=mode, flow_scope=body.flowScope
+    )
     payload = evaluation_payload(result)
     if draft is not None:
         payload["receipt"] = receipt_with_draft_hash(result.receipt, draft)
@@ -392,6 +399,12 @@ def clone_scenario(
     source_views = ref.scenario.scenario_dir / "views"
     for view_path in sorted(source_views.glob("*.json")):
         shutil.copyfile(view_path, views_dir / view_path.name)
+
+    # 阶段 7A-1 第三次复审规格 5 / 第五次复审规格 4：派生草稿必须**保留导入值的来源**并连同
+    # **阻断状态**一起继承（侧车 + pending 锁），使克隆后的过期 / 被拒绝校准继续被阻断，而不是
+    # 退回「无记录」旧行为把过期值重新当作有效输入。复制口径统一走
+    # ``copy_scenario_calibration_artifacts``（与采纳路由共用，第六次复审维护建议 5）。
+    copy_scenario_calibration_artifacts(ref.scenario.scenario_dir, target_dir)
 
     source_meta = ref.scenario.meta
     meta = {

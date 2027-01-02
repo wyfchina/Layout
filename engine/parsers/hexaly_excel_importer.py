@@ -41,8 +41,9 @@ from engine.exporters.hexaly_excel_exporter import (
 )
 from engine.parsers.case_builder import CaseConflictError
 from engine.parsers.case_loader import CasePackage, ScenarioPackage, load_case
+from engine.solvers import metric_policy as mp
 from engine.solvers import metrics as mx
-from engine.solvers.evaluator import evaluate_scenario
+from engine.solvers.evaluator import evaluate_scenario, resolve_effective_config
 from engine.solvers.optimizer import (
     AssignmentModel,
     OptimizationCandidate,
@@ -336,6 +337,7 @@ def import_hexaly_workbook(
     workspaces_dir: Path | None = None,
     subjective_mode: str | None = None,
     computed_at: str | None = None,
+    flow_scope: str | None = None,
 ) -> dict[str, Any]:
     """解析回传 ``.xlsx`` 并强制执行阶段 1 权威复核。
 
@@ -375,11 +377,19 @@ def import_hexaly_workbook(
             "该情景未配置 views/solver_opt.json，无法校验回传排布的合法候选。",
         )
 
-    model = AssignmentModel(case, scenario, solver_opt, subjective_mode=subjective_mode)
+    model = AssignmentModel(
+        case, scenario, solver_opt, subjective_mode=subjective_mode, flow_scope=flow_scope
+    )
     parsed = _parse_workbook(payload, movable_ids=list(model.movable_order))
 
     warnings: list[dict[str, Any]] = []
     current_hashes = case.input_hashes(scenario.scenario_id)
+    effective_config = resolve_effective_config(
+        case, scenario, subjective_mode=subjective_mode, flow_scope=flow_scope
+    )
+    effective_config_sha256 = str(effective_config.get("effectiveConfigSha256") or "")
+    current_hashes["effectiveConfigSha256"] = effective_config_sha256
+    current_hashes["demandOverrideSha256"] = current_hashes.get("demandOverrideSha256")
     mismatches: list[str] = []
     if parsed.source_meta.get("sourceCaseId") not in (None, case.case_id):
         mismatches.append("sourceCaseId")
@@ -392,12 +402,23 @@ def import_hexaly_workbook(
         current_hashes.get("layout2dViewSha256"),
     ):
         mismatches.append("layout2dViewSha256")
+    exported_config_sha = parsed.source_meta.get("effectiveConfigSha256")
+    if exported_config_sha not in (None, effective_config_sha256):
+        mismatches.append("effectiveConfigSha256")
     if mismatches:
         warnings.append(
             {
                 "code": "SOURCE_HASH_MISMATCH",
                 "message": "回传工作簿的来源标识或输入指纹与当前情景不一致，请人工复核后再采纳。",
                 "details": mismatches,
+            }
+        )
+    if not exported_config_sha:
+        warnings.append(
+            {
+                "code": "SOURCE_CONFIG_UNVERIFIED",
+                "message": "历史配置未核验：回传工作簿未携带生效配置指纹，权威复核结果仅供查看，不得作为当前有效签认。",
+                "details": ["effectiveConfigSha256"],
             }
         )
 
@@ -428,14 +449,33 @@ def import_hexaly_workbook(
         subjective_mode=subjective_mode,
         computed_at=computed_at,
         input_hashes_override=hashes,
+        flow_scope=flow_scope,
     )
-    crossing = mx.compute_crossings(evaluation.flows, model.graph.edges)
-    baseline = evaluate_scenario(case, scenario, subjective_mode=subjective_mode, computed_at=computed_at)
-    baseline_crossing = mx.compute_crossings(baseline.flows, model.graph.edges)
+    crossing = mx.compute_crossings(
+        evaluation.flows,
+        model.graph.edges,
+        active_flow_types=model.sources.active_physical_flow_types,
+        legacy_include_subjective=model.sources.is_legacy_replay,
+    )
+    baseline = evaluate_scenario(
+        case, scenario, subjective_mode=subjective_mode, computed_at=computed_at, flow_scope=flow_scope
+    )
+    baseline_crossing = mx.compute_crossings(
+        baseline.flows,
+        model.graph.edges,
+        active_flow_types=model.sources.active_physical_flow_types,
+        legacy_include_subjective=model.sources.is_legacy_replay,
+    )
     relocation = sum(
         model.movable_penalties[role_id] for role_id, option in assignment.items() if option.is_relocated
     )
-    objective = authoritative_objective(evaluation, crossing, model.weights, relocation)
+    objective = authoritative_objective(
+        evaluation,
+        crossing,
+        relocation_penalty=relocation,
+        policy=model.objective_policy,
+        sources=model.sources,
+    )
     delta = _delta_vs_baseline(
         baseline,
         int(baseline_crossing["summary"]["totalConflicts"]),
@@ -474,6 +514,13 @@ def import_hexaly_workbook(
             for role_id in model.movable_order
         ],
         "inputHashes": hashes,
+        "policyVersion": mp.POLICY_VERSION,
+        "logisticsScope": {
+            "resolvedScope": model.sources.resolved_scope,
+            "activePhysicalFlowTypes": list(model.sources.active_physical_flow_types),
+            "isLegacyReplay": model.sources.is_legacy_replay,
+        },
+        "objectivePolicy": model.objective_policy.to_dict(),
         "review": review,
         "metrics": review["metrics"],
         "objective": objective,

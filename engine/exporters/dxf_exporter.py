@@ -13,6 +13,7 @@ from typing import Any, Iterable
 
 from engine.parsers.dxf_importer import ENGINE_GUIDANCE, _import_ezdxf
 from engine.solvers import geometry as geo
+from engine.solvers import metric_policy as mp
 
 STANDARD_LAYERS = (
     "LAYOUT-BUILDING",
@@ -26,6 +27,25 @@ STANDARD_LAYERS = (
     "LAYOUT-MOVE",
     "LAYOUT-TITLEBLOCK",
 )
+#: 物流统计来源（物理范围）→ 中文业务说明（阶段 7A-1 第三次复审规范建议 3：图签不出现技术枚举）
+DXF_SCOPE_LABELS = {
+    "pr_only": "仅工艺路线（PR）",
+    "ft_only": "仅起止趟次（FT）",
+    "physical_pr_ft": "工艺路线 + 起止趟次（已确认互不重叠）",
+    "legacy_all_sum": "历史兼容全量合计",
+    "subjective_only": "仅主观关系（SU，不含物理搬运）",
+}
+#: 物理聚合口径状态 → 中文业务说明
+DXF_AGGREGATE_LABELS = {
+    "ok": "完整可用",
+    "ambiguous_pr_ft": "待选择物流统计口径（PR 与 FT 未确认互不重叠）",
+    "subjective_only": "仅主观关系，不含物理搬运",
+    "no_valid_data": "无有效物理数据",
+    "incomplete_period_conversion": "周期换算不完整",
+    "partial_unreachable": "存在不可达断路流线，口径不完整",
+}
+#: 独立且默认隐藏的审计图层（存放机器可检索值，默认关闭不污染业务图签）
+AUDIT_LAYER = "LAYOUT-AUDIT"
 LAYER_STYLE = {
     "LAYOUT-BUILDING": (7, "CONTINUOUS"),
     "LAYOUT-OBSTACLE": (8, "CONTINUOUS"),
@@ -37,6 +57,7 @@ LAYER_STYLE = {
     "LAYOUT-OLD": (9, "DASHED"),
     "LAYOUT-MOVE": (30, "CONTINUOUS"),
     "LAYOUT-TITLEBLOCK": (7, "CONTINUOUS"),
+    AUDIT_LAYER: (8, "CONTINUOUS"),
 }
 PRESET_LAYERS = {
     "layout": (
@@ -76,6 +97,35 @@ class DxfExportError(Exception):
     def __init__(self, code: str, message: str, status_code: int = 422, details: list[Any] | None = None):
         super().__init__(message)
         self.code, self.message, self.status_code, self.details = code, message, status_code, details or []
+
+
+def _conflict_candidates_text(conflict_errors: list[dict[str, Any]]) -> str:
+    """把换算冲突候选去重渲染为「中文设置名 参数值（倍率）」列表（阶段 7A-1 第六次复审规范 3）。
+
+    供图签正文使用：只出现中文设置名与实际参数值 / 倍率，机器路径值留在 LAYOUT-AUDIT 层。
+    """
+    seen: list[tuple[str, str, str]] = []
+    for item in conflict_errors:
+        for cand in item.get("candidates") or []:
+            if not isinstance(cand, dict):
+                continue
+            factor = cand.get("factor")
+            factor_text = f"{float(factor):.6g}" if isinstance(factor, (int, float)) else "未知"
+            values = cand.get("paramValues") or {}
+            params = [str(p) for p in (cand.get("params") or [])] or [str(k) for k in values]
+            for key in params:
+                label = mp.PERIOD_CONVERSION_KEY_LABELS.get(key, key)
+                raw_value = values.get(key) if isinstance(values, dict) else None
+                if isinstance(raw_value, (int, float)):
+                    value_text = f"{float(raw_value):g}"
+                else:
+                    value_text = str(raw_value) if raw_value is not None else "未登记"
+                entry = (label, value_text, factor_text)
+                if entry not in seen:
+                    seen.append(entry)
+    if not seen:
+        return "各折算路径倍率不一致"
+    return "、".join(f"{label} {value}（倍率 {factor}）" for label, value, factor in seen)
 
 
 def _scale(unit: str) -> tuple[float, int]:
@@ -345,22 +395,16 @@ def export_dxf(
         maxx = max((p[0] for p in floor), default=100.0)
         miny = min((p[1] for p in floor), default=0.0)
         x0, y0 = maxx + 2 * factor, miny
-        width, height = 18 * factor, 7 * factor
-        _poly(
-            msp,
-            "LAYOUT-TITLEBLOCK",
-            [(x0, y0), (x0 + width, y0), (x0 + width, y0 + height), (x0, y0 + height)],
-        )
         receipt = getattr(result, "receipt", {}) or {}
         metrics = receipt.get("metrics", {})
+        summary = receipt.get("metricSummary") or {}
+        availability = summary.get("metricAvailability") or {}
         auth = scenario.meta.get("authorityStatus", "candidate_not_approved")
         auth_text = {
             "approved": "已批准",
             "field_verified": "现场已核实",
             "candidate_not_approved": "候选未批准",
         }.get(auth, "候选未批准")
-        tvd = metrics.get("tvdActualPr")
-        tvd_text = f"{float(tvd):,.2f} m/日" if isinstance(tvd, (int, float)) else "未生成"
         gate = (governance or {}).get("gateStatus", "未审查")
         gate_text = {"cleared": "已签认放行", "pending": "待签认", "stale": "已过期"}.get(gate, "未审查")
         hs = sum(1 for v in getattr(result, "violations", []) if v.severity == "hard_gate")
@@ -372,17 +416,105 @@ def export_dxf(
             "relocation": "设备搬迁对比图",
         }[preset]
         unit_label = "毫米" if export_unit == "mm" else "米"
+
+        # 阶段 7A-1：单位取自评价周期（禁止固定「米/日」），物理指标按来源分列并标注不可用原因
+        period_key = str(
+            (receipt.get("configSnapshot") or {}).get("evaluationPeriod")
+            or case.case_meta.get("evaluationPeriod")
+            or ""
+        )
+        period_meta = mp.PERIOD_META.get(period_key, {})
+        dist_unit = period_meta.get("distanceUnit", "m/周期")
+
+        def _metric_line(label: str, key: str, unit: str) -> str:
+            entry = availability.get(key)
+            if isinstance(entry, dict) and not entry.get("available", True):
+                return f"{label}：不可用（{entry.get('reason') or '口径不可用'}）"
+            value = metrics.get(key)
+            if isinstance(value, (int, float)):
+                return f"{label}：{float(value):,.2f} {unit}"
+            return f"{label}：未生成"
+
+        aggregate_status = summary.get("physicalAggregateStatus")
+        # 阶段 7A-1 第三次复审规范建议 3：来源 / 周期 / 聚合状态在图签用中文业务说明，
+        # 机器值保留在回执与结构化输出中。
+        scope_label = DXF_SCOPE_LABELS.get(str(summary.get("resolvedScope") or ""), "未裁决")
+        scope_line = (
+            f"物流统计口径：{scope_label}"
+            f"（策略 {receipt.get('policyVersion') or mp.POLICY_VERSION}）"
+        )
+        if summary.get("isLegacyReplay"):
+            scope_line += "｜历史混加口径，仅供回归复现"
+        if summary.get("requiresUserChoice"):
+            scope_line += "｜待选择物流统计口径"
         lines = [
             str(case.case_meta.get("caseName", case.case_id)),
             str(scenario.meta.get("scenarioName", scenario.scenario_id)),
             f"权威状态：{auth_text}",
             f"治理门控：{gate_text}",
             f"回执号：{receipt.get('receiptId', '未生成')}",
-            f"主力工艺实际总距：{tvd_text}",
-            f"硬约束/预警/不可达：{hs}/{ws}/{unreachable}",
-            f"图种：{preset_label}，单位：1 DXF 单位 = 1 {unit_label} ({export_unit})",
-            f"导出时间：{exported_at or datetime.now().astimezone().isoformat(timespec='seconds')}",
+            f"评价周期：{period_meta.get('name', '未登记')}（{dist_unit}）",
+            scope_line,
+            _metric_line("工艺路线实际总距 PR", "tvdActualPr", dist_unit),
+            _metric_line("起止趟次实际总距 FT", "tvdActualFt", dist_unit),
+            _metric_line("主观关系实际总距 SU", "tvdActualSu", "权重·m"),
         ]
+        if aggregate_status and aggregate_status != "ok":
+            reason = "物理聚合口径不可用"
+            for key in ("annualOpex", "handlingHoursByEquipment"):
+                entry = availability.get(key)
+                if isinstance(entry, dict) and entry.get("reason"):
+                    reason = str(entry["reason"])
+                    break
+            lines.append(
+                "物理聚合："
+                + DXF_AGGREGATE_LABELS.get(str(aggregate_status), "不可用")
+                + f"（{reason}）"
+            )
+        conflict_errors: list[dict[str, Any]] = []
+        missing_errors: list[dict[str, Any]] = []
+        missing: list[str] = []
+        if summary.get("hasPeriodConversionError"):
+            errors = list(summary.get("periodConversionErrors") or [])
+            conflict_errors = [
+                item
+                for item in errors
+                if str(item.get("errorCode") or "") == mp.CODE_PERIOD_CONVERSION_CONFLICT
+            ]
+            missing_errors = [
+                item
+                for item in errors
+                if str(item.get("errorCode") or "") == mp.CODE_PERIOD_CONVERSION_MISSING
+            ]
+            missing = sorted({str(key) for item in errors for key in (item.get("missingKeys") or [])})
+            # 阶段 7A-1 第六次复审规范 3：冲突与缺参**分别独立渲染**（彻底取消 if/else 互吞），
+            # 冲突行去重列出中文设置名 + 具体参数值 + 不同倍率，并明确「勿继续补录参数」。
+            if conflict_errors:
+                lines.append(
+                    "周期换算设置冲突："
+                    + _conflict_candidates_text(conflict_errors)
+                    + "；请先统一周期与年度设置，勿继续补录参数"
+                )
+            if missing_errors:
+                missing_zh = mp.format_missing_period_keys_zh(missing)
+                lines.append(
+                    "周期换算缺失："
+                    + (missing_zh if missing_zh else "存在未换算流线")
+                    + "（请在案例设置 → 周期换算参数中补填）"
+                )
+        lines.extend(
+            [
+                f"硬约束/预警/不可达：{hs}/{ws}/{unreachable}",
+                f"图种：{preset_label}，单位：1 DXF 单位 = 1 {unit_label} ({export_unit})",
+                f"导出时间：{exported_at or datetime.now().astimezone().isoformat(timespec='seconds')}",
+            ]
+        )
+        width, height = 24 * factor, (len(lines) + 1) * 0.7 * factor
+        _poly(
+            msp,
+            "LAYOUT-TITLEBLOCK",
+            [(x0, y0), (x0 + width, y0), (x0 + width, y0 + height), (x0, y0 + height)],
+        )
         for i, line in enumerate(lines):
             _text(
                 msp,
@@ -390,6 +522,40 @@ def export_dxf(
                 line,
                 (x0 + 0.5 * factor, y0 + (height - (i + 1) * 0.7 * factor)),
                 factor * 0.1,
+            )
+        # 规范 1：机器可检索值写入独立且默认隐藏的 LAYOUT-AUDIT 图层，不污染可见业务图签
+        _layer(doc, AUDIT_LAYER)
+        doc.layers.get(AUDIT_LAYER).off()
+        audit_lines = [
+            "审计明细（机器值）",
+            f"resolvedScope={summary.get('resolvedScope') or '未裁决'}",
+            f"evaluationPeriod={period_key or '未登记'}",
+            f"physicalAggregateStatus={aggregate_status or 'ok'}",
+            f"policyVersion={receipt.get('policyVersion') or mp.POLICY_VERSION}",
+        ]
+        if missing:
+            audit_lines.append("missingConversionKeys=" + ",".join(missing))
+        if conflict_errors:
+            # 阶段 7A-1 第六次复审规范 3：隐藏审计层同步写入冲突路径 / 参数值 / 倍率机器值
+            conflict_machine: list[str] = []
+            for item in conflict_errors:
+                for cand in item.get("candidates") or []:
+                    if not isinstance(cand, dict):
+                        continue
+                    path_text = "/".join(str(p) for p in (cand.get("path") or []))
+                    values = cand.get("paramValues") or {}
+                    params_text = ",".join(
+                        f"{key}={values.get(key)}" for key in (cand.get("params") or [])
+                    )
+                    conflict_machine.append(f"{path_text}[{params_text}]x{cand.get('factor')}")
+            audit_lines.append("periodConversionConflictPaths=" + ";".join(conflict_machine))
+        for j, aline in enumerate(audit_lines):
+            _text(
+                msp,
+                AUDIT_LAYER,
+                aline,
+                (x0 + 0.5 * factor, y0 - (j + 1) * 0.6 * factor),
+                factor * 0.08,
             )
     import io
 

@@ -9,6 +9,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from conftest import LEGACY_FLOW_SCOPE, with_flow_scope  # 阶段 7A-1 历史轨显式口径
 
 from engine import contracts
 from engine.contracts import validate_anchors, validate_receipt
@@ -397,7 +398,9 @@ def test_golden_6_view_hash_isolation(tmp_path: Path, benchmark_dir: Path, bench
     assert contracts.scope_changed(old_hashes, new_hashes, "blenderExport")
 
     # 修改热力图/Blender 视图后重新计算，回执中的距离与工时类指标完全一致
-    case_mod = load_case(copied)
+    # 阶段 7A-1 迁移登记：与 benchmark_results 同口径（历史轨显式 legacy_all_sum），
+    # 否则默认 ambiguous_pr_ft 下不输出合并工时 / 台数 / 年成本
+    case_mod = with_flow_scope(load_case(copied), LEGACY_FLOW_SCOPE)
     res_mod = evaluator.evaluate_scenario(
         case_mod, case_mod.scenario("s01_baseline"), computed_at="2026-12-25T06:30:00+08:00"
     )

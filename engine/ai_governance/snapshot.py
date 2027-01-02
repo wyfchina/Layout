@@ -18,8 +18,14 @@ from engine.solvers import metrics as mx
 from engine.solvers import routing as rt
 from engine.solvers.evaluator import ENGINE_VERSION, EvaluationResult, evaluate_scenario
 
-#: 绑定摘要三项（设计 §4.5）：任一变化即判定历史签认过期
-BOUND_HASH_KEYS: tuple[str, ...] = ("anchorSha256", "assumptionsSha256", "layout2dViewSha256")
+#: 绑定摘要（阶段 7A-1 起为 5 项）：任一变化即判定历史签认过期
+BOUND_HASH_KEYS: tuple[str, ...] = (
+    "anchorSha256",
+    "assumptionsSha256",
+    "layout2dViewSha256",
+    "effectiveConfigSha256",
+    "demandOverrideSha256",
+)
 
 
 def freeze(value: Any) -> Any:
@@ -129,7 +135,7 @@ class GovernanceSnapshot:
         return tuple(self.receipt.get("violations", ()))
 
     def bound_hashes(self) -> dict[str, str | None]:
-        """返回绑定摘要三项（缺失时为 ``None``）。"""
+        """返回绑定摘要（缺失时为 ``None``）。"""
         return {key: self.input_hashes.get(key) for key in BOUND_HASH_KEYS}
 
     def equipment_by_id(self) -> dict[str, Mapping[str, Any]]:
@@ -148,6 +154,7 @@ def build_snapshot(
     subjective_mode: str | None = None,
     computed_at: str | None = None,
     engine_version: str = ENGINE_VERSION,
+    flow_scope: str | None = None,
 ) -> GovernanceSnapshot:
     """构造只读快照；``result`` 缺省时现场执行一次阶段 1 权威评估（只读磁盘）。"""
     evaluation = result or evaluate_scenario(
@@ -156,9 +163,17 @@ def build_snapshot(
         engine_version=engine_version,
         subjective_mode=subjective_mode,
         computed_at=computed_at,
+        flow_scope=flow_scope,
     )
     graph = rt.RoadGraph(scenario.layout)
-    crossing = mx.compute_crossings(evaluation.flows, graph.edges)
+    summary = evaluation.receipt.get("metricSummary") or {}
+    active_types = tuple(summary.get("activePhysicalFlowTypes") or ())
+    crossing = mx.compute_crossings(
+        evaluation.flows,
+        graph.edges,
+        active_flow_types=active_types,
+        legacy_include_subjective=bool(summary.get("isLegacyReplay")),
+    )
 
     return GovernanceSnapshot(
         case_id=case.case_id,

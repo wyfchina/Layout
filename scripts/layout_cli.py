@@ -63,17 +63,93 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return 0 if not issues else 2
 
 
-def _compute(case, scenario_ids: list[str], subjective_mode: str | None):
-    results = []
-    for sid in scenario_ids:
-        results.append(evaluator.evaluate_scenario(case, case.scenario(sid), subjective_mode=subjective_mode))
-    return results
+def _evaluate_cli_scenarios(
+    case,
+    scenario_ids: list[str],
+    *,
+    subjective_mode: str | None,
+    ranking_metric: str | None,
+    flow_scope: str | None,
+):
+    """阶段 7A-1 第四次复审规范 3：统一 CLI 计算前解析与评价入口，消除重复组装。"""
+    resolved = _resolve_cli_request(case, ranking_metric, flow_scope)
+    results = [
+        evaluator.evaluate_scenario(
+            case,
+            case.scenario(sid),
+            subjective_mode=subjective_mode,
+            flow_scope=resolved.scope_request,
+            ranking_metric=resolved.eval_metric,
+        )
+        for sid in scenario_ids
+    ]
+    return resolved, results
+
+
+def _resolve_cli_request(case, ranking_metric: str | None, flow_scope: str | None):
+    """阶段 7A-1 第三次复审规范建议 1 / 规格 4：命令行必须复用**计算前**解析过程。
+
+    与比较 API、HTML 报告、寻优预检共用 ``resolve_evaluation_request``：
+    显式单一物理指标蕴含唯一来源（先选源再计算），不得「先计算后套排名」。
+    """
+    from engine.solvers.evaluator import resolve_evaluation_request
+
+    return resolve_evaluation_request(
+        ranking_metric or "auto", flow_scope, case_metas=[case.case_meta]
+    )
+
+
+def _hours_unit(case) -> str:
+    """阶段 7A-1 第三次复审规格 4：工时单位取自评价周期（禁止固定「h/日」）。"""
+    from engine.solvers import metric_policy as mp
+
+    return mp.PERIOD_META.get(str(case.case_meta.get("evaluationPeriod") or ""), {}).get(
+        "hoursUnit", "h/周期"
+    )
+
+
+def _metric_availability(summary: dict, key: str) -> tuple[bool, str | None]:
+    """读取单指标可用性与原因（不可用时禁止打印占位数字）。"""
+    entry = (summary.get("metricAvailability") or {}).get(key)
+    if isinstance(entry, dict):
+        return bool(entry.get("available", True)), entry.get("reason")
+    return True, None
+
+
+def _business_opex(row_or_receipt: dict) -> tuple[bool, float | None, str | None]:
+    """返回 ``(是否可用, 业务年成本, 不可用原因)``。"""
+    summary = row_or_receipt.get("metricSummary") or {}
+    ok, reason = _metric_availability(summary, "annualOpex")
+    if not ok:
+        return False, None, reason
+    bm = row_or_receipt.get("businessMetrics") or summary.get("businessMetrics") or {}
+    value = bm.get("annualOpex")
+    if value is None:
+        value = (row_or_receipt.get("metrics") or {}).get("annualOpex")
+    return True, (float(value) if value is not None else None), None
+
+
+def _dist_unit(case) -> str:
+    """阶段 7A-1：距离单位取自评价周期（禁止固定「米/日」）。"""
+    from engine.solvers import metric_policy as mp
+
+    return mp.PERIOD_META.get(str(case.case_meta.get("evaluationPeriod") or ""), {}).get(
+        "distanceUnit", "m/周期"
+    )
 
 
 def cmd_calculate(args: argparse.Namespace) -> int:
     case = load_case(args.case)
     scenario_ids = _select_scenarios(case, args.scenario)
-    results = _compute(case, scenario_ids, args.subjective_mode)
+    _resolved, results = _evaluate_cli_scenarios(
+        case,
+        scenario_ids,
+        subjective_mode=args.subjective_mode,
+        ranking_metric=None,
+        flow_scope=getattr(args, "flow_scope", None),
+    )
+    unit = _dist_unit(case)
+    hours_unit = _hours_unit(case)
     out_dir = Path(args.out).resolve() if args.out else ROOT / "output" / case.case_id
     store = None if args.no_store else LayoutStore(Path(args.db).resolve() if args.db else DEFAULT_DB)
     try:
@@ -81,13 +157,53 @@ def cmd_calculate(args: argparse.Namespace) -> int:
             receipt_path = write_scenario_receipt(r, out_dir)
             receipt_id = store.save_receipt(r.receipt) if store else None
             m = r.receipt["metrics"]
+            summary = r.receipt.get("metricSummary") or {}
+            scope = summary.get("resolvedScope") or "待选"
             print(f"== 情景 {r.scenario_id}（回执 {r.receipt['receiptId']}）")
-            print(f"   TVD_euclid / TVD_actual（PR）：{_fmt(m['tvdEuclidPr'], 4)} / {_fmt(m['tvdActualPr'], 4)} m/日；通道效率 {_fmt(m['aisleEffectivenessPrPct'])}%")
-            print(f"   TVD（FT）：{_fmt(m['tvdEuclidFt'], 4)} / {_fmt(m['tvdActualFt'], 4)} m/日；TVD（SU）：{_fmt(m['tvdEuclidSu'], 4)} / {_fmt(m['tvdActualSu'], 4)} 权重·m")
-            print("   搬运工时（h/日）与需求台数：" + "；".join(
-                f"{eid} {_fmt(h, 6)} h / {m['requiredFleetByEquipment'].get(eid, 0)} 台" for eid, h in m["handlingHoursByEquipment"].items()
-            ))
-            print(f"   年化运行成本：{_fmt(m['annualOpex'])} 元/年")
+            print(f"   生效物流来源：{scope}")
+            # 阶段 7A-1 第七次复审规范 1：完整指标按 ``metricAvailability`` 显示；
+            # 不可达 / 换算不完整时保留的**部分结果**只允许出现在明确标注的诊断区。
+            diagnostics: list[str] = []
+            pr_ok, pr_reason = _metric_availability(summary, "tvdActualPr")
+            pr_line = (
+                f"TVD_euclid / TVD_actual（PR）：{_fmt(m['tvdEuclidPr'], 4)} / "
+                f"{_fmt(m['tvdActualPr'], 4)} {unit}；通道效率 {_fmt(m['aisleEffectivenessPrPct'])}%"
+            )
+            if pr_ok:
+                print(f"   {pr_line}")
+            else:
+                print(f"   TVD_euclid / TVD_actual（PR）：不可用（{pr_reason or '数据不完整'}）")
+                diagnostics.append(f"PR：{pr_line}")
+            ft_ok, ft_reason = _metric_availability(summary, "tvdActualFt")
+            ft_line = f"TVD（FT）：{_fmt(m['tvdEuclidFt'], 4)} / {_fmt(m['tvdActualFt'], 4)} {unit}"
+            if ft_ok:
+                print(f"   {ft_line}")
+            else:
+                print(f"   TVD（FT）：不可用（{ft_reason or '数据不完整'}）")
+                diagnostics.append(f"FT：{ft_line}")
+            su_ok, su_reason = _metric_availability(summary, "tvdActualSu")
+            su_line = f"TVD（SU）：{_fmt(m['tvdEuclidSu'], 4)} / {_fmt(m['tvdActualSu'], 4)} 权重·m"
+            if su_ok:
+                print(f"   {su_line}")
+            else:
+                print(f"   TVD（SU）：不可用（{su_reason or '数据不完整'}）")
+                diagnostics.append(f"SU：{su_line}")
+            hours_ok, hours_reason = _metric_availability(summary, "handlingHoursByEquipment")
+            if hours_ok:
+                print("   搬运工时与需求台数：" + "；".join(
+                    f"{eid} {_fmt(h, 6)} {hours_unit} / {m['requiredFleetByEquipment'].get(eid, 0)} 台" for eid, h in m["handlingHoursByEquipment"].items()
+                ))
+            else:
+                print(f"   搬运工时与需求台数：不可用（{hours_reason or '数据不完整'}）")
+            opex_ok, opex_val, opex_reason = _business_opex(r.receipt)
+            if opex_ok:
+                print(f"   年化运行成本：{_fmt(opex_val)} 元/年")
+            else:
+                print(f"   年化运行成本：不可用（{opex_reason or '物流来源未定或经济数据不完整'}）")
+            if diagnostics:
+                print("   —— 部分结果诊断区（仅含可达 / 已折算流线，不得用于排名、节约或回收期）——")
+                for line in diagnostics:
+                    print(f"   [诊断] {line}")
             print(f"   违约 {len(r.receipt['violations'])} 条；不可达流线 {len(r.receipt['unreachableFlows'])} 条；回执写入 {receipt_path}")
             for u in r.receipt["unreachableFlows"]:
                 print(f"   [断路] {u['flowRef']['id']} → {u['reasonCode']}：{u['businessExplanation']['trigger']}")
@@ -102,10 +218,29 @@ def cmd_calculate(args: argparse.Namespace) -> int:
 
 
 def cmd_compare(args: argparse.Namespace) -> int:
+    from engine.solvers import metric_policy as mp
+
     case = load_case(args.case)
     scenario_ids = _select_scenarios(case, args.scenario)
-    results = _compute(case, scenario_ids, args.subjective_mode)
-    comparison = evaluator.compare(results, case)
+    requested_metric = getattr(args, "ranking_metric", None)
+    requested_scope = getattr(args, "flow_scope", None)
+    resolved, results = _evaluate_cli_scenarios(
+        case,
+        scenario_ids,
+        subjective_mode=args.subjective_mode,
+        ranking_metric=requested_metric,
+        flow_scope=requested_scope,
+    )
+    comparison = evaluator.compare(
+        results,
+        case,
+        requested_metric=resolved.metric_request,
+        requested_scope=resolved.scope_request,
+        case_metas=[case.case_meta],
+        resolved_request=resolved,
+        request_audit={"rankingMetric": requested_metric, "flowScope": requested_scope},
+    )
+    unit = _dist_unit(case)
     out_dir = Path(args.out).resolve() if args.out else ROOT / "output" / case.case_id
     paths = export_report(case, results, comparison, out_dir)
     store = None if args.no_store else LayoutStore(Path(args.db).resolve() if args.db else DEFAULT_DB)
@@ -117,17 +252,45 @@ def cmd_compare(args: argparse.Namespace) -> int:
         finally:
             store.close()
 
+    active_metric = str(comparison.get("activeMetricKey") or "")
+    metric_unit = str(comparison.get("metricUnit") or unit)
+    requires_choice = bool(comparison.get("requiresUserChoice"))
+    rank_map = (comparison.get("compareRankPctByMetric") or {}).get(active_metric) or {}
+
     print(f"多方案对比报告（{case.case_id}）：")
+    print(f"  有效排名指标：{active_metric or '待选'}（单位 {metric_unit}）")
+    if requires_choice:
+        print("  物流统计口径待选：未显式选择来源且案例未确认 PR/FT 互不重叠，")
+        print("  本次不输出排名、年化成本、年节约与回收期（禁止输出占位值）。")
     for row in comparison["scenarios"]:
-        m = row["metrics"]
-        print(
-            f"  - {row['scenarioId']}：TVD_actual(PR) {_fmt(m['tvdActualPr'], 4)} m/日，"
-            f"通道效率 {_fmt(m['aisleEffectivenessPrPct'])}%，年化成本 {_fmt(m['annualOpex'])} 元/年，"
-            f"CompareRank {_fmt(row['compareRankPrPct'])}%，"
-            f"违约 {row['kpiCounts']['hardGateViolations']} 硬 / {row['kpiCounts']['warningViolations']} 预警，"
-            f"不可达 {row['kpiCounts']['unreachableFlows']}"
-            + (f"，回收期 {_fmt(row['paybackYears'])} 年" if row["paybackYears"] is not None else "")
+        summary = row.get("metricSummary") or {}
+        scope = summary.get("resolvedScope") or "待选"
+        # 规范 3 / 规格 4：复用 metric_policy.extract_metric_value 正确提取派生指标（如 tvdActualPhysical）
+        metric_value = mp.extract_metric_value(row, active_metric) if active_metric else None
+        line = (
+            f"  - {row['scenarioId']}：{active_metric or '待选'} {_fmt(metric_value, 4)} {metric_unit}，"
+            f"生效来源 {scope}"
         )
+        if requires_choice:
+            line += "，年化成本 待选，回收期 待选"
+        else:
+            opex_ok, opex_val, opex_reason = _business_opex(row)
+            if opex_ok:
+                line += f"，年化成本 {_fmt(opex_val)} 元/年"
+            else:
+                line += f"，年化成本 不可用（{opex_reason or '数据不完整'}）"
+            line += f"，CompareRank {_fmt(rank_map.get(row['scenarioId']))}%"
+            delta = row.get("deltaVsBaseline") or {}
+            saving = delta.get("annualOpexSaving")
+            if saving is not None:
+                line += f"，年节约 {_fmt(saving)} 元/年"
+            if row.get("paybackYears") is not None:
+                line += f"，回收期 {_fmt(row['paybackYears'])} 年"
+        line += (
+            f"，违约 {row['kpiCounts']['hardGateViolations']} 硬 / {row['kpiCounts']['warningViolations']} 预警，"
+            f"不可达 {row['kpiCounts']['unreachableFlows']}"
+        )
+        print(line)
     print(f"  JSON 报告：{paths['comparisonJson']}")
     print(f"  HTML 报告：{paths['comparisonHtml']}")
     return 0
@@ -175,6 +338,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_calc.add_argument("--db", help="SQLite 数据库路径（默认 output/layout.db）")
     p_calc.add_argument("--no-store", action="store_true", help="不写入 SQLite")
     p_calc.add_argument("--subjective-mode", choices=["normalized", "legacy_unnormalized"], help="主观评分口径覆盖")
+    p_calc.add_argument("--flow-scope", choices=["auto", "pr_only", "ft_only", "physical_pr_ft", "legacy_all_sum"], help="阶段 7A-1：物流统计口径覆盖")
     p_calc.set_defaults(func=cmd_calculate)
 
     p_cmp = sub.add_parser("compare", help="计算多方案并导出 JSON/HTML 对比报告")
@@ -184,6 +348,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_cmp.add_argument("--db", help="SQLite 数据库路径（默认 output/layout.db）")
     p_cmp.add_argument("--no-store", action="store_true", help="不写入 SQLite")
     p_cmp.add_argument("--subjective-mode", choices=["normalized", "legacy_unnormalized"], help="主观评分口径覆盖")
+    p_cmp.add_argument("--flow-scope", choices=["auto", "pr_only", "ft_only", "physical_pr_ft", "legacy_all_sum"], help="阶段 7A-1：物流统计口径覆盖")
+    p_cmp.add_argument("--ranking-metric", help="阶段 7A-1：排名指标覆盖（缺省 auto）")
     p_cmp.set_defaults(func=cmd_compare)
 
     p_rec = sub.add_parser("receipts", help="查询 SQLite 中已保存的回执")

@@ -33,8 +33,18 @@ from engine.contracts import (
     validate_assumptions,
     validate_view,
 )
+from engine.solvers.metric_policy import (
+    PERIOD_CONVERSION_KEYS,
+    RANKING_METRICS,
+    REQUESTABLE_SCOPES,
+    SCOPE_LEGACY_ALL_SUM,
+    VALID_OVERLAP_STATUS,
+)
 
 VIEW_DOMAINS: tuple[str, ...] = ("layout_2d", "heatmap_viz", "solver_opt", "des_sim", "blender_3d")
+
+#: 阶段 7A-1 需求覆盖文件名（不是契约视图域；存在时计入 ``demandOverrideSha256``）
+DEMAND_OVERRIDE_FILENAME = "demand_override.json"
 
 
 @dataclass
@@ -50,6 +60,11 @@ class ScenarioPackage:
     @property
     def layout(self) -> dict[str, Any]:
         return self.views["layout_2d"]
+
+    @property
+    def demand_override_path(self) -> Path:
+        """阶段 7A-1 需求覆盖文件路径（可能不存在）。"""
+        return self.scenario_dir / "views" / DEMAND_OVERRIDE_FILENAME
 
     def view(self, domain: str) -> dict[str, Any] | None:
         return self.views.get(domain)
@@ -93,6 +108,96 @@ def _read_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _validate_7a_case_fields(case_meta: dict[str, Any]) -> list[ContractIssue]:
+    """校验阶段 7A-1 的四个可选 ``case.yaml`` 字段（缺省全部走安全默认）。"""
+    issues: list[ContractIssue] = []
+
+    overlap = case_meta.get("prFtOverlapStatus", "unknown")
+    if overlap not in VALID_OVERLAP_STATUS:
+        issues.append(
+            ContractIssue(
+                "INVALID_CASE_FIELD",
+                "case.yaml",
+                f"prFtOverlapStatus '{overlap}' 不合法（可选：{', '.join(VALID_OVERLAP_STATUS)}）。",
+            )
+        )
+
+    scope = case_meta.get("defaultPhysicalFlowScope", "auto")
+    if scope not in REQUESTABLE_SCOPES:
+        issues.append(
+            ContractIssue(
+                "INVALID_CASE_FIELD",
+                "case.yaml",
+                f"defaultPhysicalFlowScope '{scope}' 不合法（可选：{', '.join(REQUESTABLE_SCOPES)}）。",
+            )
+        )
+    elif scope == SCOPE_LEGACY_ALL_SUM:
+        issues.append(
+            ContractIssue(
+                "INVALID_CASE_FIELD",
+                "case.yaml",
+                "案例默认配置不得隐式启用历史复现口径 legacy_all_sum；请在调用级显式传入。",
+            )
+        )
+
+    metric = case_meta.get("defaultRankingMetric", "auto")
+    if metric not in RANKING_METRICS:
+        issues.append(
+            ContractIssue(
+                "INVALID_CASE_FIELD",
+                "case.yaml",
+                f"defaultRankingMetric '{metric}' 不合法（可选：{', '.join(RANKING_METRICS)}）。",
+            )
+        )
+
+    conversion = case_meta.get("periodConversion", {})
+    if conversion is None:
+        conversion = {}
+    if not isinstance(conversion, dict):
+        issues.append(
+            ContractIssue("INVALID_CASE_FIELD", "case.yaml", "periodConversion 必须是键值映射。")
+        )
+    else:
+        for key, value in conversion.items():
+            if key not in PERIOD_CONVERSION_KEYS:
+                issues.append(
+                    ContractIssue(
+                        "INVALID_CASE_FIELD",
+                        "case.yaml",
+                        f"periodConversion 含未登记参数 '{key}'（可选：{', '.join(PERIOD_CONVERSION_KEYS)}）。",
+                    )
+                )
+                continue
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                issues.append(
+                    ContractIssue(
+                        "INVALID_CASE_FIELD",
+                        "case.yaml",
+                        f"periodConversion.{key} 必须是有限正数，当前为 {value!r}。",
+                    )
+                )
+                continue
+            number = float(value)
+            if number <= 0 or number != number or number in (float("inf"), float("-inf")):
+                issues.append(
+                    ContractIssue(
+                        "INVALID_CASE_FIELD",
+                        "case.yaml",
+                        f"periodConversion.{key} 必须是有限正数，当前为 {value!r}。",
+                    )
+                )
+    return issues
+
+
+def resolve_effective_demand(case: CasePackage, scenario: ScenarioPackage) -> dict[str, Any]:
+    """阶段 7A-1 统一需求解析入口（评价 / 寻优 / 真实物流 / 计划实际对账 / Simio 共用）。
+
+    本阶段恒返回主锚点（情景级需求覆盖文件只参与摘要与失效判定，不改写需求）；
+    后续阶段在此合并情景级覆盖，**禁止**任何子模块绕过本入口自行拼装需求。
+    """
+    return case.anchors
+
+
 def validate_case_package(case_dir: Path) -> list[ContractIssue]:
     """对案例目录执行契约与隔离门禁校验，返回结构化错误列表（不抛异常）。"""
     case_dir = Path(case_dir)
@@ -112,6 +217,7 @@ def validate_case_package(case_dir: Path) -> list[ContractIssue]:
     for key in ("caseId", "evaluationPeriod", "periodWorkHours", "periodsPerYear", "targetUtilization"):
         if key not in case_meta:
             issues.append(ContractIssue("MISSING_CASE_FIELD", "case.yaml", f"case.yaml 缺少必需字段 '{key}'。"))
+    issues.extend(_validate_7a_case_fields(case_meta))
 
     anchors = _read_json(case_dir / "anchors.json")
     assumptions = _read_json(case_dir / "assumptions.json")
@@ -152,6 +258,8 @@ def validate_case_package(case_dir: Path) -> list[ContractIssue]:
         if not (views_dir / "layout_2d.json").exists():
             issues.append(ContractIssue("MISSING_FILE", f"{rel_scn}/views/layout_2d.json", "情景缺少 layout_2d.json。"))
         for view_path in sorted(views_dir.glob("*.json")):
+            if view_path.name == DEMAND_OVERRIDE_FILENAME:
+                continue  # 阶段 7A-1 需求覆盖文件：不是契约视图域，只参与摘要
             domain = view_path.stem
             rel_view = f"{rel_scn}/views/{view_path.name}"
             if domain not in VIEW_DOMAINS:
@@ -199,6 +307,8 @@ def load_case(case_dir: str | Path, *, validate: bool = True) -> CasePackage:
         views_dir = scn_dir / "views"
         if views_dir.exists():
             for view_path in sorted(views_dir.glob("*.json")):
+                if view_path.name == DEMAND_OVERRIDE_FILENAME:
+                    continue  # 阶段 7A-1 需求覆盖文件：不是契约视图域，只参与摘要
                 domain = view_path.stem
                 if domain in VIEW_DOMAINS:
                     scenario.views[domain] = _read_json(view_path)

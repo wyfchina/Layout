@@ -25,6 +25,7 @@ from fastapi import Depends
 from engine.contracts import ContractIssue, ContractViolationError, sha256_bytes, validate_receipt
 from engine.exporters.report_exporter import flow_to_dict
 from engine.parsers.case_loader import CasePackage, ScenarioPackage, load_case, validate_case_package
+from engine.solvers import metric_policy as metric_policy
 from engine.solvers.evaluator import EvaluationResult
 from engine.storage.sqlite_store import LayoutStore
 
@@ -347,9 +348,17 @@ class MergedCase:
 
 
 def evaluation_payload(result: EvaluationResult) -> dict[str, Any]:
-    """把 ``EvaluationResult`` 转成接口约定的评估结构（键名与阶段 1 引擎输出严格一致）。"""
+    """把 ``EvaluationResult`` 转成接口约定的评估结构（键名与阶段 1 引擎输出严格一致）。
+
+    阶段 7A-1 兼容扩展：附带 ``policyVersion`` / ``periodMeta``（回执内已含
+    ``configSnapshot`` 与 ``metricSummary``）。
+    """
+    receipt = result.receipt
+    period_key = str((receipt.get("configSnapshot") or {}).get("evaluationPeriod") or "")
     return {
-        "receipt": result.receipt,
+        "receipt": receipt,
+        "policyVersion": receipt.get("policyVersion"),
+        "periodMeta": metric_policy.PERIOD_META.get(period_key),
         "flows": [flow_to_dict(flow) for flow in result.flows],
         "edgeLoads": [edge.to_dict() for edge in result.edge_loads],
         "heatmapSummary": [station.to_dict() for station in result.heatmap_summary],

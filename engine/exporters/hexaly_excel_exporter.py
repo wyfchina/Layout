@@ -32,7 +32,8 @@ from openpyxl.utils import get_column_letter
 from openpyxl.workbook.defined_name import DefinedName
 
 from engine.parsers.case_loader import CasePackage, ScenarioPackage
-from engine.solvers.evaluator import evaluate_scenario
+from engine.solvers import metric_policy as mp
+from engine.solvers.evaluator import evaluate_scenario, resolve_effective_config
 from engine.solvers.optimizer import AssignmentModel, FlowLeg, OptionKey, PlacementOption
 
 #: 页签名（导出与回传解析共用同一组常量，避免硬编码漂移）
@@ -82,6 +83,9 @@ META_KEYS = (
     "layout2dViewSha256",
     "exportedAt",
     "solverMethodHint",
+    # 阶段 7A-1：生效配置指纹与口径策略版本（回传复核据此判定历史配置是否已核验）
+    "effectiveConfigSha256",
+    "policyVersion",
 )
 
 #: 关系运算符编码（Analytic Solver / Hexaly 约束定义名）
@@ -133,6 +137,7 @@ class _RowPlan:
     weight_section: int
     weight_header: int
     w_tvd: int
+    w_su: int
     w_hours: int
     w_reloc: int
     w_cross: int
@@ -178,8 +183,8 @@ def _plan_rows(n_movable: int) -> _RowPlan:
     r += 1
     weight_header = r
     r += 1
-    w_tvd, w_hours, w_reloc, w_cross = r, r + 1, r + 2, r + 3
-    r += 5  # 4 个权重 + 空行
+    w_tvd, w_su, w_hours, w_reloc, w_cross = r, r + 1, r + 2, r + 3, r + 4
+    r += 6  # 5 个权重 + 空行
     summary_section = r
     r += 1
     summary_header = r
@@ -217,6 +222,7 @@ def _plan_rows(n_movable: int) -> _RowPlan:
         weight_section=weight_section,
         weight_header=weight_header,
         w_tvd=w_tvd,
+        w_su=w_su,
         w_hours=w_hours,
         w_reloc=w_reloc,
         w_cross=w_cross,
@@ -359,21 +365,32 @@ def _sorted_conflicts(conflicts: Any) -> list[tuple[OptionKey, OptionKey]]:
 def _baseline_excel_objective(
     case: CasePackage,
     scenario: ScenarioPackage,
-    weights: dict[str, float],
+    model: AssignmentModel,
     subjective_mode: str | None,
-) -> tuple[float, float, float]:
+    flow_scope: str | None,
+) -> tuple[float, float, float, float]:
     """起点基准目标（平台权威口径，导出时计算一次）。
 
-    起点情景未发生搬迁，故搬迁惩罚项恒为 0；返回 ``(tvd, hours, objective)``。
+    阶段 7A-1：物理距离项只算生效来源，主观项独立权重；起点情景未发生搬迁，
+    故搬迁惩罚项恒为 0；返回 ``(物理总距, 主观总距, 工时, 目标值)``。
     """
-    result = evaluate_scenario(case, scenario, subjective_mode=subjective_mode)
-    metrics = result.receipt["metrics"]
-    tvd = (
-        float(metrics["tvdActualPr"]) + float(metrics["tvdActualFt"]) + float(metrics["tvdActualSu"])
+    result = evaluate_scenario(
+        case, scenario, subjective_mode=subjective_mode, flow_scope=flow_scope
     )
+    metrics = result.receipt["metrics"]
+    active = set(model.sources.active_physical_flow_types)
+    physical = (float(metrics["tvdActualPr"]) if mp.PROCESS_ROUTING in active else 0.0) + (
+        float(metrics["tvdActualFt"]) if mp.FROM_TO_TRIP in active else 0.0
+    )
+    subjective = float(metrics["tvdActualSu"])
     hours = float(sum(float(v) for v in (metrics.get("handlingHoursByEquipment") or {}).values()))
-    objective = weights["tvd"] * tvd + weights["hours"] * hours
-    return tvd, hours, objective
+    policy = model.objective_policy
+    objective = (
+        policy.physical_weight * physical
+        + policy.subjective_weight * subjective
+        + policy.handling_hours_weight * hours
+    )
+    return physical, subjective, hours, objective
 
 
 # ---------------------------------------------------------------------------
@@ -847,7 +864,10 @@ def _write_dashboard_sheet(
         plan.meta,
         2,
         f"导出时间：{exported_at}　求解方法提示：{solver_method}　"
-        f"可移动工位：{len(model.movable_order)} 个　候选选项：{n_options} 个　流线：{len(model.routings)} 条",
+        f"可移动工位：{len(model.movable_order)} 个　候选选项：{n_options} 个　流线：{len(model.routings)} 条　"
+        f"口径策略 {mp.POLICY_VERSION}：生效来源 {model.sources.resolved_scope}"
+        f"（物理 {','.join(model.sources.active_physical_flow_types) or '无'}）"
+        f"　目标模式 {model.objective_policy.mode}",
         align=_WRAP_TOP,
     )
     _write(
@@ -864,9 +884,12 @@ def _write_dashboard_sheet(
     # 一、权重参数区
     _section(ws, plan.weight_section, "一、权重参数区（与平台 solver_opt 一致，勿改）", start_col=2)
     _headers(ws, plan.weight_header, ["项目", "数值", "说明"], start_col=2)
-    _write(ws, plan.w_tvd, 2, "搬运总距离权重 w_tvd")
+    _write(ws, plan.w_tvd, 2, "物理搬运总距离权重 w_tvd")
     _write(ws, plan.w_tvd, 3, float(weights["tvd"]), fmt="0.####")
-    _write(ws, plan.w_tvd, 4, "乘全类 TVD（m）")
+    _write(ws, plan.w_tvd, 4, "乘生效物理来源 TVD（m）；未选来源不计入")
+    _write(ws, plan.w_su, 2, "主观偏好权重 w_su")
+    _write(ws, plan.w_su, 3, float(weights["su"]), fmt="0.####")
+    _write(ws, plan.w_su, 4, "仅作用主观意见流线（SU），不计入物理距离/工时/台数")
     _write(ws, plan.w_hours, 2, "搬运工时权重 w_hours")
     _write(ws, plan.w_hours, 3, float(weights["hours"]), fmt="0.####")
     _write(ws, plan.w_hours, 4, "乘周期搬运工时（h）")
@@ -888,10 +911,10 @@ def _write_dashboard_sheet(
     _write(ws, plan.s_ft, 4, "强度 × 实际搬运距离")
     _write(ws, plan.s_su, 2, "主观意见流线 TVD(SU)")
     _write(ws, plan.s_su, 3, f'=SUMPRODUCT(({flow_type_range}="subjective_opinion")*{flow_tvd_range})', fmt="0.0000")
-    _write(ws, plan.s_su, 4, "强度 × 实际搬运距离")
-    _write(ws, plan.s_total, 2, "全类总距 TVD(m)")
-    _write(ws, plan.s_total, 3, f"=SUM($C${plan.s_pr}:$C${plan.s_su})", fmt="0.0000")
-    _write(ws, plan.s_total, 4, "PR + FT + SU")
+    _write(ws, plan.s_su, 4, "强度 × 实际搬运距离；仅在 w_su 生效时计入目标")
+    _write(ws, plan.s_total, 2, "物理总距 TVD(m)（生效来源）")
+    _write(ws, plan.s_total, 3, f"=SUM($C${plan.s_pr}:$C${plan.s_ft})", fmt="0.0000")
+    _write(ws, plan.s_total, 4, "仅生效物理来源（口径策略 7a.1）；SU 不计入物理距离")
     _write(ws, plan.s_hours, 2, "周期搬运工时(h)")
     _write(ws, plan.s_hours, 3, f"=SUM({flow_hours_range})", fmt="0.0000")
     _write(ws, plan.s_hours, 4, "无搬运设备的流线不计工时")
@@ -903,15 +926,21 @@ def _write_dashboard_sheet(
         ws,
         plan.s_obj,
         3,
-        f"=$C${plan.w_tvd}*$C${plan.s_total}+$C${plan.w_hours}*$C${plan.s_hours}"
-        f"+$C${plan.w_reloc}*$C${plan.s_reloc}",
+        f"=$C${plan.w_tvd}*$C${plan.s_total}+$C${plan.w_su}*$C${plan.s_su}"
+        f"+$C${plan.w_hours}*$C${plan.s_hours}+$C${plan.w_reloc}*$C${plan.s_reloc}",
         font=_HEADER_FONT,
         fmt="0.0000",
     )
-    _write(ws, plan.s_obj, 4, "不含交叉项；平台权威目标见回传复核")
+    _write(ws, plan.s_obj, 4, "物理距离 + 独立主观项 + 工时 + 搬迁惩罚；不含交叉项，平台权威目标见回传复核")
     _write(ws, plan.s_base, 2, "起点基准目标（平台口径）")
-    _write(ws, plan.s_base, 3, float(baseline[2]), fmt="0.0000")
-    _write(ws, plan.s_base, 4, "导出时按起点情景权威评估计算，搬迁惩罚恒为 0")
+    _write(ws, plan.s_base, 3, float(baseline[3]), fmt="0.0000")
+    _write(
+        ws,
+        plan.s_base,
+        4,
+        f"按起点情景权威评估计算（物理 {baseline[0]:.4f} m / 主观 {baseline[1]:.4f} / "
+        f"工时 {baseline[2]:.4f} h），搬迁惩罚恒为 0",
+    )
     _write(ws, plan.s_pct, 2, "相对起点节降(%)")
     _write(
         ws,
@@ -1067,6 +1096,8 @@ def _write_import_sheet(
     solver_method: str,
     case_id: str,
     scenario_id: str,
+    *,
+    effective_config_sha256: str | None = None,
 ) -> None:
     _write(ws, 1, 1, "回传导入表（平台回传解析的唯一权威入口）", font=_TITLE_FONT)
     _write(
@@ -1086,6 +1117,12 @@ def _write_import_sheet(
         ("layout2dViewSha256", str(hashes.get("layout2dViewSha256") or ""), "layout_2d 视图指纹"),
         ("exportedAt", exported_at, "导出时间（ISO-8601）"),
         ("solverMethodHint", solver_method, "导出时的求解方法提示"),
+        (
+            "effectiveConfigSha256",
+            str(effective_config_sha256 or ""),
+            "导出时的生效配置指纹（口径策略 7a.1）",
+        ),
+        ("policyVersion", mp.POLICY_VERSION, "导出时的口径策略版本"),
     ]
     for offset, (key, value, note) in enumerate(meta_rows):
         r = 5 + offset
@@ -1157,6 +1194,7 @@ def export_hexaly_workbook(
     max_no_improve_sec: int | None = None,
     exported_at: str | None = None,
     subjective_mode: str | None = None,
+    flow_scope: str | None = None,
 ) -> bytes:
     """生成 6 页签 Hexaly / Analytic Solver 求解工作簿（内存字节流，零写盘）。
 
@@ -1173,14 +1211,10 @@ def export_hexaly_workbook(
         导出时间戳，默认当前本地时间 ISO-8601。
     subjective_mode
         透传给 :func:`evaluate_scenario` 的主观口径开关（仅用于起点基准目标）。
+    flow_scope
+        阶段 7A-1：可选物流统计口径；来源未定即抛 ``AMBIGUOUS_PR_FT_OVERLAP``
+        （接口层转 422），**阻断求解工作簿导出**。
     """
-    weights_raw = solver_opt.get("objectiveWeights") or {}
-    weights = {
-        "tvd": float(weights_raw.get("tvdActual", 1.0)),
-        "hours": float(weights_raw.get("handlingHours", 0.0)),
-        "reloc": float(weights_raw.get("relocationPenalty", 0.0)),
-        "cross": float(weights_raw.get("crossings", 0.0)),
-    }
     if time_limit_sec is None:
         time_limit_sec = int(solver_opt.get("timeLimitSec", 60))
     time_limit_sec = int(time_limit_sec)
@@ -1190,12 +1224,25 @@ def export_hexaly_workbook(
     if exported_at is None:
         exported_at = datetime.now().astimezone().isoformat(timespec="seconds")
 
-    model = AssignmentModel(case, scenario, solver_opt, subjective_mode=subjective_mode)
+    model = AssignmentModel(
+        case, scenario, solver_opt, subjective_mode=subjective_mode, flow_scope=flow_scope
+    )
+    effective = model.objective_policy.effective_weights()
+    weights = {
+        "tvd": float(effective["tvdActual"]),
+        "su": float(effective["subjectivePreference"]),
+        "hours": float(effective["handlingHours"]),
+        "reloc": float(effective["relocationPenalty"]),
+        "cross": float(effective["crossings"]),
+    }
+    effective_config = resolve_effective_config(
+        case, scenario, subjective_mode=subjective_mode, flow_scope=flow_scope
+    )
     rows = _option_rows(model)
     rows_by_option: dict[OptionKey, _OptionRow] = {row.option.key: row for row in rows}
     plan = _plan_rows(len(model.movable_order))
     hashes = case.input_hashes(scenario.scenario_id)
-    baseline = _baseline_excel_objective(case, scenario, weights, subjective_mode)
+    baseline = _baseline_excel_objective(case, scenario, model, subjective_mode, flow_scope)
     solver_method = str(solver_opt.get("solverMethod") or "qap_mip")
 
     wb = Workbook()
@@ -1237,6 +1284,7 @@ def export_hexaly_workbook(
         solver_method,
         case.case_id,
         scenario.scenario_id,
+        effective_config_sha256=str(effective_config.get("effectiveConfigSha256") or ""),
     )
 
     for defined in _defined_names(plan, constraints, time_limit_sec, max_no_improve_sec):

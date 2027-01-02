@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-import json
-import sqlite3
-
 from fastapi import APIRouter, Body, Depends
 from fastapi.responses import StreamingResponse
 
 from engine.ai_governance.reviewer import present
-from engine.contracts import compute_input_hashes
 from engine.exporters.dxf_exporter import DxfExportError, export_dxf
 from engine.solvers.evaluator import evaluate_scenario
+from engine.storage.sqlite_store import latest_governance_review_readonly
 from web.api.deps import ApiError, Settings, get_settings, now_iso, resolve_case, resolve_scenario
 from web.api.schemas import DxfExportRequest
 
@@ -35,30 +32,17 @@ def export_dxf_route(
     locator = resolve_case(settings, case_id)
     ref = resolve_scenario(locator, scenario_id)
     body = body or DxfExportRequest()
-    result = evaluate_scenario(ref.package, ref.scenario, subjective_mode=body.subjectiveMode)
+    result = evaluate_scenario(
+        ref.package, ref.scenario, subjective_mode=body.subjectiveMode, flow_scope=body.flowScope
+    )
+    # 阶段 7A-1 第二次复审规范建议 #2：与存储层共享只读「最新签认」查询，
+    # 只读导出不得触发建库或升级（无库 / 无表返回 None）
     governance = {}
-    if settings.db_path.is_file():
-        uri = settings.db_path.resolve().as_uri() + "?mode=ro"
-        connection = sqlite3.connect(uri, uri=True)
-        try:
-            exists = connection.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='governance_reviews'"
-            ).fetchone()
-            row = (
-                connection.execute(
-                    "SELECT payload FROM governance_reviews WHERE case_id=? AND scenario_id=? "
-                    "ORDER BY created_at DESC, review_id ASC LIMIT 1",
-                    (case_id, scenario_id),
-                ).fetchone()
-                if exists
-                else None
-            )
-            if row:
-                governance = present(
-                    json.loads(row[0]), compute_input_hashes(ref.package.case_dir, ref.scenario.scenario_dir)
-                )
-        finally:
-            connection.close()
+    review_payload = latest_governance_review_readonly(settings.db_path, case_id, scenario_id)
+    if review_payload:
+        # 阶段 7A-1 返修：导出属于正常业务，必须按**本次实际导出报告**的输入摘要核验，
+        # 不得按审查记录自身的调用级覆盖回放（跨口径签认不得放行导出）
+        governance = present(review_payload, result.input_hashes)
     baseline = None
     if body.preset == "relocation":
         bid = body.baselineScenarioId

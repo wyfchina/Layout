@@ -22,9 +22,15 @@ import dataclasses
 from typing import Any, Sequence
 
 from engine.parsers.case_loader import CasePackage, ScenarioPackage
+from engine.solvers import metric_policy as mp
 from engine.solvers import metrics as mx
 from engine.solvers import routing as rt
-from engine.solvers.evaluator import ENGINE_VERSION, EvaluationResult, evaluate_scenario
+from engine.solvers.evaluator import (
+    ENGINE_VERSION,
+    EvaluationResult,
+    evaluate_scenario,
+    resolve_effective_config,
+)
 
 DEFAULT_MULTIPLIERS: tuple[float, ...] = (0.8, 1.0, 1.2, 1.5)
 
@@ -65,6 +71,7 @@ def _evaluate(
     subjective_mode: str | None,
     computed_at: str | None,
     engine_version: str,
+    flow_scope: str | None = None,
 ) -> EvaluationResult:
     return evaluate_scenario(
         case,
@@ -72,15 +79,69 @@ def _evaluate(
         engine_version=engine_version,
         subjective_mode=subjective_mode,
         computed_at=computed_at,
+        flow_scope=flow_scope,
     )
 
 
+def _require_sources(
+    case: CasePackage,
+    scenario: ScenarioPackage,
+    *,
+    subjective_mode: str | None,
+    flow_scope: str | None,
+) -> mp.EffectiveLogisticsSources:
+    """敏感性 / 拥堵属「需确定来源的动作」：PR/FT 未定即抛 ``AMBIGUOUS_PR_FT_OVERLAP``。
+
+    同时在计算前拦截跨周期换算缺失 / 冲突（缺换算不得继续推演、导出或给出零成本）。
+    """
+    return resolve_effective_config(
+        case,
+        scenario,
+        subjective_mode=subjective_mode,
+        flow_scope=flow_scope,
+        require_resolved_physical=True,
+        require_complete_conversion=True,
+    )["sources"]
+
+
+def _scope_flow_arg(sources: mp.EffectiveLogisticsSources) -> str | None:
+    """基线与全部扰动使用同一生效来源（锁定已解析口径，避免扰动后漂移）。
+
+    只有**可请求**的来源才作为调用级覆盖回传；``subjective_only`` 等解析态不是请求参数，
+    回传会被判为非法来源，必须保持 ``None``（由案例 / 情景层解析出同一口径）。
+    """
+    scope = sources.resolved_scope
+    return scope if scope in mp.REQUESTABLE_SCOPES else None
+
+
+def _annotate_scope(payload: dict[str, Any], sources: mp.EffectiveLogisticsSources) -> dict[str, Any]:
+    payload["policyVersion"] = mp.POLICY_VERSION
+    payload["logisticsScope"] = {
+        "resolvedScope": sources.resolved_scope,
+        "activePhysicalFlowTypes": list(sources.active_physical_flow_types),
+        "activeSources": dict(sources.active_sources),
+        "isLegacyReplay": sources.is_legacy_replay,
+        "requestedScopes": dict(sources.requested_scopes),
+    }
+    return payload
+
+
 def _tvd_block(result: EvaluationResult) -> dict[str, float]:
+    """分来源实际总距；``total`` 只汇总生效物理来源。
+
+    主观关系（SU）不计入物理总距；仅显式 ``legacy_all_sum`` 历史复现口径保留旧混加行为。
+    """
     metrics = result.receipt["metrics"]
     pr = float(metrics["tvdActualPr"])
     ft = float(metrics["tvdActualFt"])
     su = float(metrics["tvdActualSu"])
-    return {"PR": pr, "FT": ft, "SU": su, "total": pr + ft + su}
+    summary = result.receipt.get("metricSummary") or {}
+    if bool(summary.get("isLegacyReplay")):
+        total = pr + ft + su
+    else:
+        active = {str(item) for item in (summary.get("activePhysicalFlowTypes") or [])}
+        total = (pr if mp.PROCESS_ROUTING in active else 0.0) + (ft if mp.FROM_TO_TRIP in active else 0.0)
+    return {"PR": pr, "FT": ft, "SU": su, "total": total}
 
 
 def _load_grade(utilization_pct: float | None) -> tuple[str, str]:
@@ -182,8 +243,34 @@ def volume_sweep(
     subjective_mode: str | None = None,
     computed_at: str | None = None,
     engine_version: str = ENGINE_VERSION,
+    flow_scope: str | None = None,
 ) -> dict[str, Any]:
-    """按倍率数组缩放流强度并输出指标矩阵与需求台数跳变临界倍率。"""
+    """按倍率数组缩放流强度并输出指标矩阵与需求台数跳变临界倍率（口径同源）。"""
+    sources = _require_sources(case, scenario, subjective_mode=subjective_mode, flow_scope=flow_scope)
+    payload = _volume_sweep_impl(
+        case,
+        scenario,
+        multipliers=multipliers,
+        material_ids=material_ids,
+        subjective_mode=subjective_mode,
+        computed_at=computed_at,
+        engine_version=engine_version,
+        flow_scope=_scope_flow_arg(sources),
+    )
+    return _annotate_scope(payload, sources)
+
+
+def _volume_sweep_impl(
+    case: CasePackage,
+    scenario: ScenarioPackage,
+    *,
+    multipliers: Sequence[float] = DEFAULT_MULTIPLIERS,
+    material_ids: Sequence[str] | None = None,
+    subjective_mode: str | None = None,
+    computed_at: str | None = None,
+    engine_version: str = ENGINE_VERSION,
+    flow_scope: str | None = None,
+) -> dict[str, Any]:
     ordered = sorted(float(m) for m in multipliers)
     if not ordered:
         raise ValueError("multipliers 不能为空。")
@@ -200,6 +287,7 @@ def volume_sweep(
             subjective_mode=subjective_mode,
             computed_at=computed_at,
             engine_version=engine_version,
+            flow_scope=flow_scope,
         )
         metrics = result.receipt["metrics"]
         load_rows = _load_rows(case, result)
@@ -261,14 +349,43 @@ def edge_closure(
     subjective_mode: str | None = None,
     computed_at: str | None = None,
     engine_version: str = ENGINE_VERSION,
+    flow_scope: str | None = None,
 ) -> dict[str, Any]:
-    """临时移除指定通道边后重算，输出总距增幅、新增不可达流线与工时增量。"""
+    """临时移除指定通道边后重算（基线与封闭情景口径同源）。"""
+    sources = _require_sources(case, scenario, subjective_mode=subjective_mode, flow_scope=flow_scope)
+    payload = _edge_closure_impl(
+        case,
+        scenario,
+        closed_edge_ids=closed_edge_ids,
+        subjective_mode=subjective_mode,
+        computed_at=computed_at,
+        engine_version=engine_version,
+        flow_scope=_scope_flow_arg(sources),
+    )
+    return _annotate_scope(payload, sources)
+
+
+def _edge_closure_impl(
+    case: CasePackage,
+    scenario: ScenarioPackage,
+    *,
+    closed_edge_ids: Sequence[str],
+    subjective_mode: str | None = None,
+    computed_at: str | None = None,
+    engine_version: str = ENGINE_VERSION,
+    flow_scope: str | None = None,
+) -> dict[str, Any]:
     requested = [str(eid) for eid in closed_edge_ids]
     if not requested:
         raise ValueError("closedEdgeIds 不能为空。")
 
     baseline = _evaluate(
-        case, scenario, subjective_mode=subjective_mode, computed_at=computed_at, engine_version=engine_version
+        case,
+        scenario,
+        subjective_mode=subjective_mode,
+        computed_at=computed_at,
+        engine_version=engine_version,
+        flow_scope=flow_scope,
     )
 
     layout = copy.deepcopy(scenario.layout)
@@ -285,6 +402,7 @@ def edge_closure(
         subjective_mode=subjective_mode,
         computed_at=computed_at,
         engine_version=engine_version,
+        flow_scope=flow_scope,
     )
 
     base_flows = {f.flow_id: f for f in baseline.flows}
@@ -382,13 +500,42 @@ def fleet_reduction(
     subjective_mode: str | None = None,
     computed_at: str | None = None,
     engine_version: str = ENGINE_VERSION,
+    flow_scope: str | None = None,
 ) -> dict[str, Any]:
-    """按 ``{equipmentId, deltaQty}`` 调整可用台数，输出负荷率分级与台数缺口。"""
+    """按 ``{equipmentId, deltaQty}`` 调整可用台数，输出负荷率分级与台数缺口（口径同源）。"""
+    sources = _require_sources(case, scenario, subjective_mode=subjective_mode, flow_scope=flow_scope)
+    payload = _fleet_reduction_impl(
+        case,
+        scenario,
+        fleet_delta=fleet_delta,
+        subjective_mode=subjective_mode,
+        computed_at=computed_at,
+        engine_version=engine_version,
+        flow_scope=_scope_flow_arg(sources),
+    )
+    return _annotate_scope(payload, sources)
+
+
+def _fleet_reduction_impl(
+    case: CasePackage,
+    scenario: ScenarioPackage,
+    *,
+    fleet_delta: Sequence[dict[str, Any]],
+    subjective_mode: str | None = None,
+    computed_at: str | None = None,
+    engine_version: str = ENGINE_VERSION,
+    flow_scope: str | None = None,
+) -> dict[str, Any]:
     if not fleet_delta:
         raise ValueError("fleetDelta 不能为空。")
 
     baseline = _evaluate(
-        case, scenario, subjective_mode=subjective_mode, computed_at=computed_at, engine_version=engine_version
+        case,
+        scenario,
+        subjective_mode=subjective_mode,
+        computed_at=computed_at,
+        engine_version=engine_version,
+        flow_scope=flow_scope,
     )
     equipments = _equipment_by_id(case)
     warnings: list[str] = []
@@ -440,17 +587,70 @@ def congestion(
     subjective_mode: str | None = None,
     computed_at: str | None = None,
     engine_version: str = ENGINE_VERSION,
+    flow_scope: str | None = None,
+    calibration_override: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """测算每段通道的高峰饱和度并合并输出混行/逆流交叉冲突。"""
-    baseline = _evaluate(
-        case, scenario, subjective_mode=subjective_mode, computed_at=computed_at, engine_version=engine_version
+    """测算每段通道的高峰饱和度并合并输出混行/逆流交叉冲突（通道负荷与交叉冲突同源）。"""
+    sources = _require_sources(case, scenario, subjective_mode=subjective_mode, flow_scope=flow_scope)
+    payload = _congestion_impl(
+        case,
+        scenario,
+        peak_factor_override=peak_factor_override,
+        subjective_mode=subjective_mode,
+        computed_at=computed_at,
+        engine_version=engine_version,
+        flow_scope=_scope_flow_arg(sources),
+        calibration_override=calibration_override,
     )
-    des_sim = scenario.view("des_sim")
-    has_des_sim = des_sim is not None
+    return _annotate_scope(payload, sources)
+
+
+def _congestion_impl(
+    case: CasePackage,
+    scenario: ScenarioPackage,
+    *,
+    peak_factor_override: float | None = None,
+    subjective_mode: str | None = None,
+    computed_at: str | None = None,
+    engine_version: str = ENGINE_VERSION,
+    flow_scope: str | None = None,
+    calibration_override: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    baseline = _evaluate(
+        case,
+        scenario,
+        subjective_mode=subjective_mode,
+        computed_at=computed_at,
+        engine_version=engine_version,
+        flow_scope=flow_scope,
+    )
+    # 阶段 7A-1 第二次复审：**计算前**以来源实际声明的依赖核验当前 Simio 校准记录；
+    # 缺项 / 冲突 / 后续失效的记录一律不得把峰值系数、通道容量与班次日历用于当前计算。
+    from engine.adapters.simio_bridge import des_sim_calibration_state
+
+    calibration = (
+        dict(calibration_override)
+        if calibration_override is not None
+        else des_sim_calibration_state(
+            case, scenario, flow_scope=flow_scope, subjective_mode=subjective_mode
+        )
+    )
+    raw_des_sim = scenario.view("des_sim")
+    has_des_sim = raw_des_sim is not None
+    des_sim_blocked = has_des_sim and bool(calibration["isBlocked"])
+    des_sim = raw_des_sim if (has_des_sim and not des_sim_blocked) else None
     warnings: list[str] = []
+    if des_sim_blocked:
+        warnings.append(
+            "Simio 校准记录未通过核验（"
+            + str(calibration["verificationStatus"])
+            + "）："
+            + "；".join(str(reason) for reason in calibration["reasons"])
+            + "。其峰值系数、通道容量与班次日历不得用于当前计算，已回退到案例可证明有效的输入。"
+        )
 
     # 1) 周期工时与尖峰系数
-    if has_des_sim:
+    if des_sim is not None:
         calendar = des_sim.get("shiftCalendar", {}) or {}
         period_work_hours = float(calendar.get("shiftsPerDay", 1)) * float(calendar.get("hoursPerShift", 0.0))
         if period_work_hours <= 0:
@@ -465,7 +665,7 @@ def congestion(
         peak_factor_source = "request_override"
         is_unapproved = True
         unapproved_note = f"基于未批准假设：尖峰系数 {peak_factor} 由请求参数覆盖，未经实测班次到发曲线确认。"
-    elif has_des_sim and des_sim.get("peakFactor") is not None:
+    elif des_sim is not None and des_sim.get("peakFactor") is not None:
         peak_factor = float(des_sim["peakFactor"])
         peak_factor_source = "views/des_sim.json"
         is_unapproved = False
@@ -484,22 +684,28 @@ def congestion(
         is_unapproved = True
         unapproved_note = "基于未批准假设：案例包未提供尖峰系数，已按 1.0（无尖峰）推演。"
 
-    if not has_des_sim:
+    if des_sim is None:
         warnings.append(
-            "情景缺少 views/des_sim.json：已回退到 case.yaml 的 periodWorkHours、assumptions.json 的 "
+            "情景缺少可用的 views/des_sim.json：已回退到 case.yaml 的 periodWorkHours、assumptions.json 的 "
             "conceptualPeakFactor 与按净宽给出的默认参考通行能力。"
         )
 
     # 2) 通行能力来源
     capacity_by_edge: dict[str, float] = {}
-    if has_des_sim:
+    if des_sim is not None:
         for item in des_sim.get("aisleCapacities", []) or []:
             capacity_by_edge[str(item["edgeId"])] = float(item["capacityTripsPerHr"])
     capacity_source = "des_sim" if capacity_by_edge else "default_reference"
 
     # 3) 逐边饱和度
     graph = rt.RoadGraph(scenario.layout)
-    crossing = mx.compute_crossings(baseline.flows, graph.edges)
+    baseline_summary = baseline.receipt.get("metricSummary") or {}
+    crossing = mx.compute_crossings(
+        baseline.flows,
+        graph.edges,
+        active_flow_types=tuple(baseline_summary.get("activePhysicalFlowTypes") or ()),
+        legacy_include_subjective=bool(baseline_summary.get("isLegacyReplay")),
+    )
     conflicts_by_edge: dict[str, list[str]] = {}
     for conflict in crossing["crossingConflicts"]:
         conflicts_by_edge.setdefault(str(conflict["edgeId"]), []).append(str(conflict["conflictType"]))
@@ -544,7 +750,7 @@ def congestion(
     }
     required_by_equipment = baseline.receipt["metrics"]["requiredFleetByEquipment"]
     reliability_rows: list[dict[str, Any]] = []
-    if has_des_sim:
+    if des_sim is not None:
         for item in des_sim.get("equipmentReliability", []) or []:
             eqp_id = str(item["targetRef"]["id"])
             mtbf = float(item["mtbfSec"])
@@ -588,6 +794,16 @@ def congestion(
         "scenarioId": scenario.scenario_id,
         "isHypothetical": True,
         "hasDesSim": has_des_sim,
+        "desSimUsed": des_sim is not None,
+        "calibration": {
+            "verificationStatus": calibration["verificationStatus"],
+            "isBlocked": bool(calibration["isBlocked"]),
+            "isStale": bool(calibration["isStale"]),
+            "hasUnverifiedConfig": bool(calibration["hasUnverifiedConfig"]),
+            "reasons": list(calibration["reasons"]),
+            "source": calibration.get("source"),
+            "sourceRunId": calibration.get("sourceRunId"),
+        },
         "assumptions": {
             "periodWorkHours": period_work_hours,
             "peakFactor": peak_factor,
@@ -595,7 +811,7 @@ def congestion(
             "isUnapprovedAssumption": is_unapproved,
             "unapprovedNote": unapproved_note,
             "capacitySource": capacity_source,
-            "shiftCalendar": (des_sim.get("shiftCalendar") if has_des_sim else None),
+            "shiftCalendar": (des_sim.get("shiftCalendar") if des_sim is not None else None),
         },
         "edgeCongestion": edge_rows,
         "summary": {
@@ -630,6 +846,7 @@ def run_sensitivity(
     subjective_mode: str | None = None,
     computed_at: str | None = None,
     engine_version: str = ENGINE_VERSION,
+    flow_scope: str | None = None,
 ) -> dict[str, Any]:
     """按 ``mode`` 分发到三类压测（``volume_sweep`` / ``edge_closure`` / ``fleet_reduction``）。"""
     if mode == "volume_sweep":
@@ -641,6 +858,7 @@ def run_sensitivity(
             subjective_mode=subjective_mode,
             computed_at=computed_at,
             engine_version=engine_version,
+            flow_scope=flow_scope,
         )
     if mode == "edge_closure":
         if not closed_edge_ids:
@@ -652,6 +870,7 @@ def run_sensitivity(
             subjective_mode=subjective_mode,
             computed_at=computed_at,
             engine_version=engine_version,
+            flow_scope=flow_scope,
         )
     if mode == "fleet_reduction":
         if not fleet_delta:
@@ -663,5 +882,6 @@ def run_sensitivity(
             subjective_mode=subjective_mode,
             computed_at=computed_at,
             engine_version=engine_version,
+            flow_scope=flow_scope,
         )
     raise ValueError(f"不支持的敏感性模式：{mode}")

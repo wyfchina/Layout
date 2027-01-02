@@ -30,6 +30,7 @@ from typing import Any, Sequence
 
 from engine.parsers.case_loader import CasePackage, ScenarioPackage
 from engine.solvers import geometry as geo
+from engine.solvers import metric_policy as mp
 from engine.solvers import routing as rt
 
 #: 面积判定容差（m²），与 evaluator / optimizer 同口径
@@ -270,7 +271,9 @@ class SpatialContext:
                 bbox=geo.bounding_box(polygon),
             )
         self.aisle_envelopes: list[StaticPolygon] = _aisle_envelopes(layout, self.aisle_clearance_m)
-        self.rules: list[dict[str, Any]] = list(case.anchors.get("spatialConstraintRules", []))
+        # 阶段 7A-1：台账保留全部规则（含显式停用），筛查只使用**生效**规则
+        self.all_rules: list[dict[str, Any]] = list(case.anchors.get("spatialConstraintRules", []))
+        self.rules: list[dict[str, Any]] = mp.iter_effective_spatial_rules(case.anchors)
         self.graph = rt.RoadGraph(layout)
         self.blocking = rt.blocking_obstacles(layout)
         # 阶段 5A–6A 审计 P2-02：阻断障碍预存外包盒，接入段先做 AABB 剔除

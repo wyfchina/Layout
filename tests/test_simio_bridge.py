@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import LEGACY_FLOW_SCOPE, with_flow_scope  # 阶段 7A-1 历史轨显式口径
 from openpyxl import load_workbook
 
 from engine.adapters.simio_bridge import (
@@ -24,12 +25,14 @@ from engine.adapters.simio_bridge import (
     MAX_SIMIO_FILE_BYTES,
     SimioBridgeError,
     build_simio_package,
+    evaluate_calibration_state,
     export_simio_excel_bytes,
     import_simio_results,
 )
 from engine.contracts import compute_input_hashes, validate_view
 from engine.parsers.case_loader import CasePackage, ScenarioPackage, load_case
 from engine.solvers import sensitivity
+from engine.solvers.evaluator import resolve_effective_config
 from engine.storage.sqlite_store import LayoutStore
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -40,7 +43,8 @@ SCENARIO_ID = "s01_baseline"
 
 @pytest.fixture(scope="module")
 def case() -> CasePackage:
-    return load_case(BENCHMARK_CASE)
+    # 阶段 7A-1 历史轨：显式 legacy_all_sum（内存副本，不改磁盘与冻结资产）
+    return with_flow_scope(load_case(BENCHMARK_CASE), LEGACY_FLOW_SCOPE)
 
 
 @pytest.fixture(scope="module")
@@ -53,7 +57,8 @@ def draft_case(tmp_path: Path) -> CasePackage:
     """把基准案例整包复制到 ``tmp_path`` 作为可写草稿。"""
     target = tmp_path / "case"
     shutil.copytree(BENCHMARK_CASE, target)
-    return load_case(target)
+    # 阶段 7A-1 历史轨：显式 legacy_all_sum（内存副本）
+    return with_flow_scope(load_case(target), LEGACY_FLOW_SCOPE)
 
 
 def _valid_payload(hashes: dict[str, Any]) -> dict[str, Any]:
@@ -96,6 +101,8 @@ def test_build_package_and_excel_sheets(case: CasePackage, scenario: ScenarioPac
     assert meta["scenarioId"] == SCENARIO_ID
     assert meta["engineVersion"] == "0.1.0"
     assert meta["periodWorkHours"] == pytest.approx(8.0)
+    # 阶段 7A-1 迁移登记：inputHashes 契约向后兼容扩展为 9 键
+    # （新增 effectiveConfigSha256 / demandOverrideSha256）
     assert set(package["inputHashes"]) == {
         "anchorSha256",
         "assumptionsSha256",
@@ -104,7 +111,11 @@ def test_build_package_and_excel_sheets(case: CasePackage, scenario: ScenarioPac
         "solverViewSha256",
         "desViewSha256",
         "blender3dViewSha256",
+        "effectiveConfigSha256",
+        "demandOverrideSha256",
     }
+    assert package["policyVersion"] == "7a.1"
+    assert package["logisticsScope"]["isLegacyReplay"] is True
     assert package["desSimConfig"] is None
 
     stations = package["stations"]
@@ -173,9 +184,13 @@ def test_import_dry_run_zero_write(case: CasePackage, scenario: ScenarioPackage)
     preview = result["congestionPreview"]
     assert preview["before"]["hasDesSim"] is False
     assert preview["before"]["isUnapprovedAssumption"] is True
-    assert preview["after"]["hasDesSim"] is True
-    assert preview["after"]["isUnapprovedAssumption"] is False
-    assert preview["after"]["maxRhoPeak"] > 0
+    # 未携带 effectiveConfigSha256 的回传不会生效：after 维持实际生效状态，假设试算在 hypotheticalAfter
+    assert preview["effectiveWillApply"] is False
+    assert preview["after"]["hasDesSim"] is False
+    assert preview["after"]["isUnapprovedAssumption"] is True
+    assert preview["hypotheticalAfter"]["hasDesSim"] is True
+    assert preview["hypotheticalAfter"]["isUnapprovedAssumption"] is False
+    assert preview["hypotheticalAfter"]["maxRhoPeak"] > 0
 
     assert result["dynamicMetrics"]["dailyThroughput"] == pytest.approx(320.0)
     assert result["dynamicMetrics"]["vehicleWaitPctByEquipment"] == {"eqp-forklift-2t": 12.5}
@@ -261,10 +276,22 @@ def test_read_only_benchmark_refuses_commit(
 
 
 def test_commit_writes_draft_and_persists_run(draft_case: CasePackage, tmp_path: Path) -> None:
-    """草稿写回过冻结 Schema、落库 ``simio_runs``，重跑拥堵即为已校准状态。"""
+    """草稿写回过冻结 Schema、落库 ``simio_runs``，重跑拥堵即为已校准状态。
+
+    阶段 7A-1 第二次复审改动说明（**显式记录，非静默放宽断言**）：
+    未核验（缺 ``effectiveConfigSha256`` / ``demandOverrideSha256``）回传不再写入生效视图
+    ``views/des_sim.json``，只独立留档；因此本用例改为**已核验对照组**——按当前生效配置
+    声明完整指纹后再导入，断言强度与原先一致（生效视图写入 + 拥堵采用 Simio 校准）。
+    未核验导入的阻断与留档行为由 ``tests/test_7a1_rework2.py`` 第 5 节覆盖。
+    """
     scenario = draft_case.scenario(SCENARIO_ID)
     scenario_dir = Path(scenario.scenario_dir)
-    payload = _valid_payload(compute_input_hashes(draft_case.case_dir, scenario_dir))
+    effective = resolve_effective_config(draft_case, scenario)["effectiveConfigSha256"]
+    payload = _valid_payload(
+        compute_input_hashes(
+            draft_case.case_dir, scenario_dir, effective_config_sha256=effective
+        )
+    )
 
     store = LayoutStore(tmp_path / "layout.db")
     try:
@@ -291,7 +318,7 @@ def test_commit_writes_draft_and_persists_run(draft_case: CasePackage, tmp_path:
     finally:
         store.close()
 
-    reloaded = load_case(draft_case.case_dir)
+    reloaded = with_flow_scope(load_case(draft_case.case_dir), LEGACY_FLOW_SCOPE)
     report = sensitivity.congestion(reloaded, reloaded.scenario(SCENARIO_ID))
     assert report["hasDesSim"] is True
     assert report["assumptions"]["isUnapprovedAssumption"] is False
@@ -332,7 +359,7 @@ def test_bound_hashes_detect_layout_change(draft_case: CasePackage, tmp_path: Pa
         ]
         assert is_stale is True
         # 布局改动后案例包仍需通过契约校验（仅平移一个工位）
-        load_case(draft_case.case_dir)
+        with_flow_scope(load_case(draft_case.case_dir), LEGACY_FLOW_SCOPE)
     finally:
         store.close()
 
@@ -363,7 +390,7 @@ def test_p102_old_package_keeps_source_fingerprint_and_stays_stale(
         layout = json.loads(layout_path.read_text(encoding="utf-8"))
         layout["placements"][0]["posX"] = float(layout["placements"][0]["posX"]) + 0.5
         layout_path.write_text(json.dumps(layout, ensure_ascii=False, indent=2), encoding="utf-8")
-        reloaded = load_case(draft_case.case_dir)
+        reloaded = with_flow_scope(load_case(draft_case.case_dir), LEGACY_FLOW_SCOPE)
         hashes_b = compute_input_hashes(reloaded.case_dir, scenario_dir)
         assert hashes_b["layout2dViewSha256"] != hashes_a["layout2dViewSha256"]
 
@@ -395,10 +422,14 @@ def test_p102_old_package_keeps_source_fingerprint_and_stays_stale(
         store.close()
 
 
-def test_p102_missing_source_fingerprints_fall_back_with_warning(
+def test_p102_missing_source_fingerprints_never_backfill_current_values(
     draft_case: CasePackage,
 ) -> None:
-    """回传未携带 ``inputHashes`` 时回退当前布局绑定，并给出中文警告。"""
+    """阶段 7A-1 返修：回传未携带 ``inputHashes`` 时**不得回填当前值**，只读保留为未核验。
+
+    旧实现把当前布局 / 配置摘要写进 ``boundHashes``，等于把当前配置记成历史校准；
+    现在未声明即未核验（``isBlocked``），旧客户端按阻断处理。
+    """
     scenario = draft_case.scenario(SCENARIO_ID)
     payload = _valid_payload(compute_input_hashes(draft_case.case_dir, scenario.scenario_dir))
     payload.pop("inputHashes")
@@ -406,8 +437,63 @@ def test_p102_missing_source_fingerprints_fall_back_with_warning(
     result = import_simio_results(draft_case, scenario, _bytes(payload), dry_run=True)
     assert result["valid"] is True
     assert result["sourceInputHashes"] is None
+    # 无已知冲突 → 不判过期；但证据缺失 → 未核验且阻断
     assert result["hasSourceHashMismatch"] is False
-    assert any("回传包未含来源指纹，按当前布局绑定" in warning for warning in result["warnings"])
+    assert result["hasUnverifiedConfig"] is True
+    assert result["calibrationStatus"] == "unverified"
+    assert result["calibrationIsBlocked"] is True
+    assert result["boundHashes"] == {}
+    assert result["boundHashKeysDeclared"] == []
+    assert any("不得作为当前有效校准结果" in warning for warning in result["warnings"])
+
+
+def test_7a1_calibration_state_distinguishes_declared_states() -> None:
+    """统一核验：区分未声明 / 声明无覆盖 / 声明具体摘要，已知冲突优先判过期。"""
+    current = {
+        "anchorSha256": "a",
+        "layout2dViewSha256": "l",
+        "effectiveConfigSha256": "c",
+        "demandOverrideSha256": None,
+    }
+    all_keys = ["anchorSha256", "layout2dViewSha256", "effectiveConfigSha256", "demandOverrideSha256"]
+
+    # 声明「无需求覆盖」且当前也无覆盖 → 已核验
+    verified = evaluate_calibration_state(
+        declared={**current},
+        declared_keys=all_keys,
+        current_hashes=current,
+    )
+    assert verified["verificationStatus"] == "verified"
+    assert verified["isBlocked"] is False
+
+    # 声明无覆盖但当前新增了覆盖文件 → 已知冲突 → 过期
+    added = evaluate_calibration_state(
+        declared={**current},
+        declared_keys=all_keys,
+        current_hashes={**current, "demandOverrideSha256": "d"},
+    )
+    assert added["verificationStatus"] == "stale"
+    assert added["isStale"] is True
+
+    # 旧包缺一项摘要，但另一项已知冲突 → 优先判过期
+    partial_conflict = evaluate_calibration_state(
+        declared={"anchorSha256": "other", "layout2dViewSha256": "l"},
+        declared_keys=["anchorSha256", "layout2dViewSha256"],
+        current_hashes=current,
+    )
+    assert partial_conflict["verificationStatus"] == "stale"
+    assert partial_conflict["isStale"] is True
+    assert "effectiveConfigSha256" in partial_conflict["missingKeys"]
+
+    # 旧包缺摘要且无冲突 → 未核验（只读保留 + 阻断）
+    partial = evaluate_calibration_state(
+        declared={"anchorSha256": "a", "layout2dViewSha256": "l"},
+        declared_keys=["anchorSha256", "layout2dViewSha256"],
+        current_hashes=current,
+    )
+    assert partial["verificationStatus"] == "unverified"
+    assert partial["isStale"] is False
+    assert partial["isBlocked"] is True
 
 
 # ---------------------------------------------------------------------------

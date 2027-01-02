@@ -8,9 +8,8 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 
 from engine.ai_governance import present
-from engine.contracts import compute_input_hashes
 from engine.exporters.report_exporter import render_html
-from engine.solvers.evaluator import compare, evaluate_scenario
+from engine.solvers.evaluator import compare, evaluate_scenario, resolve_evaluation_request
 from engine.storage.sqlite_store import LayoutStore
 from web.api.deps import (
     SOURCE_WORKSPACE,
@@ -115,6 +114,8 @@ def export_html(
     case_id: str,
     scenarioIds: str | None = Query(default=None),
     subjectiveMode: str | None = Query(default=None),
+    rankingMetric: str | None = Query(default=None),
+    flowScope: str | None = Query(default=None),
     settings: Settings = Depends(get_settings),
     store: LayoutStore = Depends(get_store),
 ) -> Response:
@@ -135,18 +136,52 @@ def export_html(
     if not scenario_ids:
         raise ApiError(400, "INVALID_PARAMETER", "该案例没有可导出的情景。")
 
+    # 计算前解析与比较接口同源：指标蕴含唯一来源，矛盾请求 422（跨口径不得静默混用）；
+    # 案例默认排名指标在此**计算前**解析（先选源再计算），不再事后套用。
     refs = [resolve_scenario(locator, scenario_id) for scenario_id in scenario_ids]
-    results = [evaluate_scenario(ref.package, ref.scenario, subjective_mode=mode) for ref in refs]
-    comparison = compare(results, merged)
+    resolved_request = resolve_evaluation_request(
+        rankingMetric or "auto",
+        flowScope,
+        case_metas=[ref.package.case_meta for ref in refs],
+    )
+    metric_request = resolved_request.metric_request
+    scope_request = resolved_request.scope_request
+    # 仅在**调用级显式**指定排名指标时把它写入评价口径；案例默认与 ``auto`` 不得改变
+    # 生效配置摘要，否则同口径的治理签认会因快照多出 rankingMetric 而被判过期。
+    eval_metric = resolved_request.eval_metric
 
+    results = [
+        evaluate_scenario(
+            ref.package,
+            ref.scenario,
+            subjective_mode=mode,
+            flow_scope=scope_request,
+            ranking_metric=eval_metric,
+            require_complete_conversion=True,
+        )
+        for ref in refs
+    ]
+    comparison = compare(
+        results,
+        merged,
+        requested_metric=metric_request,
+        requested_scope=scope_request,
+        case_metas=[ref.package.case_meta for ref in refs],
+        resolved_request=resolved_request,
+        request_audit={"rankingMetric": rankingMetric, "flowScope": flowScope},
+    )
+
+    # 阶段 7A-1 返修：治理签认必须按**本报告实际使用**的输入摘要逐项核对，
+    # 不得按审查记录自身的调用级覆盖回放（否则 PR 口径签认会在 FT 口径报告中被放行）。
+    results_by_id = {result.scenario_id: result for result in results}
     governance_reviews: dict[str, dict[str, Any]] = {}
     for ref in refs:
         row = store.latest_governance_review(case_id, ref.scenario.scenario_id)
         if row is None:
             continue
+        result = results_by_id[ref.scenario.scenario_id]
         governance_reviews[ref.scenario.scenario_id] = present(
-            row["payload"],
-            compute_input_hashes(ref.package.case_dir, ref.scenario.scenario_dir),
+            row["payload"], getattr(result, "input_hashes", None) or {}
         )
 
     html = render_html(

@@ -26,9 +26,14 @@ from openpyxl import Workbook, load_workbook
 
 from engine.parsers.case_loader import CasePackage, ScenarioPackage
 from engine.solvers import geometry as geo
+from engine.solvers import metric_policy as mp
 from engine.solvers import metrics as mx
 from engine.solvers import routing as rt
-from engine.solvers.evaluator import _resolve_port_point
+from engine.solvers.evaluator import (
+    _resolve_port_point,
+    assert_anchor_period_conversion,
+    resolve_effective_config,
+)
 
 #: 上传文件大小上限（5 MB）
 MAX_ACTUAL_FILE_BYTES = 5 * 1024 * 1024
@@ -251,15 +256,55 @@ def _source_label(level: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _sample_rows(case: CasePackage) -> list[dict[str, Any]]:
-    """从当前案例的非主观搬运流线生成示例行（真实中文工位名 + 调整过的示例车次）。"""
-    computed_flows, _aggregates, _warnings = mx.compute_flow_states(case.anchors, case.case_meta)
+def _resolve_sources(
+    case: CasePackage,
+    scenario: ScenarioPackage | None,
+    *,
+    subjective_mode: str | None = None,
+    flow_scope: str | None = None,
+) -> mp.EffectiveLogisticsSources:
+    """计划实际对账属「需确定来源的动作」：PR/FT 未定即抛 ``AMBIGUOUS_PR_FT_OVERLAP``。
+
+    ``scenario`` 缺省（模板导出）时按案例默认口径裁决，样表与计划聚合保持同一选择。
+    """
+    if scenario is None:
+        scenario = next(iter(case.scenarios.values()), None)
+    if scenario is None:  # pragma: no cover - 防御性（案例必有情景）
+        return mp.resolve_effective_logistics_sources(
+            case.anchors, case.case_meta, request_scope=flow_scope, require_resolved_physical=True
+        )
+    return resolve_effective_config(
+        case,
+        scenario,
+        subjective_mode=subjective_mode,
+        flow_scope=flow_scope,
+        require_resolved_physical=True,
+        require_complete_conversion=True,
+    )["sources"]
+
+
+def _sample_rows(
+    case: CasePackage, *, allowed_types: set[str] | None = None
+) -> list[dict[str, Any]]:
+    """从当前案例的生效物理搬运流线生成示例行（真实中文工位名 + 调整过的示例车次）。
+
+    阶段 7A-1：主观关系（SU）与非生效来源的物理流线一律不进样表，样表与计划聚合、
+    Simio 搬运需求行使用同一来源选择。
+    """
+    assert_anchor_period_conversion(
+        case.anchors, case.case_meta, action="计划实际对账样表生成"
+    )
+    computed_flows, _aggregates, _warnings, _applied, _errors = mx.compute_flow_states_detailed(
+        case.anchors, case.case_meta
+    )
     roles = {str(r["id"]): r for r in case.anchors.get("manufacturingRoles", [])}
     equipments = {str(e["id"]): e for e in case.anchors.get("handlingEquipmentProfiles", [])}
 
     rows: list[dict[str, Any]] = []
     for cf in computed_flows:
         if cf.flow_type == "subjective_opinion":
+            continue
+        if allowed_types is not None and cf.flow_type not in allowed_types:
             continue
         if cf.from_role_id == cf.to_role_id:
             continue
@@ -285,14 +330,22 @@ def _sample_rows(case: CasePackage) -> list[dict[str, Any]]:
     return rows
 
 
-def export_actual_logistics_template_bytes(case: CasePackage, *, with_samples: bool = True) -> bytes:
-    """生成中文实际搬运台账模板（内存 ``.xlsx``，零写盘）。"""
+def export_actual_logistics_template_bytes(
+    case: CasePackage, *, with_samples: bool = True, flow_scope: str | None = None
+) -> bytes:
+    """生成中文实际搬运台账模板（内存 ``.xlsx``，零写盘）。
+
+    阶段 7A-1：样表按生效物理来源生成；来源未定（PR/FT 未确认互不重叠）时抛
+    ``AMBIGUOUS_PR_FT_OVERLAP``，由接口层转 422，绝不静默择一。
+    """
+    sources = _resolve_sources(case, None, flow_scope=flow_scope)
+    allowed_types = set(sources.active_physical_flow_types)
     workbook = Workbook()
     ledger = workbook.active
     ledger.title = SHEET_LEDGER
     ledger.append(list(LEDGER_HEADERS))
     if with_samples:
-        for row in _sample_rows(case):
+        for row in _sample_rows(case, allowed_types=allowed_types):
             ledger.append(
                 [
                     row["from"],
@@ -539,13 +592,22 @@ def _equipment_lookup(anchors: dict[str, Any]) -> dict[str, str]:
 
 
 def _planned_pairs(
-    case: CasePackage, subjective_mode: str | None
+    case: CasePackage,
+    subjective_mode: str | None,
+    *,
+    allowed_types: set[str] | None = None,
 ) -> tuple[dict[tuple[str, str], float], dict[tuple[str, str], str | None], dict[tuple[str, str], tuple[str | None, str | None]]]:
-    """聚合当前情景的计划车次（仅 ``process_routing`` + ``from_to_trip``，排除主观关系流）。
+    """聚合当前情景的计划车次（仅生效物理来源，排除主观关系流与非生效来源）。
 
     同时登记每个有向工位对的首条计划流线设备与端口 ID，供距离映射复用阶段 1 同一寻路口径。
     """
-    computed_flows, _aggregates, _warnings = mx.compute_flow_states(
+    assert_anchor_period_conversion(
+        case.anchors,
+        case.case_meta,
+        subjective_mode=subjective_mode,
+        action="计划实际对账",
+    )
+    computed_flows, _aggregates, _warnings, _applied, _errors = mx.compute_flow_states_detailed(
         case.anchors, case.case_meta, subjective_mode=subjective_mode
     )
     planned: dict[tuple[str, str], float] = {}
@@ -553,6 +615,8 @@ def _planned_pairs(
     planned_ports: dict[tuple[str, str], tuple[str | None, str | None]] = {}
     for cf in computed_flows:
         if cf.flow_type == "subjective_opinion":
+            continue
+        if allowed_types is not None and cf.flow_type not in allowed_types:
             continue
         key = (cf.from_role_id, cf.to_role_id)
         planned[key] = planned.get(key, 0.0) + float(cf.intensity)
@@ -580,6 +644,7 @@ def compare_actual_with_plan(
     filename: str,
     deviation_threshold_pct: float = DEFAULT_DEVIATION_THRESHOLD_PCT,
     subjective_mode: str | None = None,
+    flow_scope: str | None = None,
 ) -> dict[str, Any]:
     """解析上传台账并与当前情景计划车次做偏差诊断（纯内存，零写盘）。
 
@@ -602,6 +667,9 @@ def compare_actual_with_plan(
       追加中文提示，绝不把抽样计划距离当作全厂总计划距离展示。
 
     阈值或参数非法时抛 :class:`ValueError`；文件级错误抛 :class:`ActualLogisticsError`。
+
+    阶段 7A-1：计划聚合按生效物理来源裁决（``require_resolved_physical=True``），样表、
+    计划聚合与 Simio 搬运需求行同一选择；SU 不计入计划车次与物理距离。
     """
     if isinstance(deviation_threshold_pct, bool) or not isinstance(deviation_threshold_pct, (int, float)):
         raise ValueError("偏差阈值 deviationThresholdPct 必须是数值。")
@@ -611,6 +679,9 @@ def compare_actual_with_plan(
         raise ValueError(f"偏差阈值 deviationThresholdPct 必须落在 [{low}, {high}] 区间内，收到：{threshold}。")
 
     records = parse_actual_logistics_file(raw_bytes, filename=filename)
+
+    sources = _resolve_sources(case, scenario, subjective_mode=subjective_mode, flow_scope=flow_scope)
+    allowed_types = set(sources.active_physical_flow_types)
 
     anchors = case.anchors
     roles = {str(r["id"]): r for r in anchors.get("manufacturingRoles", [])}
@@ -695,7 +766,9 @@ def compare_actual_with_plan(
         )
 
     # 计划 vs 实际聚合
-    planned_pairs, planned_equipment, planned_ports = _planned_pairs(case, subjective_mode)
+    planned_pairs, planned_equipment, planned_ports = _planned_pairs(
+        case, subjective_mode, allowed_types=allowed_types
+    )
     actual_pairs: dict[tuple[str, str], float] = {}
     actual_equipment: dict[tuple[str, str], str | None] = {}
     for row in matched:
@@ -893,6 +966,14 @@ def compare_actual_with_plan(
     return {
         "caseId": case.case_id,
         "scenarioId": scenario.scenario_id,
+        "policyVersion": mp.POLICY_VERSION,
+        "logisticsScope": {
+            "resolvedScope": sources.resolved_scope,
+            "activePhysicalFlowTypes": list(sources.active_physical_flow_types),
+            "activeSources": dict(sources.active_sources),
+            "isLegacyReplay": sources.is_legacy_replay,
+            "requestedScopes": dict(sources.requested_scopes),
+        },
         "fileName": str(filename or ""),
         "rowCount": len(records),
         "matchedRowCount": len(matched),

@@ -42,6 +42,11 @@
           "type": "string",
           "enum": ["hard_gate", "warning"]
         },
+        "isActive": {
+          "description": "规则软停用开关：缺省视为启用；显式 false 时规则与全部引用原样保留在台账，但不再参与违约判定、可行域与求解硬约束",
+          "type": "boolean",
+          "default": true
+        },
         "businessExplanation": {
           "$ref": "urn:layout:schema:common/metadata.schema.json#/$defs/BusinessExplanation"
         }
