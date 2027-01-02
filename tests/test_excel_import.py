@@ -36,6 +36,7 @@ from engine.parsers.excel_importer import (
     ALLOWED_AUTHORITY_DEFAULTS,
     MAX_FILE_BYTES,
     ExcelImportError,
+    PreviewTokenRequiredError,
     import_excel,
 )
 
@@ -68,6 +69,21 @@ def _mutate(data: bytes, edits: list[tuple[str, int, int, Any]]) -> bytes:
     buffer = io.BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()
+
+
+def _preview_token(data: bytes, workspaces: Path, target_case_id: str = "demo-shop-01") -> str:
+    """阶段 7A-2b：``update_anchors`` 正式提交前必须先预检取 ``previewToken``（两阶段流程）。"""
+    preview = import_excel(
+        data,
+        filename="preview.xlsx",
+        workspaces_dir=workspaces,
+        dry_run=True,
+        mode="update_anchors",
+        target_case_id=target_case_id,
+    )
+    assert preview["valid"] is True
+    assert preview["targetCaseVersion"]
+    return str(preview["previewToken"])
 
 
 # ---------------------------------------------------------------------------
@@ -294,6 +310,7 @@ def test_update_anchors_keeps_placements_and_assumptions(workspaces: Path, templ
         dry_run=False,
         mode="update_anchors",
         target_case_id="demo-shop-01",
+        preview_token=_preview_token(template_bytes, workspaces),
     )
 
     assert result["valid"] is True
@@ -333,6 +350,7 @@ def test_update_anchors_stages_newly_added_role(workspaces: Path, template_bytes
         dry_run=False,
         mode="update_anchors",
         target_case_id="demo-shop-01",
+        preview_token=_preview_token(with_new_role, workspaces),
     )
 
     assert result["valid"] is True
@@ -360,8 +378,23 @@ def test_update_anchors_requires_existing_target(workspaces: Path, template_byte
     )
     assert result["valid"] is False
     assert any("missing-case" in issue["message"] for issue in result["issues"])
+    # 目标不存在时不发放 previewToken（无目录清单可承诺）
+    assert "previewToken" not in result
     assert list(workspaces.iterdir()) == []
 
+    # 阶段 7A-2b：正式提交缺 token → PREVIEW_TOKEN_REQUIRED（零写盘）
+    with pytest.raises(PreviewTokenRequiredError):
+        import_excel(
+            template_bytes,
+            filename="template.xlsx",
+            workspaces_dir=workspaces,
+            dry_run=False,
+            mode="update_anchors",
+            target_case_id="missing-case",
+        )
+    assert list(workspaces.iterdir()) == []
+
+    # 携带 token 时仍走既有「目标不存在」错误路径（零写盘）
     committed = import_excel(
         template_bytes,
         filename="template.xlsx",
@@ -369,6 +402,7 @@ def test_update_anchors_requires_existing_target(workspaces: Path, template_byte
         dry_run=False,
         mode="update_anchors",
         target_case_id="missing-case",
+        preview_token="stale-or-arbitrary-token",
     )
     assert committed["valid"] is False
     assert list(workspaces.iterdir()) == []

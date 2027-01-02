@@ -25,6 +25,7 @@ from fastapi import Depends
 from engine.contracts import ContractIssue, ContractViolationError, sha256_bytes, validate_receipt
 from engine.exporters.report_exporter import flow_to_dict
 from engine.parsers.case_loader import CasePackage, ScenarioPackage, load_case, validate_case_package
+from engine.parsers.case_lock import workspace_case_write_lock
 from engine.solvers import metric_policy as metric_policy
 from engine.solvers.evaluator import EvaluationResult
 from engine.storage.sqlite_store import LayoutStore
@@ -96,6 +97,18 @@ def get_store(settings: Settings = Depends(get_settings)) -> Iterator[LayoutStor
         yield store
     finally:
         store.close()
+
+
+def workspace_write_lock(case_id: str, settings: Settings = Depends(get_settings)) -> Iterator[None]:
+    """工作区案例写入门禁（阶段 7A-2b）。
+
+    作为**路由级依赖**挂在全部会改写 ``output/workspaces/<case_id>/`` 的入口上：
+    临界区覆盖「进入写前检查 → 文件读写 / 暂存校验 → 原子落盘 / 目录替换结束」。
+    锁按规范绝对路径（Windows 归一大小写）取用且可重入，因此与引擎层
+    （``write_case_package`` / ``update_workspace_case_anchors`` / ``import_excel``）嵌套获取安全。
+    """
+    with workspace_case_write_lock(settings.workspaces_dir / case_id):
+        yield
 
 
 # ---------------------------------------------------------------------------

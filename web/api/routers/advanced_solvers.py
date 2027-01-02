@@ -38,6 +38,7 @@ from web.api.deps import (
     resolve_case,
     resolve_scenario,
     validate_identifier,
+    workspace_write_lock,
 )
 from web.api.schemas import HexalyExportRequest
 
@@ -134,7 +135,11 @@ def export_hexaly_excel(
 # ---------------------------------------------------------------------------
 
 
-@router.post("/cases/{case_id}/scenarios/{scenario_id}/import/hexaly-excel")
+@router.post(
+    "/cases/{case_id}/scenarios/{scenario_id}/import/hexaly-excel",
+    # 阶段 7A-2b：Hexaly 结果回传落盘属工作区写入口，全程持有同一把案例目录写锁
+    dependencies=[Depends(workspace_write_lock)],
+)
 async def import_hexaly_excel(
     case_id: str,
     scenario_id: str,

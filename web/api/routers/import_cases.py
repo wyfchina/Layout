@@ -25,7 +25,14 @@ from PIL import Image
 from engine.adapters.cdm_uns_adapter import CdmUnsError, import_snapshot
 from engine.exporters.template_exporter import export_template_bytes
 from engine.parsers.case_builder import CaseConflictError, create_workspace_case
-from engine.parsers.excel_importer import ExcelImportError, import_excel
+from engine.parsers.excel_importer import (
+    ExcelImportError,
+    PeriodSwitchNotAllowedError,
+    PreviewStaleError,
+    PreviewTokenRequiredError,
+    import_excel,
+)
+from engine.parsers.workspace_manifest import WorkspaceIntegrityError
 from web.api.deps import (
     SOURCE_WORKSPACE,
     ApiError,
@@ -34,6 +41,7 @@ from web.api.deps import (
     get_settings,
     read_yaml,
     validate_identifier,
+    workspace_write_lock,
 )
 from web.api.schemas import CreateCaseRequest
 
@@ -221,9 +229,16 @@ async def import_excel_cases(
     targetCaseId: str | None = Form(default=None),
     ignoreSampleRows: bool = Form(default=False),
     authorityStatusDefault: str = Form(default="candidate_not_approved"),
+    previewToken: str | None = Form(default=None),
     settings: Settings = Depends(get_settings),
 ) -> Response:
-    """Excel 两阶段导入：``dryRun=true`` 零落盘返回逐行中文问题清单，通过后原子落盘并返回回执摘要。"""
+    """Excel 两阶段导入：``dryRun=true`` 零落盘返回逐行中文问题清单，通过后原子落盘并返回回执摘要。
+
+    阶段 7A-2b：``mode=update_anchors`` + ``dryRun=false`` 为**全案配置替换事务**，必须携带
+    ``previewToken``（预检返回）；提交在目标案例目录共享写锁内重算完整目录清单摘要并比对令牌，
+    失配即 ``409 PREVIEW_STALE``（零写盘、零建库）；企图切换整案评价周期即
+    ``422 PERIOD_SWITCH_NOT_ALLOWED_IN_EXCEL_UPDATE``（零写盘）。
+    """
     _guard_update_target(settings, mode, targetCaseId)
     data = await file.read()
     try:
@@ -237,7 +252,16 @@ async def import_excel_cases(
             ignore_sample_rows=ignoreSampleRows,
             authority_status_default=authorityStatusDefault,
             reserved_case_ids=_reserved_case_ids(settings),
+            preview_token=previewToken,
         )
+    except PreviewTokenRequiredError as exc:
+        raise ApiError(422, "PREVIEW_TOKEN_REQUIRED", str(exc)) from exc
+    except PreviewStaleError as exc:
+        raise ApiError(409, "PREVIEW_STALE", str(exc)) from exc
+    except PeriodSwitchNotAllowedError as exc:
+        raise ApiError(422, "PERIOD_SWITCH_NOT_ALLOWED_IN_EXCEL_UPDATE", str(exc)) from exc
+    except WorkspaceIntegrityError as exc:
+        raise ApiError(409, "WORKSPACE_INTEGRITY_ERROR", str(exc)) from exc
     except ExcelImportError as exc:
         raise _file_error(exc) from exc
     except CaseConflictError as exc:
@@ -315,7 +339,12 @@ async def import_cdm_uns_cases(request: Request, settings: Settings = Depends(ge
 # ---------------------------------------------------------------------------
 
 
-@router.post("/cases/{case_id}/assets/floorplan", status_code=201)
+@router.post(
+    "/cases/{case_id}/assets/floorplan",
+    status_code=201,
+    # 阶段 7A-2b：底图写入 assets/ 属工作区写入口，全程持有同一把案例目录写锁
+    dependencies=[Depends(workspace_write_lock)],
+)
 async def upload_floorplan(
     case_id: str,
     file: UploadFile = File(...),
@@ -405,7 +434,11 @@ def read_floorplan(case_id: str, filename: str, settings: Settings = Depends(get
 # ---------------------------------------------------------------------------
 
 
-@router.delete("/cases/{case_id}")
+@router.delete(
+    "/cases/{case_id}",
+    # 阶段 7A-2b：整目录删除与更新事务互斥（避免删到一半被替换 / 替换到一半被删）
+    dependencies=[Depends(workspace_write_lock)],
+)
 def delete_case(case_id: str, settings: Settings = Depends(get_settings)) -> dict[str, Any]:
     """删除仅存在于 ``output/workspaces/`` 的自建案例（含 ``assets/`` 临时底图）；基准/示例一律 ``403``。"""
     case_dir = _writable_case_dir(settings, case_id)

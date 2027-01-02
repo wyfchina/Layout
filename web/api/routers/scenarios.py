@@ -47,6 +47,7 @@ from web.api.deps import (
     scenario_with_layout,
     subjective_mode_or_400,
     validate_identifier,
+    workspace_write_lock,
     write_json_atomic,
 )
 from web.api.schemas import (
@@ -370,7 +371,12 @@ def evaluate_draft(
     return payload
 
 
-@router.post("/{case_id}/scenarios/{scenario_id}/clone", status_code=201)
+@router.post(
+    "/{case_id}/scenarios/{scenario_id}/clone",
+    status_code=201,
+    # 阶段 7A-2b：克隆落盘属工作区写入口，全程持有同一把案例目录写锁
+    dependencies=[Depends(workspace_write_lock)],
+)
 def clone_scenario(
     case_id: str,
     scenario_id: str,
@@ -437,7 +443,11 @@ def clone_scenario(
     }
 
 
-@router.delete("/{case_id}/scenarios/{scenario_id}")
+@router.delete(
+    "/{case_id}/scenarios/{scenario_id}",
+    # 阶段 7A-2b：情景目录删除与更新事务互斥
+    dependencies=[Depends(workspace_write_lock)],
+)
 def delete_scenario(
     case_id: str,
     scenario_id: str,
@@ -519,7 +529,11 @@ def delete_scenario(
     }
 
 
-@router.put("/{case_id}/scenarios/{scenario_id}/views/layout_2d")
+@router.put(
+    "/{case_id}/scenarios/{scenario_id}/views/layout_2d",
+    # 阶段 7A-2b：保存布局落盘属工作区写入口，全程持有同一把案例目录写锁
+    dependencies=[Depends(workspace_write_lock)],
+)
 def save_layout_2d(
     case_id: str,
     scenario_id: str,
@@ -553,7 +567,11 @@ def save_layout_2d(
     }
 
 
-@router.put("/{case_id}/scenarios/{scenario_id}/views/heatmap_viz")
+@router.put(
+    "/{case_id}/scenarios/{scenario_id}/views/heatmap_viz",
+    # 阶段 7A-2b：保存热力图视图落盘属工作区写入口
+    dependencies=[Depends(workspace_write_lock)],
+)
 def save_heatmap_viz(
     case_id: str,
     scenario_id: str,
@@ -580,7 +598,11 @@ def save_heatmap_viz(
     }
 
 
-@router.post("/{case_id}/scenarios/{scenario_id}/elements/station")
+@router.post(
+    "/{case_id}/scenarios/{scenario_id}/elements/station",
+    # 阶段 7A-2b：新增主锚点落盘属工作区写入口
+    dependencies=[Depends(workspace_write_lock)],
+)
 def add_station_element(
     case_id: str,
     scenario_id: str,
@@ -654,7 +676,11 @@ def add_station_element(
     }
 
 
-@router.post("/{case_id}/scenarios/{scenario_id}/elements/flow")
+@router.post(
+    "/{case_id}/scenarios/{scenario_id}/elements/flow",
+    # 阶段 7A-2b：新增物流流落盘属工作区写入口
+    dependencies=[Depends(workspace_write_lock)],
+)
 def add_flow_element(
     case_id: str,
     scenario_id: str,
@@ -695,7 +721,11 @@ def add_flow_element(
     }
 
 
-@router.delete("/{case_id}/scenarios/{scenario_id}/elements/station/{role_id}")
+@router.delete(
+    "/{case_id}/scenarios/{scenario_id}/elements/station/{role_id}",
+    # 阶段 7A-2b：删除主锚点落盘属工作区写入口
+    dependencies=[Depends(workspace_write_lock)],
+)
 def delete_station_element(
     case_id: str,
     scenario_id: str,
@@ -765,7 +795,11 @@ def delete_station_element(
     }
 
 
-@router.delete("/{case_id}/scenarios/{scenario_id}/elements/flow/{flow_id}")
+@router.delete(
+    "/{case_id}/scenarios/{scenario_id}/elements/flow/{flow_id}",
+    # 阶段 7A-2b：删除物流流落盘属工作区写入口
+    dependencies=[Depends(workspace_write_lock)],
+)
 def delete_flow_element(
     case_id: str,
     scenario_id: str,
@@ -841,7 +875,11 @@ def delete_flow_element(
     }
 
 
-@router.put("/{case_id}/scenarios/{scenario_id}/elements/from-to-matrix")
+@router.put(
+    "/{case_id}/scenarios/{scenario_id}/elements/from-to-matrix",
+    # 阶段 7A-2b：from-to 矩阵落盘属工作区写入口（dryRun=true 亦取锁，行为为安全超集）
+    dependencies=[Depends(workspace_write_lock)],
+)
 def update_from_to_matrix_route(
     case_id: str,
     scenario_id: str,

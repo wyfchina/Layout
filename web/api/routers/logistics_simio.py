@@ -37,6 +37,7 @@ from web.api.deps import (
     resolve_case,
     resolve_scenario,
     subjective_mode_or_400,
+    workspace_write_lock,
 )
 from web.api.routers.scenarios import _require_writable
 from web.api.schemas import RealisticLogisticsRequest, SimioExportRequest
@@ -207,7 +208,11 @@ def export_simio(
 # ---------------------------------------------------------------------------
 
 
-@router.post("/{case_id}/scenarios/{scenario_id}/import/simio")
+@router.post(
+    "/{case_id}/scenarios/{scenario_id}/import/simio",
+    # 阶段 7A-2b：Simio 仿真回传落盘属工作区写入口，全程持有同一把案例目录写锁
+    dependencies=[Depends(workspace_write_lock)],
+)
 async def import_simio(
     case_id: str,
     scenario_id: str,

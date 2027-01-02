@@ -7,8 +7,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import tempfile
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, Request
@@ -36,6 +41,126 @@ from web.api.schemas import HealthResponse
 
 DEFAULT_CORS_ORIGINS: tuple[str, ...] = ("http://localhost:5173", "http://127.0.0.1:5173")
 
+#: 阶段 7A-2b：单 worker 部署门禁读取的环境变量（任一 > 1 即拒绝启动）
+WORKER_ENV_KEYS: tuple[str, ...] = ("WEB_CONCURRENCY", "UVICORN_WORKERS")
+
+#: 同 workspaces_dir 的进程内锁引用计数：key = 规范绝对路径，value = (文件句柄, 引用计数)
+_PROCESS_LOCKS: dict[str, tuple[Any, int]] = {}
+
+
+def assert_single_worker_config() -> None:
+    """配置门禁：任一 worker 数环境变量 > 1 → 抛中文 ``RuntimeError`` 拒绝启动。"""
+    for key in WORKER_ENV_KEYS:
+        raw = str(os.environ.get(key) or "").strip()
+        if not raw:
+            continue
+        try:
+            value = int(raw)
+        except ValueError as exc:
+            raise RuntimeError(
+                f"单 worker 部署门禁：环境变量 {key} 必须为整数，收到：{raw!r}。"
+                "本服务禁止多进程部署，请改为单进程启动（uvicorn --workers 1）。"
+            ) from exc
+        if value > 1:
+            raise RuntimeError(
+                f"单 worker 部署门禁：检测到 {key}={value}（> 1），拒绝启动。"
+                "同一 workspaces_dir 的多进程写入会互相覆盖并产生脏写；"
+                "请改为单进程启动（uvicorn --workers 1），跨进程互斥由启动期排他锁强制保证。"
+            )
+
+
+def workspaces_lock_path(workspaces_dir: Path) -> Path:
+    """锁文件放系统临时目录（按 workspaces_dir 绝对路径摘要命名），不污染 ``output/``。"""
+    digest = hashlib.sha256(str(Path(workspaces_dir).resolve()).encode("utf-8")).hexdigest()[:16]
+    return Path(tempfile.gettempdir()) / f"layout-workspaces-{digest}.lock"
+
+
+def _acquire_os_lock(path: Path) -> Any | None:
+    """非阻塞获取 OS 级排他锁；已被其他进程持有时返回 ``None``。"""
+    handle = path.open("a+b")
+    try:
+        handle.seek(0, os.SEEK_END)
+        if handle.tell() == 0:
+            handle.write(b"\0")
+            handle.flush()
+        handle.seek(0)
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        return None
+    return handle
+
+
+def _release_os_lock(handle: Any) -> None:
+    try:
+        handle.seek(0)
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    finally:
+        handle.close()
+
+
+def acquire_workspaces_process_lock(workspaces_dir: Path) -> str:
+    """跨进程排他锁：同一 ``workspaces_dir`` 的第二个工作进程立即失败（进程内引用计数）。"""
+    key = os.path.normcase(str(Path(workspaces_dir).resolve()))
+    state = _PROCESS_LOCKS.get(key)
+    if state is not None:
+        handle, count = state
+        _PROCESS_LOCKS[key] = (handle, count + 1)
+        return key
+    path = workspaces_lock_path(workspaces_dir)
+    handle = _acquire_os_lock(path)
+    if handle is None:
+        raise RuntimeError(
+            "单 worker 部署门禁：同一 workspaces_dir "
+            f"（{Path(workspaces_dir).resolve()}）已被另一个工作进程持有排他锁"
+            f"（锁文件：{path}）。本服务禁止多进程部署，请先停止另一进程后重试。"
+        )
+    _PROCESS_LOCKS[key] = (handle, 1)
+    return key
+
+
+def release_workspaces_process_lock(key: str) -> None:
+    state = _PROCESS_LOCKS.get(key)
+    if state is None:
+        return
+    handle, count = state
+    if count > 1:
+        _PROCESS_LOCKS[key] = (handle, count - 1)
+        return
+    _PROCESS_LOCKS.pop(key, None)
+    _release_os_lock(handle)
+
+
+@asynccontextmanager
+async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
+    """阶段 7A-2b：启动期双重门禁（配置门禁 + 同 workspaces_dir 跨进程排他锁）。
+
+    设置来源与请求期保持一致：优先取 ``app.dependency_overrides[get_settings]``（测试隔离工作区），
+    否则取 ``get_settings()``（部署环境的 ``LAYOUT_*`` 环境变量）。
+    """
+    assert_single_worker_config()
+    override = getattr(app_instance, "dependency_overrides", {}).get(get_settings)
+    settings = override() if override is not None else get_settings()
+    key = acquire_workspaces_process_lock(settings.workspaces_dir)
+    try:
+        yield
+    finally:
+        release_workspaces_process_lock(key)
+
 
 def cors_origins() -> list[str]:
     """本地开发放行 Vite 源；可用 ``LAYOUT_CORS_ORIGINS`` 覆写（逗号分隔）。"""
@@ -48,6 +173,7 @@ app = FastAPI(
     title="Layout 布局规划工作台后端",
     version=ENGINE_VERSION,
     description="阶段 6A-1：51 个 REST 接口，全部计算复用阶段 1 确定性引擎。",
+    lifespan=lifespan,
 )
 
 app.add_middleware(

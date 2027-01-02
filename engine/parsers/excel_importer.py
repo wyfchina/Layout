@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import re
 from collections.abc import Collection, Mapping, Sequence
@@ -24,6 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import yaml
 from openpyxl import load_workbook
 
 from engine.contracts import validate_anchors, validate_assumptions, validate_view
@@ -80,6 +82,8 @@ from engine.parsers.case_builder import (
     update_workspace_case_anchors,
     write_case_package,
 )
+from engine.parsers.case_lock import workspace_case_write_lock
+from engine.parsers.workspace_manifest import compute_preview_token, compute_workspace_case_version
 from engine.solvers import geometry as geo
 from engine.solvers import metric_policy as mp
 
@@ -97,6 +101,11 @@ CODE_INVALID_PERIOD_CONVERSION_VALUE = "INVALID_PERIOD_CONVERSION_VALUE"
 CODE_INVALID_ENUM_VALUE = "INVALID_ENUM_VALUE"
 CODE_INVALID_RULE_DISTANCE_RANGE = "INVALID_RULE_DISTANCE_RANGE"
 
+#: 阶段 7A-2b 全案配置替换事务错误码
+CODE_PREVIEW_TOKEN_REQUIRED = "PREVIEW_TOKEN_REQUIRED"
+CODE_PREVIEW_STALE = "PREVIEW_STALE"
+CODE_PERIOD_SWITCH_NOT_ALLOWED = "PERIOD_SWITCH_NOT_ALLOWED_IN_EXCEL_UPDATE"
+
 
 class ExcelImportError(Exception):
     """文件级错误（扩展名 / 大小 / 无法解析），由接口层转 400 或 413。"""
@@ -104,6 +113,27 @@ class ExcelImportError(Exception):
     def __init__(self, message: str, *, error_code: str = "INVALID_FILE"):
         super().__init__(message)
         self.error_code = error_code
+
+
+class PreviewTokenRequiredError(ExcelImportError):
+    """``update_anchors`` 正式提交缺少 ``previewToken``（零写盘、零建库）。"""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, error_code=CODE_PREVIEW_TOKEN_REQUIRED)
+
+
+class PreviewStaleError(ExcelImportError):
+    """预检后案例目录已被其他写入口改动，``previewToken`` 失效（零写盘、零建库）。"""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, error_code=CODE_PREVIEW_STALE)
+
+
+class PeriodSwitchNotAllowedError(ExcelImportError):
+    """禁止借 Excel 更新静默切换整案评价周期（零写盘、零建库）。"""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, error_code=CODE_PERIOD_SWITCH_NOT_ALLOWED)
 
 
 @dataclass(frozen=True)
@@ -323,6 +353,10 @@ class _WorkbookParser:
         self.evaluation_period = "per_day"
         #: 阶段 7A-2a：物料行定位（material_id → (行号, 显示名)），供跨周期换算预检报错定位
         self.material_rows: dict[str, tuple[int, str]] = {}
+        #: 阶段 7A-2b：1_项目信息 中**显式填写**的列标签（update_anchors 只合并显式提供的口径/日历列）
+        self.provided_project_labels: set[str] = set()
+        #: 阶段 7A-2b：评价周期是否由台账显式填写（留空即「未企图切周期」，不触发切周期门禁）
+        self.evaluation_period_provided = False
 
     # -- 严格单元格读取（阶段 7A-2a） -------------------------------------
 
@@ -405,6 +439,7 @@ class _WorkbookParser:
             )
 
         period = _enum(values.get("评价周期"), PERIOD_LABELS, EVALUATION_PERIODS) or "per_day"
+        self.evaluation_period_provided = bool(_text(values.get("评价周期")))
         hours = self._cell_number(sheet, row, values, "周期工时(h)")
         if hours is None:
             hours = 8.0
@@ -510,6 +545,20 @@ class _WorkbookParser:
         }
         if period_conversion:
             self.case_fields["periodConversion"] = period_conversion
+
+        # 阶段 7A-2b：记录显式填写的口径 / 日历列（旧模板缺列或留空 → 不更新既有配置）
+        self.provided_project_labels = {
+            label
+            for label in (
+                "周期工时(h)",
+                "年周期数",
+                "PR/FT重叠状态",
+                "默认物理来源",
+                "默认排名指标",
+                *[column_label for _key, column_label in PERIOD_CONVERSION_COLUMNS],
+            )
+            if _text(values.get(label))
+        }
 
     # -- 工位与区域 -------------------------------------------------------
 
@@ -1281,6 +1330,71 @@ def _contract_issues(
     return issues
 
 
+def _explicit_case_meta_updates(parser: _WorkbookParser) -> tuple[dict[str, Any], dict[str, float]]:
+    """只取 Excel **显式填写**的口径 / 日历列；旧模板缺列或留空一律不更新（保留既有配置）。"""
+    provided = parser.provided_project_labels
+    fields = parser.case_fields
+    meta_updates: dict[str, Any] = {}
+    if "PR/FT重叠状态" in provided:
+        meta_updates["prFtOverlapStatus"] = str(fields.get("prFtOverlapStatus"))
+    if "默认物理来源" in provided:
+        meta_updates["defaultPhysicalFlowScope"] = str(fields.get("defaultPhysicalFlowScope"))
+    if "默认排名指标" in provided:
+        meta_updates["defaultRankingMetric"] = str(fields.get("defaultRankingMetric"))
+    if "年周期数" in provided and fields.get("periodsPerYear") is not None:
+        meta_updates["periodsPerYear"] = int(fields["periodsPerYear"])
+    if "周期工时(h)" in provided and fields.get("periodWorkHours") is not None:
+        meta_updates["periodWorkHours"] = float(fields["periodWorkHours"])
+    conversion_updates = {str(key): float(value) for key, value in (fields.get("periodConversion") or {}).items()}
+    return meta_updates, conversion_updates
+
+
+def _period_switch_message(existing: str, excel_period: str) -> str:
+    """三段式中文提示：现状 → 必须走专用切周期治理流程 → 用户可执行的下一步。"""
+    label_by_key = {key: label for label, key in PERIOD_LABELS.items()}
+    existing_text = f"{label_by_key.get(existing, existing)}（{existing}）"
+    excel_text = f"{label_by_key.get(excel_period, excel_period)}（{excel_period}）"
+    return (
+        f"禁止在 Excel 更新中切换整案评价周期：案例当前评价周期为「{existing_text}」，台账填写为「{excel_text}」。"
+        "整案切周期必须走专用切周期治理流程（切周期预检 + 治理审查与签认），"
+        "Excel 更新只允许在评价周期保持不变的前提下替换全案配置。"
+        "请把台账「评价周期」改回与案例一致后重新预检提交，或改用切周期治理流程。"
+    )
+
+
+def _assert_period_unchanged(
+    *,
+    workspaces_dir: Path,
+    target_case_id: str | None,
+    excel_period: str,
+    period_provided: bool,
+    dry_run: bool,
+    collector: _Collector,
+) -> None:
+    """重读**最新** ``case.yaml`` 核对评价周期；台账显式填写且不一致时一律阻断（零写盘）。
+
+    台账「评价周期」留空视为**未企图切周期**（更新模式从不写入 ``evaluationPeriod``），
+    因此不触发门禁；显式填写且与案例不一致即判定为企图借 Excel 更新静默切周期。
+    """
+    if not period_provided:
+        return
+    case_yaml = Path(workspaces_dir) / str(target_case_id or "") / "case.yaml"
+    if not case_yaml.exists():
+        return
+    try:
+        meta = yaml.safe_load(case_yaml.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError) as exc:
+        raise ExcelImportError(f"读取目标案例 case.yaml 失败：{type(exc).__name__}: {exc}") from exc
+    existing = str(meta.get("evaluationPeriod") or "")
+    if not existing or existing == str(excel_period):
+        return
+    message = _period_switch_message(existing, str(excel_period))
+    if dry_run:
+        collector.error(SHEET_PROJECT, 2, "评价周期", message, code=CODE_PERIOD_SWITCH_NOT_ALLOWED)
+        return
+    raise PeriodSwitchNotAllowedError(message)
+
+
 def import_excel(
     data: bytes,
     *,
@@ -1293,12 +1407,94 @@ def import_excel(
     authority_status_default: str = "candidate_not_approved",
     include_perimeter_aisle: bool = True,
     reserved_case_ids: Collection[str] = (),
+    preview_token: str | None = None,
 ) -> dict[str, Any]:
     """Excel 两阶段预检 / 原子导入主入口。
 
     返回 ``{valid, dryRun, mode, caseId, summary, issues, preview?, receiptSummary?, staleHint?}``；
     ``dry_run=True`` 时严格零写盘。
+
+    阶段 7A-2b：``mode="update_anchors"`` 升级为**全案配置替换事务**——
+
+    - 预检（``dry_run=True``）：只读核验并返回完整目录清单摘要 ``targetCaseVersion`` 与 ``previewToken``；
+    - 正式提交（``dry_run=False``）：必须携带 ``previewToken``，并在案例目录共享写锁内完成
+      「重算目录清单摘要 → 令牌比对（失配即 ``PREVIEW_STALE``）→ 禁止静默切周期 →
+      暂存合并 → ``validate_case_package()`` → 原子目录替换」全程闭环，零写盘失败语义不变。
     """
+    core_kwargs: dict[str, Any] = {
+        "filename": filename,
+        "workspaces_dir": workspaces_dir,
+        "dry_run": dry_run,
+        "mode": mode,
+        "target_case_id": target_case_id,
+        "ignore_sample_rows": ignore_sample_rows,
+        "authority_status_default": authority_status_default,
+        "include_perimeter_aisle": include_perimeter_aisle,
+        "reserved_case_ids": reserved_case_ids,
+    }
+    if mode != "update_anchors":
+        return _import_excel_core(data, **core_kwargs)
+
+    target_dir = Path(workspaces_dir) / str(target_case_id or "")
+    upload_sha256 = hashlib.sha256(data).hexdigest()
+
+    if dry_run:
+        result = _import_excel_core(data, **core_kwargs)
+        if (target_dir / "case.yaml").exists():
+            version = compute_workspace_case_version(target_dir)
+            result["targetCaseVersion"] = version
+            result["previewToken"] = compute_preview_token(
+                target_case_id=str(target_case_id or ""),
+                target_case_version=version,
+                upload_sha256=upload_sha256,
+                ignore_sample_rows=ignore_sample_rows,
+                authority_status_default=authority_status_default,
+            )
+        return result
+
+    token = str(preview_token or "").strip()
+    if not token:
+        raise PreviewTokenRequiredError(
+            "update_anchors 正式提交必须携带 previewToken：请先以 dryRun=true 预检获取；"
+            "预检后案例目录被任何写入口改动都会使令牌失效（本次零写盘、零建库）。"
+        )
+    if not (target_dir / "case.yaml").exists():
+        # 目标不存在：沿用既有「预检即暴露目标不存在」的错误路径（零写盘）
+        return _import_excel_core(data, **core_kwargs)
+
+    # 临界区覆盖「写前检查 → 文件读写 / 暂存校验 → 原子落盘 / 目录替换结束」
+    with workspace_case_write_lock(target_dir):
+        current_version = compute_workspace_case_version(target_dir)
+        expected = compute_preview_token(
+            target_case_id=str(target_case_id or ""),
+            target_case_version=current_version,
+            upload_sha256=upload_sha256,
+            ignore_sample_rows=ignore_sample_rows,
+            authority_status_default=authority_status_default,
+        )
+        if expected != token:
+            raise PreviewStaleError(
+                "previewToken 已失效：自预检以来目标案例目录已被其他写入口改动"
+                f"（当前目录清单摘要 {current_version[:12]}…）。"
+                "请重新以 dryRun=true 预检后再提交（本次零写盘、零建库）。"
+            )
+        return _import_excel_core(data, **core_kwargs)
+
+
+def _import_excel_core(
+    data: bytes,
+    *,
+    filename: str,
+    workspaces_dir: Path,
+    dry_run: bool = True,
+    mode: str = "create_case",
+    target_case_id: str | None = None,
+    ignore_sample_rows: bool = False,
+    authority_status_default: str = "candidate_not_approved",
+    include_perimeter_aisle: bool = True,
+    reserved_case_ids: Collection[str] = (),
+) -> dict[str, Any]:
+    """Excel 两阶段预检 / 原子导入本体（``update_anchors`` 提交路径由调用方持有共享写锁）。"""
     if mode not in IMPORT_MODES:
         raise ExcelImportError(f"mode 仅支持 {list(IMPORT_MODES)}，收到：{mode!r}", error_code="INVALID_PARAMETER")
     if authority_status_default not in ALLOWED_AUTHORITY_DEFAULTS:
@@ -1347,6 +1543,16 @@ def import_excel(
         floor_dims=None,
     )
     parser.parse_project(sheet_rows[SHEET_PROJECT])
+    if mode == "update_anchors":
+        # 阶段 7A-2b：禁止借 Excel 更新静默切换整案评价周期（重读最新 case.yaml，零写盘）
+        _assert_period_unchanged(
+            workspaces_dir=Path(workspaces_dir),
+            target_case_id=target_case_id,
+            excel_period=parser.evaluation_period,
+            period_provided=parser.evaluation_period_provided,
+            dry_run=dry_run,
+            collector=parser.collector,
+        )
     floor_width = float(parser.case_fields.get("floorWidthM") or 0.0)
     floor_length = float(parser.case_fields.get("floorLengthM") or 0.0)
     if mode == "create_case" and floor_width > 0 and floor_length > 0:
@@ -1427,7 +1633,10 @@ def import_excel(
             f"{len(staged_role_ids)} 个工位未填坐标，已自动排入暂存带，待人工拖拽确认位置。"
         ]
     if mode == "update_anchors":
-        summary["staleHint"] = "主锚点变更将使历史治理签认自动过期为 stale（按输入哈希比对），需重新发起审查与签认。"
+        summary["staleHint"] = (
+            "本次更新已替换全案配置：历史治理签认将自动过期为 stale（按输入哈希比对），需重新发起审查与签认；"
+            "既有 Simio 仿真校准同步失效（isStale=true），需重新导出标准包并回传仿真结果。"
+        )
         if any(draft.pos_x is not None for draft in parser.roles):
             summary.setdefault("warnings", []).append(
                 "更新主锚点模式下新增工位一律排入暂存带，台账中填写的中心坐标不会采用。"
@@ -1493,6 +1702,8 @@ def import_excel(
         return result
 
     role_dims = {draft.role["id"]: (draft.width_m, draft.length_m) for draft in parser.roles}
+    # 阶段 7A-2b：只合并 Excel 显式填写的口径 / 日历列，旧模板缺列一律保留目标案例既有配置
+    case_meta_updates, period_conversion_updates = _explicit_case_meta_updates(parser)
     # 更新模式只替换主锚点，保留目标案例既有 assumptions（6 页签台账不含假设数据，避免误删）
     update_summary = update_workspace_case_anchors(
         workspaces_dir,
@@ -1500,6 +1711,8 @@ def import_excel(
         anchors=parser.anchors,
         assumptions=None,
         role_dims=role_dims,
+        case_meta_updates=case_meta_updates,
+        period_conversion_updates=period_conversion_updates,
     )
     result["summary"].update(
         {
@@ -1542,6 +1755,9 @@ __all__ = [
     "ExcelImportError",
     "ImportIssue",
     "MAX_FILE_BYTES",
+    "PeriodSwitchNotAllowedError",
+    "PreviewStaleError",
+    "PreviewTokenRequiredError",
     "SOURCE_SYSTEM",
     "import_excel",
 ]

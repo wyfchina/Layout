@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import shutil
+from collections.abc import Iterator
 from dataclasses import replace
 from typing import Any
 
@@ -24,6 +25,7 @@ from engine.adapters.simio_bridge import (
     des_sim_calibration_state,
 )
 from engine.contracts import compute_input_hashes, validate_view
+from engine.parsers.case_lock import workspace_case_write_lock
 from engine.solvers import metric_policy as mp
 from engine.solvers.evaluator import evaluate_scenario, resolve_effective_config
 from engine.solvers.feasibility import compute_feasibility_map
@@ -46,6 +48,7 @@ from web.api.deps import (
     resolve_scenario,
     subjective_mode_or_400,
     validate_identifier,
+    workspace_write_lock,
     write_json_atomic,
 )
 from web.api.jobs import get_job_manager, job_view, load_job_row
@@ -142,7 +145,18 @@ def _job_row(settings: Settings, job_id: str) -> dict[str, Any]:
     return row
 
 
-@router.put("/{case_id}/scenarios/{scenario_id}/views/solver_opt")
+def adopt_workspace_write_lock(job_id: str, settings: Settings = Depends(get_settings)) -> Iterator[None]:
+    """阶段 7A-2b：采纳候选无 ``case_id`` 路径参数，按 job 行解析出的 caseId 取同一把工作区写锁。"""
+    row = _job_row(settings, job_id)
+    with workspace_case_write_lock(settings.workspaces_dir / str(row["caseId"])):
+        yield
+
+
+@router.put(
+    "/{case_id}/scenarios/{scenario_id}/views/solver_opt",
+    # 阶段 7A-2b：保存 solver_opt.json 属工作区写入口，全程持有同一把案例目录写锁
+    dependencies=[Depends(workspace_write_lock)],
+)
 def save_solver_opt(
     case_id: str,
     scenario_id: str,
@@ -430,7 +444,12 @@ def cancel_job(job_id: str, settings: Settings = Depends(get_settings)) -> dict[
     return job_view(row)
 
 
-@jobs_router.post("/{job_id}/candidates/{rank}/adopt", status_code=201)
+@jobs_router.post(
+    "/{job_id}/candidates/{rank}/adopt",
+    status_code=201,
+    # 阶段 7A-2b：采纳候选落盘属工作区写入口（按 job 行解析 caseId 加锁）
+    dependencies=[Depends(adopt_workspace_write_lock)],
+)
 def adopt_candidate(
     job_id: str,
     rank: int,

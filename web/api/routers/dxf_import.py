@@ -40,6 +40,7 @@ from web.api.deps import (
     resolve_case,
     resolve_scenario,
     validate_identifier,
+    workspace_write_lock,
 )
 
 router = APIRouter(prefix="/api", tags=["dxf-import"])
@@ -69,7 +70,11 @@ def _issues_from(exc: DxfImportError) -> list[dict[str, str]]:
 # ---------------------------------------------------------------------------
 
 
-@router.post("/cases/{case_id}/scenarios/{scenario_id}/import/dxf")
+@router.post(
+    "/cases/{case_id}/scenarios/{scenario_id}/import/dxf",
+    # 阶段 7A-2b：DXF 导入落盘属工作区写入口，全程持有同一把案例目录写锁
+    dependencies=[Depends(workspace_write_lock)],
+)
 async def import_dxf_scenario(
     case_id: str,
     scenario_id: str,

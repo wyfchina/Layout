@@ -29,6 +29,7 @@ import yaml
 
 from engine.contracts import ContractViolationError
 from engine.parsers.case_loader import validate_case_package
+from engine.parsers.case_lock import workspace_case_write_lock
 from engine.solvers import geometry as geo
 
 SCHEMA_VERSION = "0.1.0"
@@ -644,22 +645,25 @@ def write_case_package(
     workspaces_dir = Path(workspaces_dir)
     workspaces_dir.mkdir(parents=True, exist_ok=True)
     target = workspaces_dir / case_id
-    if target.exists() and not replace:
-        raise CaseConflictError(f"工作区已存在同名案例：{case_id}")
 
-    staging = workspaces_dir / f".staging-{uuid.uuid4().hex}"
-    try:
-        staging.mkdir(parents=True)
-        for rel, payload in files.items():
-            _write_payload(staging / rel, payload)
-        issues = validate_case_package(staging)
-        if issues:
-            raise ContractViolationError(issues)
-        _land_staging(staging, target)
-        return target
-    except BaseException:
-        shutil.rmtree(staging, ignore_errors=True)
-        raise
+    # 阶段 7A-2b：整包写入全程持有案例目录共享写锁（写前冲突检查 → 暂存校验 → 原子落盘）
+    with workspace_case_write_lock(target):
+        if target.exists() and not replace:
+            raise CaseConflictError(f"工作区已存在同名案例：{case_id}")
+
+        staging = workspaces_dir / f".staging-{uuid.uuid4().hex}"
+        try:
+            staging.mkdir(parents=True)
+            for rel, payload in files.items():
+                _write_payload(staging / rel, payload)
+            issues = validate_case_package(staging)
+            if issues:
+                raise ContractViolationError(issues)
+            _land_staging(staging, target)
+            return target
+        except BaseException:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
 
 
 def create_workspace_case(
@@ -755,16 +759,50 @@ def update_workspace_case_anchors(
     anchors: Mapping[str, Any],
     assumptions: Mapping[str, Any] | None = None,
     role_dims: Mapping[str, tuple[float, float]] | None = None,
+    case_meta_updates: Mapping[str, Any] | None = None,
+    period_conversion_updates: Mapping[str, float] | None = None,
 ) -> dict[str, Any]:
     """用新主锚点整体替换工作区案例的主锚点，保留既有工位坐标与走廊图。
 
     - 同名/同编码工位：仅更新主锚点属性，保留既有 ``placements`` 坐标（revision 变化时同步改写）；
     - 新增工位：一律追加到暂存带（文件里给的坐标在更新模式下不采用）；
     - 被移除工位：从放置表与 ``flowOverrides`` 中清理；
-    - 落盘前整包过 ``validate_case_package()``，经暂存目录原子替换。
+    - 阶段 7A-2b：可同时合并更新 ``case.yaml`` 中**显式提供**的口径 / 日历列
+      （``case_meta_updates``）与换算参数（``period_conversion_updates``，逐键合并进既有
+      ``periodConversion``）；未提供的列一律保留目标案例既有配置；
+    - 落盘前整包过 ``validate_case_package()``，经暂存目录原子替换；
+    - 阶段 7A-2b：写前检查 → 暂存校验 → 原子替换全程持有案例目录共享写锁。
 
-    返回结构化摘要（含「历史治理签认将自动过期为 stale」的显式提示）。
+    返回结构化摘要（含「历史治理签认与 Simio 校准将自动失效」的显式提示）。
     """
+    workspaces_dir = Path(workspaces_dir)
+    target = workspaces_dir / case_id
+    if not (target / "case.yaml").exists() or not (target / "anchors.json").exists():
+        raise CaseNotFoundError(f"工作区不存在可更新的案例：{case_id}")
+
+    with workspace_case_write_lock(target):
+        return _update_workspace_case_anchors_locked(
+            workspaces_dir,
+            case_id,
+            anchors=anchors,
+            assumptions=assumptions,
+            role_dims=role_dims,
+            case_meta_updates=case_meta_updates,
+            period_conversion_updates=period_conversion_updates,
+        )
+
+
+def _update_workspace_case_anchors_locked(
+    workspaces_dir: Path,
+    case_id: str,
+    *,
+    anchors: Mapping[str, Any],
+    assumptions: Mapping[str, Any] | None = None,
+    role_dims: Mapping[str, tuple[float, float]] | None = None,
+    case_meta_updates: Mapping[str, Any] | None = None,
+    period_conversion_updates: Mapping[str, float] | None = None,
+) -> dict[str, Any]:
+    """整包替换事务本体（调用方必须已持有该案例目录的共享写锁）。"""
     workspaces_dir = Path(workspaces_dir)
     target = workspaces_dir / case_id
     if not (target / "case.yaml").exists() or not (target / "anchors.json").exists():
@@ -795,6 +833,18 @@ def update_workspace_case_anchors(
         _write_payload(staging / "anchors.json", new_anchors)
         if assumptions is not None:
             _write_payload(staging / "assumptions.json", dict(assumptions))
+        if case_meta_updates or period_conversion_updates:
+            # 阶段 7A-2b：只合并显式提供的口径 / 日历列，其余一律保留目标案例既有配置
+            meta = yaml.safe_load((target / "case.yaml").read_text(encoding="utf-8")) or {}
+            if not isinstance(meta, dict):
+                raise ValueError("目标案例 case.yaml 不是映射结构，拒绝合并更新。")
+            for key, value in (case_meta_updates or {}).items():
+                meta[str(key)] = value
+            if period_conversion_updates:
+                merged_conversion = dict(meta.get("periodConversion") or {})
+                merged_conversion.update({str(k): float(v) for k, v in period_conversion_updates.items()})
+                meta["periodConversion"] = merged_conversion
+            _write_payload(staging / "case.yaml", meta)
 
         old_anchors = json.loads((target / "anchors.json").read_text(encoding="utf-8"))
         old_role_ids = {str(item["id"]) for item in old_anchors.get("manufacturingRoles", [])}
@@ -877,7 +927,10 @@ def update_workspace_case_anchors(
         shutil.rmtree(staging, ignore_errors=True)
         raise
 
-    summary["staleHint"] = "主锚点变更将使历史治理签认自动过期为 stale（按输入哈希比对），需重新发起审查与签认。"
+    summary["staleHint"] = (
+        "本次更新已替换全案配置：历史治理签认将自动过期为 stale（按输入哈希比对），需重新发起审查与签认；"
+        "既有 Simio 仿真校准同步失效（isStale=true），需重新导出标准包并回传仿真结果。"
+    )
     if summary["stagedRoleIds"]:
         summary["warnings"].append(
             f"{len(summary['stagedRoleIds'])} 个新增工位已排入暂存带，待人工拖拽确认位置。"
