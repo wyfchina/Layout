@@ -21,6 +21,8 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
+from engine.solvers.metric_policy import PERIOD_CONVERSION_KEY_LABELS, PERIOD_CONVERSION_KEYS
+
 SHEET_PROJECT = "1_项目信息"
 SHEET_ROLES = "2_工位与区域"
 SHEET_MATERIALS = "3_物料与产量"
@@ -99,6 +101,25 @@ DATA_ORIGIN_LABELS: dict[str, str] = {
     "演示样例": "synthetic_demo",
     "仿真推演": "simulation",
 }
+#: 阶段 7A-2a：案例级口径三列的中文下拉（取值与 ``metric_policy`` 冻结枚举 1:1）
+PR_FT_OVERLAP_LABELS: dict[str, str] = {
+    "未确认": "unknown",
+    "已确认互不重叠": "disjoint_confirmed",
+    "存在重叠": "overlapping",
+}
+PHYSICAL_SCOPE_LABELS: dict[str, str] = {
+    "自动": "auto",
+    "仅工艺路线": "pr_only",
+    "仅起止车次": "ft_only",
+    "工艺与起止合并": "physical_pr_ft",
+}
+RANKING_METRIC_LABELS: dict[str, str] = {
+    "自动": "auto",
+    "工艺路线总距": "tvdActualPr",
+    "起止车次总距": "tvdActualFt",
+    "合并物理总距": "tvdActualPhysical",
+    "主观关系评分": "tvdActualSu",
+}
 CLOSENESS_GRADES: tuple[str, ...] = ("A", "E", "I", "O", "U", "X")
 
 #: 关键列的中文别名（导入侧容忍用户在表头里写等价说法）
@@ -135,11 +156,56 @@ class SheetSpec:
     instructions: tuple[str, ...]
     dropdowns: Mapping[str, tuple[str, ...]]
     samples: tuple[tuple[Any, ...], ...]
+    #: 阶段 7A-2a：可选表头（旧 4A 模板缺这些列不报错，导入侧按安全默认值解析）
+    optional_headers: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if len(self.headers) != len(self.instructions):
             raise ValueError(f"{self.name} 表头与说明列数不一致")
+        unknown = [header for header in self.optional_headers if header not in self.headers]
+        if unknown:
+            raise ValueError(f"{self.name} 可选表头不在表头中：{'、'.join(unknown)}")
 
+    @property
+    def required_headers(self) -> tuple[str, ...]:
+        """导入侧必需表头（可选列缺失时旧模板继续可用）。"""
+        return tuple(header for header in self.headers if header not in self.optional_headers)
+
+
+#: 阶段 7A-2a：跨周期换算参数列（键与中文列名与 ``metric_policy`` 严格 1:1）
+PERIOD_CONVERSION_COLUMNS: tuple[tuple[str, str], ...] = tuple(
+    (key, PERIOD_CONVERSION_KEY_LABELS[key]) for key in PERIOD_CONVERSION_KEYS
+)
+#: 1_项目信息 新增 8 个可选列（3 个口径枚举 + 5 个规范换算参数）
+PROJECT_OPTIONAL_HEADERS: tuple[str, ...] = (
+    "PR/FT重叠状态",
+    "默认物理来源",
+    "默认排名指标",
+    *(label for _key, label in PERIOD_CONVERSION_COLUMNS),
+)
+#: 6_空间约束规则 新增 1 个可选列
+RULE_OPTIONAL_HEADERS: tuple[str, ...] = ("是否启用",)
+
+#: 换算参数列的用途提示（按 ``PERIOD_CONVERSION_COLUMNS`` 顺序生成，列名不另行硬编码）
+_PERIOD_CONVERSION_HINTS: dict[str, str] = {
+    "shiftsPerDay": "每班↔每日",
+    "daysPerWeek": "每日↔每周",
+    "weeksPerMonth": "每周↔每月",
+    "monthsPerYear": "每月↔每年",
+    "daysPerYear": "每日↔每年",
+}
+PROJECT_OPTIONAL_INSTRUCTIONS: tuple[str, ...] = (
+    "选填，默认「未确认」；确认工艺路线与起止车次互不重叠后才可选「已确认互不重叠」",
+    "选填，默认「自动」；选「工艺与起止合并」前必须先确认互不重叠",
+    "选填，默认「自动」；选「合并物理总距」前必须先确认互不重叠",
+    *(
+        f"选填，用于{_PERIOD_CONVERSION_HINTS.get(key, '跨周期')}换算，必须为有限正数；留空按缺参处理"
+        for key, _label in PERIOD_CONVERSION_COLUMNS
+    ),
+)
+RULE_OPTIONAL_INSTRUCTIONS: tuple[str, ...] = (
+    "选填，默认「是」；选「否」时规则与引用原样保留在台账，但不参与违约判定",
+)
 
 PROJECT_HEADERS: tuple[str, ...] = (
     "案例名称",
@@ -151,6 +217,7 @@ PROJECT_HEADERS: tuple[str, ...] = (
     "年周期数",
     "目标利用率",
     "数据来源",
+    *PROJECT_OPTIONAL_HEADERS,
 )
 ROLE_HEADERS: tuple[str, ...] = (
     "工位名称",
@@ -221,6 +288,7 @@ RULE_HEADERS: tuple[str, ...] = (
     "触发说明",
     "系统动作",
     "现场处理",
+    *RULE_OPTIONAL_HEADERS,
 )
 
 SHEET_SPECS: tuple[SheetSpec, ...] = (
@@ -237,14 +305,20 @@ SHEET_SPECS: tuple[SheetSpec, ...] = (
             "选填，默认 250",
             "选填，默认 0.85（0–1 之间）",
             "选填，默认「生产实绩」",
+            *PROJECT_OPTIONAL_INSTRUCTIONS,
         ),
         dropdowns={
             "评价周期": tuple(PERIOD_LABELS),
             "数据来源": tuple(DATA_ORIGIN_LABELS),
+            "PR/FT重叠状态": tuple(PR_FT_OVERLAP_LABELS),
+            "默认物理来源": tuple(PHYSICAL_SCOPE_LABELS),
+            "默认排名指标": tuple(RANKING_METRIC_LABELS),
         },
         samples=(
-            ("示例车间（模板演示）", "demo-shop-01", 40.0, 24.0, "每日", 8.0, 250, 0.85, "演示样例"),
+            ("示例车间（模板演示）", "demo-shop-01", 40.0, 24.0, "每日", 8.0, 250, 0.85, "演示样例")
+            + (None,) * len(PROJECT_OPTIONAL_HEADERS),
         ),
+        optional_headers=PROJECT_OPTIONAL_HEADERS,
     ),
     SheetSpec(
         name=SHEET_ROLES,
@@ -465,11 +539,13 @@ SHEET_SPECS: tuple[SheetSpec, ...] = (
             "选填，留空按规则类别自动补齐",
             "选填，留空按规则类别自动补齐",
             "选填，留空按规则类别自动补齐",
+            *RULE_OPTIONAL_INSTRUCTIONS,
         ),
         dropdowns={
             "规则类别": tuple(RULE_CATEGORY_LABELS),
             "严重级别": tuple(SEVERITY_LABELS),
             "测距基准": tuple(DISTANCE_BASIS_LABELS),
+            "是否启用": tuple(YES_NO_LABELS),
         },
         samples=(
             (
@@ -485,8 +561,10 @@ SHEET_SPECS: tuple[SheetSpec, ...] = (
                 None,
                 None,
                 None,
-            ),
+            )
+            + (None,) * len(RULE_OPTIONAL_HEADERS),
         ),
+        optional_headers=RULE_OPTIONAL_HEADERS,
     ),
 )
 

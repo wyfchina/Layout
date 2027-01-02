@@ -34,7 +34,11 @@ from engine.exporters.template_exporter import (
     FLOW_TYPE_LABELS,
     INSTRUCTION_MARKER,
     MATERIAL_CLASS_LABELS,
+    PERIOD_CONVERSION_COLUMNS,
     PERIOD_LABELS,
+    PHYSICAL_SCOPE_LABELS,
+    PR_FT_OVERLAP_LABELS,
+    RANKING_METRIC_LABELS,
     RULE_CATEGORY_LABELS,
     SEVERITY_LABELS,
     SHEET_EQUIPMENT,
@@ -77,6 +81,7 @@ from engine.parsers.case_builder import (
     write_case_package,
 )
 from engine.solvers import geometry as geo
+from engine.solvers import metric_policy as mp
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
 ALLOWED_EXTENSIONS: tuple[str, ...] = (".xlsx",)
@@ -85,6 +90,12 @@ SOURCE_SYSTEM = "excel-template-import"
 TEMPORAL_GROUP_DEFAULT = "historical_current_state"
 IMPORT_MODES: tuple[str, ...] = ("create_case", "update_anchors")
 DEFAULT_HIERARCHY_VALUE = "unspecified"
+
+#: 阶段 7A-2a 导入层错误码（与策略层错误码分开：导入层只作用于 Excel 录入入口）
+CODE_INVALID_NUMERIC_VALUE = "INVALID_NUMERIC_VALUE"
+CODE_INVALID_PERIOD_CONVERSION_VALUE = "INVALID_PERIOD_CONVERSION_VALUE"
+CODE_INVALID_ENUM_VALUE = "INVALID_ENUM_VALUE"
+CODE_INVALID_RULE_DISTANCE_RANGE = "INVALID_RULE_DISTANCE_RANGE"
 
 
 class ExcelImportError(Exception):
@@ -104,6 +115,8 @@ class ImportIssue:
     column: str
     severity: str
     message: str
+    #: 阶段 7A-2a：机器可读错误码（策略层错误码原样透传，如 ``PERIOD_CONVERSION_CONFLICT``）
+    code: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -112,6 +125,7 @@ class ImportIssue:
             "column": self.column,
             "severity": self.severity,
             "message": self.message,
+            "code": self.code,
         }
 
 
@@ -119,11 +133,11 @@ class ImportIssue:
 class _Collector:
     issues: list[ImportIssue] = field(default_factory=list)
 
-    def error(self, sheet: str, row: int, column: str, message: str) -> None:
-        self.issues.append(ImportIssue(sheet, row, column, "error", message))
+    def error(self, sheet: str, row: int, column: str, message: str, *, code: str | None = None) -> None:
+        self.issues.append(ImportIssue(sheet, row, column, "error", message, code))
 
-    def warning(self, sheet: str, row: int, column: str, message: str) -> None:
-        self.issues.append(ImportIssue(sheet, row, column, "warning", message))
+    def warning(self, sheet: str, row: int, column: str, message: str, *, code: str | None = None) -> None:
+        self.issues.append(ImportIssue(sheet, row, column, "warning", message, code))
 
     @property
     def has_errors(self) -> bool:
@@ -144,18 +158,38 @@ def _text(value: Any) -> str:
     return str(value).strip()
 
 
-def _number(value: Any) -> float | None:
+def _finite_number(value: Any) -> tuple[float | None, str | None]:
+    """导入层严格数值解析：返回 ``(有限数值 | None, 拒绝原因 | None)``。
+
+    - 空白、布尔与无法解析为数字的文本 → ``(None, None)``（沿用既有「按未填处理」口径）；
+    - 非有限数（``NaN`` / ``±Infinity``）→ ``(None, "非有限数")``；
+    - 无法折算为 float 的超大整数（``OverflowError``）→ ``(None, "溢出超大整数")``。
+
+    阶段 7A-2a：全部数值列一律拒绝非有限数与溢出超大整数，**绝不**把这类值写入案例包。
+    """
     if isinstance(value, bool):
-        return None
+        return None, None
     if isinstance(value, (int, float)):
-        return float(value)
-    text = _text(value).replace(",", "").replace("，", "")
-    if not text:
-        return None
-    try:
-        return float(text)
-    except ValueError:
-        return None
+        try:
+            number = float(value)
+        except OverflowError:
+            return None, "溢出超大整数"
+    else:
+        text = _text(value).replace(",", "").replace("，", "")
+        if not text:
+            return None, None
+        try:
+            number = float(text)
+        except ValueError:
+            return None, None
+    if number != number or number in (float("inf"), float("-inf")):
+        return None, "非有限数"
+    return number, None
+
+
+def _number(value: Any) -> float | None:
+    """兼容入口：只返回有限数值（非有限数与溢出超大整数按未填处理）。"""
+    return _finite_number(value)[0]
 
 
 def _integer(value: Any) -> int | None:
@@ -217,7 +251,7 @@ def _read_sheet_rows(
         if header and header not in column_by_header:
             column_by_header[header] = index
 
-    missing = [header for header in spec.headers if header not in column_by_header]
+    missing = [header for header in spec.required_headers if header not in column_by_header]
     if missing:
         collector.error(
             sheet_name,
@@ -287,6 +321,56 @@ class _WorkbookParser:
         self.case_fields: dict[str, Any] = {}
         self.data_origin = "production"
         self.evaluation_period = "per_day"
+        #: 阶段 7A-2a：物料行定位（material_id → (行号, 显示名)），供跨周期换算预检报错定位
+        self.material_rows: dict[str, tuple[int, str]] = {}
+
+    # -- 严格单元格读取（阶段 7A-2a） -------------------------------------
+
+    def _cell_number(self, sheet: str, row: int, values: Mapping[str, Any], column: str) -> float | None:
+        """读取数值单元格：非有限数与溢出超大整数一律报行/列级中文错误，绝不落盘。"""
+        raw = values.get(column)
+        number, reason = _finite_number(raw)
+        if reason is not None:
+            self.collector.error(
+                sheet,
+                row,
+                column,
+                f"{column} 必须是有限数值（收到{reason}：{_text(raw)}），请改为有限数字。",
+                code=CODE_INVALID_NUMERIC_VALUE,
+            )
+        return number
+
+    def _cell_integer(self, sheet: str, row: int, values: Mapping[str, Any], column: str) -> int | None:
+        number = self._cell_number(sheet, row, values, column)
+        if number is None or abs(number - round(number)) > 1e-9:
+            return None
+        return int(round(number))
+
+    def _enum_cell(
+        self,
+        sheet: str,
+        row: int,
+        values: Mapping[str, Any],
+        column: str,
+        labels: Mapping[str, str],
+        allowed: Sequence[str],
+        default: str,
+    ) -> str:
+        """读取中文下拉枚举列：留空取安全默认值，非法值报行/列级中文错误。"""
+        raw = _text(values.get(column))
+        if not raw:
+            return default
+        value = _enum(raw, labels, allowed)
+        if value is None:
+            self.collector.error(
+                sheet,
+                row,
+                column,
+                f"{column}「{raw}」不在允许范围内：{'、'.join(labels)}。",
+                code=CODE_INVALID_ENUM_VALUE,
+            )
+            return default
+        return value
 
     # -- 项目信息 ---------------------------------------------------------
 
@@ -303,8 +387,8 @@ class _WorkbookParser:
         if not case_name:
             self.collector.error(sheet, row, "案例名称", "案例名称为必填项，请填写中文业务名称。")
 
-        width = _number(values.get("厂房宽(m)"))
-        length = _number(values.get("厂房长(m)"))
+        width = self._cell_number(sheet, row, values, "厂房宽(m)")
+        length = self._cell_number(sheet, row, values, "厂房长(m)")
         if width is None or width <= 0:
             self.collector.error(sheet, row, "厂房宽(m)", f"厂房宽必须为正数，收到：{_text(values.get('厂房宽(m)')) or '空'}")
         if length is None or length <= 0:
@@ -321,17 +405,17 @@ class _WorkbookParser:
             )
 
         period = _enum(values.get("评价周期"), PERIOD_LABELS, EVALUATION_PERIODS) or "per_day"
-        hours = _number(values.get("周期工时(h)"))
+        hours = self._cell_number(sheet, row, values, "周期工时(h)")
         if hours is None:
             hours = 8.0
         elif hours <= 0:
             self.collector.error(sheet, row, "周期工时(h)", f"周期工时必须为正数，收到：{hours}")
-        periods_per_year = _integer(values.get("年周期数"))
+        periods_per_year = self._cell_integer(sheet, row, values, "年周期数")
         if periods_per_year is None:
             periods_per_year = 250
         elif periods_per_year <= 0:
             self.collector.error(sheet, row, "年周期数", f"年周期数必须为正整数，收到：{periods_per_year}")
-        utilization = _number(values.get("目标利用率"))
+        utilization = self._cell_number(sheet, row, values, "目标利用率")
         if utilization is None:
             utilization = 0.85
         elif not 0 < utilization <= 1:
@@ -349,6 +433,67 @@ class _WorkbookParser:
         self.data_origin = data_origin or "production"
         self.evaluation_period = period
 
+        # 阶段 7A-2a：案例级口径三列（可选；旧 4A 模板缺列时按安全默认值解析）
+        overlap = self._enum_cell(
+            sheet,
+            row,
+            values,
+            "PR/FT重叠状态",
+            PR_FT_OVERLAP_LABELS,
+            tuple(PR_FT_OVERLAP_LABELS.values()),
+            mp.OVERLAP_UNKNOWN,
+        )
+        scope = self._enum_cell(
+            sheet,
+            row,
+            values,
+            "默认物理来源",
+            PHYSICAL_SCOPE_LABELS,
+            tuple(PHYSICAL_SCOPE_LABELS.values()),
+            mp.SCOPE_AUTO,
+        )
+        ranking = self._enum_cell(
+            sheet,
+            row,
+            values,
+            "默认排名指标",
+            RANKING_METRIC_LABELS,
+            tuple(RANKING_METRIC_LABELS.values()),
+            mp.RANKING_METRIC_AUTO,
+        )
+        if (scope == mp.SCOPE_PHYSICAL_PR_FT or ranking == "tvdActualPhysical") and overlap != mp.OVERLAP_DISJOINT_CONFIRMED:
+            merge_column = "默认物理来源" if scope == mp.SCOPE_PHYSICAL_PR_FT else "默认排名指标"
+            self.collector.error(
+                sheet,
+                row,
+                merge_column,
+                "案例尚未确认工艺路线与起止车次互不重叠，禁止按 PR+FT 合并计算；"
+                "请把「PR/FT重叠状态」改为「已确认互不重叠」，或把合并口径改为单源 / 自动。",
+                code=mp.CODE_SCOPE_CONFLICT_PR_FT_OVERLAP,
+            )
+
+        # 阶段 7A-2a：5 个规范换算参数列——导入层比策略层更严（非数值 / 布尔 / 非有限 / 溢出 / <=0 一律拦截）
+        period_conversion: dict[str, float] = {}
+        for key, label in PERIOD_CONVERSION_COLUMNS:
+            raw = values.get(label)
+            if not _text(raw):
+                continue
+            number, reason = _finite_number(raw)
+            if reason is None and number is None:
+                reason = "布尔值" if isinstance(raw, bool) else "非数值"
+            elif reason is None and number is not None and number <= 0:
+                reason = "非正数"
+            if reason is not None:
+                self.collector.error(
+                    sheet,
+                    row,
+                    label,
+                    f"{label} 必须是有限正数（收到{reason}：{_text(raw)}），请改为大于 0 的有限数字。",
+                    code=CODE_INVALID_PERIOD_CONVERSION_VALUE,
+                )
+                continue
+            period_conversion[key] = float(number)
+
         self.case_fields = {
             "caseId": case_id,
             "caseName": case_name or case_id,
@@ -359,7 +504,12 @@ class _WorkbookParser:
             "periodsPerYear": periods_per_year,
             "targetUtilization": utilization,
             "dataOrigin": self.data_origin,
+            "prFtOverlapStatus": overlap,
+            "defaultPhysicalFlowScope": scope,
+            "defaultRankingMetric": ranking,
         }
+        if period_conversion:
+            self.case_fields["periodConversion"] = period_conversion
 
     # -- 工位与区域 -------------------------------------------------------
 
@@ -388,8 +538,8 @@ class _WorkbookParser:
             role_code = self.registry.unique(slugify(code or name, fallback="role"))
             role_id = f"role-{role_code}"
 
-            width = _number(values.get("宽(m)"))
-            length = _number(values.get("长(m)"))
+            width = self._cell_number(sheet, row, values, "宽(m)")
+            length = self._cell_number(sheet, row, values, "长(m)")
             width = DEFAULT_ROLE_WIDTH_M if width is None else width
             length = DEFAULT_ROLE_LENGTH_M if length is None else length
             if width <= 0:
@@ -397,8 +547,8 @@ class _WorkbookParser:
             if length <= 0:
                 self.collector.error(sheet, row, "长(m)", f"工位长度必须为正数，收到：{length}")
 
-            pos_x = _number(values.get("中心X(m)"))
-            pos_y = _number(values.get("中心Y(m)"))
+            pos_x = self._cell_number(sheet, row, values, "中心X(m)")
+            pos_y = self._cell_number(sheet, row, values, "中心Y(m)")
             if (pos_x is None) != (pos_y is None):
                 self.collector.error(
                     sheet,
@@ -408,7 +558,7 @@ class _WorkbookParser:
                 )
                 pos_x = pos_y = None
 
-            rotation = _number(values.get("旋转角(°)"))
+            rotation = self._cell_number(sheet, row, values, "旋转角(°)")
             rotation = 0.0 if rotation is None else rotation
             if not -360.0 <= rotation <= 360.0:
                 self.collector.error(sheet, row, "旋转角(°)", f"旋转角必须在 -360–360 度之间，收到：{rotation}")
@@ -421,7 +571,7 @@ class _WorkbookParser:
                 is_locked = False
             is_locked = bool(is_locked)
 
-            height = _number(values.get("高度(m)"))
+            height = self._cell_number(sheet, row, values, "高度(m)")
             height = DEFAULT_ROLE_HEIGHT_M if height is None else height
             if height < 0:
                 self.collector.error(sheet, row, "高度(m)", f"工位高度不能为负数，收到：{height}")
@@ -520,7 +670,7 @@ class _WorkbookParser:
                 )
                 material_class = "wip"
 
-            volume = _number(values.get("计划产量"))
+            volume = self._cell_number(sheet, row, values, "计划产量")
             if volume is None:
                 self.collector.error(sheet, row, "计划产量", "计划产量为必填项，请填写每周期计划产量（非负数）。")
                 volume = 0.0
@@ -538,11 +688,11 @@ class _WorkbookParser:
                 )
             period_unit = period_unit or self.evaluation_period
 
-            unit_weight = _number(values.get("单件重(kg)"))
+            unit_weight = self._cell_number(sheet, row, values, "单件重(kg)")
             if unit_weight is not None and unit_weight < 0:
                 self.collector.error(sheet, row, "单件重(kg)", f"单件重不能为负数，收到：{unit_weight}")
                 unit_weight = None
-            subjective_weight = _number(values.get("主观权重"))
+            subjective_weight = self._cell_number(sheet, row, values, "主观权重")
             subjective_weight = 1.0 if subjective_weight is None else subjective_weight
             if subjective_weight < 0:
                 self.collector.error(sheet, row, "主观权重", f"主观权重不能为负数，收到：{subjective_weight}")
@@ -574,6 +724,7 @@ class _WorkbookParser:
             if unit_weight is not None:
                 material["unitWeightKg"] = unit_weight
             self.anchors["materialDefinitions"].append(material)
+            self.material_rows[material_id] = (row, name)
             for key in {name, name.lower(), material_code.lower(), material_id}:
                 self.material_lookup.setdefault(key, material_id)
 
@@ -602,51 +753,51 @@ class _WorkbookParser:
             mode = transport_mode or "manual_cart"
             default_width, default_height, default_turning = CLEARANCE_DEFAULTS.get(mode, (1.5, 2.0, 1.5))
 
-            speed = _number(values.get("额定速度(m/s)"))
+            speed = self._cell_number(sheet, row, values, "额定速度(m/s)")
             if speed is None:
                 self.collector.error(sheet, row, "额定速度(m/s)", "额定速度为必填项（必须大于 0）。")
                 speed = 1.0
             elif speed <= 0:
                 self.collector.error(sheet, row, "额定速度(m/s)", f"额定速度必须大于 0，收到：{speed}")
 
-            handling = _number(values.get("装卸时间(s)"))
+            handling = self._cell_number(sheet, row, values, "装卸时间(s)")
             if handling is None:
                 self.collector.error(sheet, row, "装卸时间(s)", "装卸时间为必填项（不能为负数）。")
                 handling = 0.0
             elif handling < 0:
                 self.collector.error(sheet, row, "装卸时间(s)", f"装卸时间不能为负数，收到：{handling}")
 
-            unit_load = _number(values.get("默认载量"))
+            unit_load = self._cell_number(sheet, row, values, "默认载量")
             if unit_load is None:
                 self.collector.error(sheet, row, "默认载量", "默认载量为必填项（必须大于 0）。")
                 unit_load = 1.0
             elif unit_load <= 0:
                 self.collector.error(sheet, row, "默认载量", f"默认载量必须大于 0，收到：{unit_load}")
 
-            fleet = _integer(values.get("可用台数"))
+            fleet = self._cell_integer(sheet, row, values, "可用台数")
             if fleet is None:
                 self.collector.error(sheet, row, "可用台数", "可用台数为必填项（非负整数）。")
                 fleet = 0
             elif fleet < 0:
                 self.collector.error(sheet, row, "可用台数", f"可用台数不能为负数，收到：{fleet}")
 
-            effectiveness = _number(values.get("综合效率"))
+            effectiveness = self._cell_number(sheet, row, values, "综合效率")
             effectiveness = 0.85 if effectiveness is None else effectiveness
             if not 0 < effectiveness <= 1:
                 self.collector.error(sheet, row, "综合效率", f"综合效率必须在 0–1 之间，收到：{effectiveness}")
                 effectiveness = 0.85
 
-            clearance_width = _number(values.get("净宽要求(m)"))
+            clearance_width = self._cell_number(sheet, row, values, "净宽要求(m)")
             clearance_width = default_width if clearance_width is None else clearance_width
             if clearance_width <= 0:
                 self.collector.error(sheet, row, "净宽要求(m)", f"净宽要求必须大于 0，收到：{clearance_width}")
                 clearance_width = default_width
-            clearance_height = _number(values.get("净高要求(m)"))
+            clearance_height = self._cell_number(sheet, row, values, "净高要求(m)")
             clearance_height = default_height if clearance_height is None else clearance_height
             if clearance_height <= 0:
                 self.collector.error(sheet, row, "净高要求(m)", f"净高要求必须大于 0，收到：{clearance_height}")
                 clearance_height = default_height
-            turning = _number(values.get("转弯半径(m)"))
+            turning = self._cell_number(sheet, row, values, "转弯半径(m)")
             turning = default_turning if turning is None else turning
             if turning < 0:
                 self.collector.error(sheet, row, "转弯半径(m)", f"转弯半径不能为负数，收到：{turning}")
@@ -658,7 +809,7 @@ class _WorkbookParser:
                 ("能耗(元/h)", "energyCostPerHr"),
                 ("人工(元/h)", "laborCostPerHr"),
             ):
-                amount = _number(values.get(column))
+                amount = self._cell_number(sheet, row, values, column)
                 amount = 0.0 if amount is None else amount
                 if amount < 0:
                     self.collector.error(sheet, row, column, f"{column} 不能为负数，收到：{amount}")
@@ -809,21 +960,21 @@ class _WorkbookParser:
             if needs_equipment and equipment_id is None and not equipment_raw:
                 self.collector.error(sheet, row, "搬运设备", f"{raw_type}流线必须填写搬运设备。")
 
-            flow_factor = _number(values.get("流量系数"))
+            flow_factor = self._cell_number(sheet, row, values, "流量系数")
             if flow_type == "process_routing" and flow_factor is None:
                 self.collector.error(sheet, row, "流量系数", "工艺路线流线必须填写流量系数（大于 0）。")
             if flow_factor is not None and flow_factor <= 0:
                 self.collector.error(sheet, row, "流量系数", f"流量系数必须大于 0，收到：{flow_factor}")
                 flow_factor = None
 
-            trips = _number(values.get("周期车次"))
+            trips = self._cell_number(sheet, row, values, "周期车次")
             if flow_type == "from_to_trip" and trips is None:
                 self.collector.error(sheet, row, "周期车次", "起止车次流线必须填写周期车次（不小于 0）。")
             if trips is not None and trips < 0:
                 self.collector.error(sheet, row, "周期车次", f"周期车次不能为负数，收到：{trips}")
                 trips = None
 
-            unit_load = _number(values.get("单元载量"))
+            unit_load = self._cell_number(sheet, row, values, "单元载量")
             if unit_load is not None and unit_load <= 0:
                 self.collector.error(sheet, row, "单元载量", f"单元载量必须大于 0，收到：{unit_load}")
                 unit_load = None
@@ -926,7 +1077,7 @@ class _WorkbookParser:
             if role_a and role_b and role_a == role_b:
                 self.collector.error(sheet, row, "工位B", "工位A 与 工位B 不能是同一个工位。")
 
-            min_distance = _number(values.get("最小距离(m)"))
+            min_distance = self._cell_number(sheet, row, values, "最小距离(m)")
             if min_distance is None:
                 self.collector.error(sheet, row, "最小距离(m)", "最小距离为必填项（不小于 0）。")
                 min_distance = 0.0
@@ -958,10 +1109,33 @@ class _WorkbookParser:
                 )
             distance_basis = distance_basis or "edge_to_edge"
 
-            max_distance = _number(values.get("最大距离(m)"))
+            max_distance = self._cell_number(sheet, row, values, "最大距离(m)")
             if max_distance is not None and max_distance < 0:
                 self.collector.error(sheet, row, "最大距离(m)", f"最大距离不能为负数，收到：{max_distance}")
                 max_distance = None
+            # 阶段 7A-2a：导入层校验 minDistanceM <= maxDistanceM（策略层只按既有语义读取，不改）
+            if max_distance is not None and min_distance > max_distance:
+                self.collector.error(
+                    sheet,
+                    row,
+                    "最大距离(m)",
+                    f"最大距离必须不小于最小距离（最小 {min_distance:g} m，最大 {max_distance:g} m）。",
+                    code=CODE_INVALID_RULE_DISTANCE_RANGE,
+                )
+
+            # 阶段 7A-2a：可选列「是否启用」（缺省启用；旧 4A 模板缺列时一律落盘 isActive=True）
+            raw_active = _text(values.get("是否启用"))
+            is_active = _bool_label(raw_active)
+            if raw_active and is_active is None:
+                self.collector.error(
+                    sheet,
+                    row,
+                    "是否启用",
+                    f"是否启用只能填「是」或「否」，收到：「{raw_active}」。",
+                    code=CODE_INVALID_ENUM_VALUE,
+                )
+                is_active = True
+            is_active = True if is_active is None else bool(is_active)
 
             defaults = RULE_EXPLANATION_DEFAULTS[category]
             explanation = {
@@ -993,6 +1167,7 @@ class _WorkbookParser:
                 "distanceBasis": distance_basis,
                 "minDistanceM": min_distance,
                 "severity": severity or "warning",
+                "isActive": is_active,
                 "businessExplanation": explanation,
             }
             if role_a:
@@ -1002,6 +1177,48 @@ class _WorkbookParser:
             if max_distance is not None:
                 rule["maxDistanceM"] = max_distance
             self.anchors["spatialConstraintRules"].append(rule)
+
+    # -- 跨周期换算预检（阶段 7A-2a） -------------------------------------
+
+    def check_period_conversions(self) -> None:
+        """逐条物料按 ``metric_policy.resolve_period_conversion`` 预检跨周期换算。
+
+        必须显式传 ``case_period_unit=self.evaluation_period``：按日案例据此启用
+        ``periodsPerYear`` 参与 ``per_day ↔ per_year`` 换算与冲突检测；非按日案例不误用。
+
+        「缺参数」与「路径设置冲突」由策略层原样给出中文说明——前者列出缺失的中文参数名，
+        后者列出冲突路径与倍率，**严禁**把冲突表述为「补充缺失参数」。
+        """
+        case_period = str(self.evaluation_period or "")
+        if not case_period:
+            return
+        period_conversion = self.case_fields.get("periodConversion") or {}
+        periods_per_year = self.case_fields.get("periodsPerYear")
+        for material in self.anchors["materialDefinitions"]:
+            material_period = str(material.get("periodUnit") or case_period)
+            if material_period == case_period:
+                continue
+            material_id = str(material.get("id") or "")
+            row, name = self.material_rows.get(
+                material_id,
+                (0, str(material.get("displayName") or material_id)),
+            )
+            try:
+                mp.resolve_period_conversion(
+                    material_period,
+                    case_period,
+                    period_conversion,
+                    periods_per_year=periods_per_year,
+                    case_period_unit=case_period,
+                )
+            except mp.MetricPolicyError as exc:
+                self.collector.error(
+                    SHEET_MATERIALS,
+                    row,
+                    "产量周期",
+                    f"物料「{name}」的产量周期与案例评价周期不一致，无法折算：{exc}",
+                    code=exc.error_code,
+                )
 
 
 def _build_layout(
@@ -1141,6 +1358,9 @@ def import_excel(
     parser.parse_equipment(sheet_rows[SHEET_EQUIPMENT])
     parser.parse_flows(sheet_rows[SHEET_FLOWS])
     parser.parse_rules(sheet_rows[SHEET_RULES])
+    if mode == "create_case":
+        # 阶段 7A-2a：落盘前逐物料预检跨周期换算（缺参 / 冲突一律在导入层阻断，零写盘）
+        parser.check_period_conversions()
 
     collector = parser.collector
     if mode == "update_anchors":
@@ -1252,6 +1472,10 @@ def import_excel(
                 periods_per_year=int(parser.case_fields["periodsPerYear"]),
                 target_utilization=float(parser.case_fields["targetUtilization"]),
                 data_origin=parser.data_origin,
+                pr_ft_overlap_status=str(parser.case_fields.get("prFtOverlapStatus") or mp.OVERLAP_UNKNOWN),
+                default_physical_flow_scope=str(parser.case_fields.get("defaultPhysicalFlowScope") or mp.SCOPE_AUTO),
+                default_ranking_metric=str(parser.case_fields.get("defaultRankingMetric") or mp.RANKING_METRIC_AUTO),
+                period_conversion=parser.case_fields.get("periodConversion"),
             ),
             anchors=parser.anchors,
             assumptions=parser.assumptions,

@@ -285,9 +285,17 @@ def build_case_meta(
     target_utilization: float = 0.85,
     data_origin: str = "production",
     description: str | None = None,
+    pr_ft_overlap_status: str = "unknown",
+    default_physical_flow_scope: str = "auto",
+    default_ranking_metric: str = "auto",
+    period_conversion: Mapping[str, float] | None = None,
 ) -> dict[str, Any]:
-    """生成 ``case.yaml``（字段与基准案例同构，必填项与 ``case_loader`` 一致）。"""
-    return {
+    """生成 ``case.yaml``（字段与基准案例同构，必填项与 ``case_loader`` 一致）。
+
+    阶段 7A-2a：兼容写入 7A-1 的四个可选口径字段——缺省一律走安全默认
+    （``unknown`` / ``auto`` / ``auto``、不写 ``periodConversion``），旧调用方无需改动。
+    """
+    meta: dict[str, Any] = {
         "caseId": case_id,
         "caseName": case_name,
         "schemaVersion": SCHEMA_VERSION,
@@ -301,11 +309,17 @@ def build_case_meta(
         "periodsPerYear": int(periods_per_year),
         "targetUtilization": float(target_utilization),
         "subjectiveModeDefault": "normalized",
+        "prFtOverlapStatus": pr_ft_overlap_status,
+        "defaultPhysicalFlowScope": default_physical_flow_scope,
+        "defaultRankingMetric": default_ranking_metric,
         "floorWidthM": float(floor_width_m),
         "floorLengthM": float(floor_length_m),
         "description": description
         or f"工作区自建案例：{case_name}（厂房 {floor_width_m:g} m × {floor_length_m:g} m，左下角为原点）。",
     }
+    if period_conversion:
+        meta["periodConversion"] = dict(period_conversion)
+    return meta
 
 
 def build_scenario_meta(
@@ -1022,6 +1036,11 @@ def initial_receipt_summary(case_dir: Path) -> tuple[dict[str, Any] | None, list
     """对刚落盘的案例执行一次确定性评估，返回 ``(回执摘要 | None, 告警列表)``。
 
     评估失败（空流线、回执不过契约等）只降级为告警，不回滚已落盘的案例。
+
+    阶段 7A-2a：全程**纯内存评估、不写 SQLite**；摘要字段一律从
+    :func:`evaluate_scenario` 产出的实际 ``result.receipt`` 读取，除既有指标与输入哈希外，
+    一并返回 ``policyVersion`` / ``configSnapshot`` / ``metricSummary``（含换算明细与
+    ``periodConversionsApplied``）以及 ``inputHashes.effectiveConfigSha256``。
     """
     from engine.parsers.case_loader import load_case  # noqa: PLC0415 - 避免模块级循环导入
     from engine.solvers.evaluator import evaluate_scenario  # noqa: PLC0415
@@ -1040,6 +1059,9 @@ def initial_receipt_summary(case_dir: Path) -> tuple[dict[str, Any] | None, list
         {
             "receiptId": receipt["receiptId"],
             "scenarioId": receipt["scenarioId"],
+            "policyVersion": receipt["policyVersion"],
+            "configSnapshot": receipt["configSnapshot"],
+            "metricSummary": receipt["metricSummary"],
             "metrics": receipt["metrics"],
             "inputHashes": receipt["inputHashes"],
             "unreachableFlowCount": len(receipt["unreachableFlows"]),
